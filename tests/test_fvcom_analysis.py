@@ -647,6 +647,7 @@ def app(tmp_path):
 
 def to_options(app):
     post(app, "/api/choose", {"action": "analyze_menu"})
+    post(app, "/api/model_type", {"kind": "biogeochemistry"})
     assert post(app, "/api/choose", {"action": "analyze"})[0] == 200
     form = dict(app.analyze_setup_form, simdir="fvcom_sim", ndown="1")
     assert post(app, "/api/setup", {"form": form}) == (200, {"ok": True})

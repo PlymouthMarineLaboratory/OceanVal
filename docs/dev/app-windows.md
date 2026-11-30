@@ -11,6 +11,18 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   page (view `home`, four tiles, 2 x 2: View simulation output, Analyze simulations, Validate, Tools & checks (see above)) - Analyze simulations (action `analyze_menu`, view `analyze_menu`: two tiles with no subtitles, **Analyze one simulation** = `analyze` and **Analyze and compare up to 5 simulations** = `simcompare` (see above); Back from either's first step returns to that menu, and from the menu to `home`) and Validate, which leads to the validation page
   (view `start`) for choosing matchup+validate / matchup only / validate, the simulation (live-checked via `/api/probe`),
   the create_recipes window, and a progress panel for the run (its console is shown only if the run fails).
+- **The model type step** (view `model_type`, the user's design, 2026-11-30): "Which type of model are you working with?", two
+  title-only tiles (`#model-physics`, `#model-bgc`, the own data question's layout; the user asked for no subtext), posted to
+  `/api/model_type` → `App.choose_model_type`. It comes after the landing page's Analyze tile (then `analyze_menu`) and after
+  Validate's two matchup tiles (then `setup`), never for validate-existing, compare or register (`_model_type_for` says which,
+  for Back: `model_type` → `home` or `start`; `analyze_menu` and a matchup's `setup` → `model_type`). `App.model_type`
+  (`state.model_type`) is kept until Restart, shown as "Your answer before" on Back. What it changes is in
+  `oceanval/model_types.py`: for `"physics"`, `recipe_rows(model_type=)` (via `_create_recipes(model_type=)` and the window's
+  context) drops the variables of biogeochemistry, but one the user's own data is for; `analysis_forms.shown_presets` filters
+  the presets as the page state is sent (so a type changed with Back needs no re-read); the phenology and community tiles and
+  `#av-community` are hidden, `analyze_option`/`_community_section` refuse them, and `_drop_biogeochemistry` unchooses them
+  when the answer becomes physics. A new built-in variable must be put in `PHYSICS_VARIABLES` or `BIOGEOCHEMISTRY_VARIABLES`
+  (`tests/test_model_types.py` fails otherwise).
 - **Whether a browser is opened** is `recipes_gui._can_open_browser`: `OCEANVAL_BROWSER` 1/0 decides if set; else `BROWSER` (VS Code's
   helper) opens; **over SSH nothing else does**, as `DISPLAY` is then an X11 forward (MobaXterm sets one) and the browser would open on the
   remote machine; else a display, macOS or Windows. `oceanval --no-browser` sets `OCEANVAL_BROWSER=0` in `os.environ`, so `app_child`

@@ -1889,9 +1889,13 @@ class TestServer:
     def test_choosing(self, app):
         assert post(app, "/api/choose", {"action": "everything"})[0] == 409
         assert post(app, "/api/choose", {"action": "matchup"})[0] == 200
+        post(app, "/api/model_type", {"kind": "biogeochemistry"})
         assert app.view == "setup"
         # only at the start
         assert post(app, "/api/choose", {"action": "validate"})[0] == 409
+        # through the model type step, which the matchups ask first
+        assert post(app, "/api/back")[0] == 200
+        assert app.view == "model_type"
         assert post(app, "/api/back")[0] == 200
         assert app.view == "start"
 
@@ -2032,6 +2036,7 @@ class TestServer:
         get_json(app, "/api/probe", simdir="sim", ndown="2", out="")
         assert app.state()["setup"]["output_years"] is None
         assert post(app, "/api/choose", {"action": "matchup"})[0] == 200
+        post(app, "/api/model_type", {"kind": "biogeochemistry"})
 
         _, found = get_json(app, "/api/probe", simdir="sim", ndown="2", out="")
         assert found["years"] == [2011, 2012]
@@ -2056,6 +2061,7 @@ class TestServer:
 
     def test_setup_problems_are_sent_back(self, app, runs):
         app.choose("matchup")
+        app.choose_model_type("biogeochemistry")
         status, reply = post(app, "/api/setup", {"form": {"simdir": "nowhere"}})
 
         assert status == 400
@@ -2068,6 +2074,7 @@ class TestServer:
         step, and writing the script there starts it."""
         write_simulation(tmp_path / "sim")
         app.choose(action)
+        app.choose_model_type("biogeochemistry")
         assert post(app, "/api/setup", {"form": SETUP_FORM})[0] == 200
         # whether there is data of your own comes before the recipes
         assert app.view == "own_data"
@@ -2125,6 +2132,7 @@ class TestServer:
     ):
         write_simulation(tmp_path / "sim")
         app.choose("matchup_validate")
+        app.choose_model_type("biogeochemistry")
         post(app, "/api/setup", {"form": SETUP_FORM})
         post(app, "/api/own_data", {"answer": False})
         wait_for(lambda: app.view == "recipes")
@@ -2171,6 +2179,7 @@ class TestServer:
         these observations of temperature."""
         write_simulation(tmp_path / "sim")
         app.choose("matchup_validate")
+        app.choose_model_type("biogeochemistry")
         post(app, "/api/setup", {"form": SETUP_FORM})
         post(app, "/api/own_data", {"answer": False})
         wait_for(lambda: app.view == "recipes")
@@ -2216,6 +2225,7 @@ class TestServer:
         ICES's temperature through the water column."""
         write_simulation(tmp_path / "sim")
         app.choose("matchup_validate")
+        app.choose_model_type("biogeochemistry")
         post(app, "/api/setup", {"form": SETUP_FORM})
         post(app, "/api/own_data", {"answer": False})
         wait_for(lambda: app.view == "recipes")
@@ -2286,6 +2296,7 @@ class TestServer:
     def test_the_recipes_step_always_asks_and_needs_a_thickness(self, app, tmp_path, runs):
         write_simulation(tmp_path / "sim")
         app.choose("matchup")
+        app.choose_model_type("biogeochemistry")
         post(app, "/api/setup", {"form": SETUP_FORM})
         post(app, "/api/own_data", {"answer": False})
         wait_for(lambda: app.view == "recipes")
@@ -2316,6 +2327,7 @@ class TestServer:
     def test_own_data_through_the_water_column_needs_a_thickness(self, app, tmp_path, runs):
         write_simulation(tmp_path / "sim")
         app.choose("matchup")
+        app.choose_model_type("biogeochemistry")
         post(app, "/api/setup", {"form": SETUP_FORM})
         app.own_data["point"].append(
             {"name": "cruise", "source": "mine", "model_variable": "thetao",
@@ -2337,6 +2349,7 @@ class TestServer:
         user's own gridded and point data if given."""
         write_simulation(tmp_path / "sim", tracers=True)
         app.choose("matchup")
+        app.choose_model_type("biogeochemistry")
         post(app, "/api/setup", {"form": SETUP_FORM})
         if own_gridded:
             app.own_data["gridded"].append(own_gridded)
@@ -2552,6 +2565,7 @@ class TestServer:
         points.mkdir()
         (points / "obs.csv").write_text("lon,lat,observation\n1,2,3\n")
         app.choose("matchup")
+        app.choose_model_type("biogeochemistry")
         post(app, "/api/setup", {"form": SETUP_FORM})
 
         assert post(app, "/api/own_data", {"answer": True})[0] == 200
@@ -2615,6 +2629,7 @@ class TestServer:
         points.mkdir()
         (points / "obs.csv").write_text("lon,lat,observation\n1,2,3\n")
         app.choose("matchup")
+        app.choose_model_type("biogeochemistry")
         post(app, "/api/setup", {"form": SETUP_FORM})
         post(app, "/api/own_data", {"answer": True})
         wait_for(lambda: get_json(app, "/api/state")[1]["own"]["simulation"]["status"] == "done")
@@ -2643,6 +2658,7 @@ class TestServer:
         points.mkdir()
         (points / "obs.csv").write_text("lon,lat,observation\n1,2,3\n")
         app.choose("matchup")
+        app.choose_model_type("biogeochemistry")
         post(app, "/api/setup", {"form": SETUP_FORM})
         post(app, "/api/own_data", {"answer": True})
         wait_for(lambda: get_json(app, "/api/state")[1]["own"]["simulation"]["status"] != "reading")
@@ -2663,6 +2679,7 @@ class TestServer:
                 coords={"lat": [50.0, 51.0], "lon": [0.0, 1.0]},
             ).to_netcdf(folder / f"chl_{year}.nc")
         app.choose("matchup")
+        app.choose_model_type("biogeochemistry")
         post(app, "/api/setup", {"form": SETUP_FORM})
         post(app, "/api/own_data", {"answer": True})
         # only on the gridded data step
@@ -2689,6 +2706,7 @@ class TestServer:
     def test_back_through_the_own_data_steps(self, app, tmp_path, runs):
         write_simulation(tmp_path / "sim")
         app.choose("matchup")
+        app.choose_model_type("biogeochemistry")
         post(app, "/api/setup", {"form": SETUP_FORM})
         assert app.view == "own_data"
         assert post(app, "/api/own_next")[0] == 409
@@ -2702,6 +2720,7 @@ class TestServer:
     def test_the_file_filters_reach_the_script(self, app, tmp_path, runs):
         write_simulation(tmp_path / "sim", tracers=True)
         app.choose("matchup")
+        app.choose_model_type("biogeochemistry")
         post(app, "/api/setup", {"form": dict(SETUP_FORM, exclude="ptrc")})
         post(app, "/api/own_data", {"answer": False})
         wait_for(lambda: app.view == "recipes")
@@ -2734,6 +2753,7 @@ class TestServer:
     def test_back_from_the_recipes_step(self, app, tmp_path, runs):
         write_simulation(tmp_path / "sim")
         app.choose("matchup_validate")
+        app.choose_model_type("biogeochemistry")
         post(app, "/api/setup", {"form": SETUP_FORM})
         post(app, "/api/own_data", {"answer": False})
         wait_for(lambda: app.view == "recipes")
@@ -2748,6 +2768,7 @@ class TestServer:
     def test_what_create_recipes_finds_wrong_is_shown(self, app, tmp_path, runs):
         (tmp_path / "empty").mkdir()
         app.choose("matchup")
+        app.choose_model_type("biogeochemistry")
         post(app, "/api/setup", {"form": dict(SETUP_FORM, simdir="empty")})
         post(app, "/api/own_data", {"answer": False})
         wait_for(lambda: app.view == "setup" and app.setup_error)
@@ -2757,6 +2778,7 @@ class TestServer:
     def test_fvcom_output_is_not_asked_about_in_the_window(self, app, tmp_path, runs):
         write_fvcom(tmp_path / "fvcom")
         app.choose("matchup")
+        app.choose_model_type("biogeochemistry")
         post(
             app, "/api/setup", {"form": dict(SETUP_FORM, simdir="fvcom", start="2012")}
         )
@@ -3995,6 +4017,7 @@ class TestPointTimeResStep:
     def test_the_choice_is_written_into_the_script(self, app, tmp_path, runs, form, written):
         write_simulation(tmp_path / "sim")
         app.choose("matchup")
+        app.choose_model_type("biogeochemistry")
         post(app, "/api/setup", {"form": SETUP_FORM})
         post(app, "/api/own_data", {"answer": False})
         wait_for(lambda: app.view == "recipes")
@@ -4086,6 +4109,7 @@ class TestTimeShiftQuestion:
         """The units step carried on from, for a script started by it."""
         write_simulation(tmp_path / "sim")
         app.choose("matchup")
+        app.choose_model_type("biogeochemistry")
         post(app, "/api/setup", {"form": SETUP_FORM})
         post(app, "/api/own_data", {"answer": False})
         wait_for(lambda: app.view == "recipes")
@@ -4558,6 +4582,7 @@ class TestBack:
         nitrate, with the user's own gridded data if given."""
         write_simulation(tmp_path / "sim", tracers=True)
         app.choose(action)
+        app.choose_model_type("biogeochemistry")
         assert post(app, "/api/setup", {"form": SETUP_FORM})[0] == 200
         if own:
             # a copy, as the units step writes its conversions into it
@@ -5054,6 +5079,7 @@ class TestBack:
     def test_the_answer_about_own_data_is_kept(self, app, tmp_path, runs):
         write_simulation(tmp_path / "sim")
         app.choose("matchup")
+        app.choose_model_type("biogeochemistry")
         post(app, "/api/setup", {"form": SETUP_FORM})
         assert get_json(app, "/api/state")[1]["own"]["answer"] is None
         post(app, "/api/own_data", {"answer": True})
@@ -5065,10 +5091,12 @@ class TestBack:
         wait_for(lambda: app.view == "own_data")
         assert get_json(app, "/api/state")[1]["own"]["answer"] is False
 
-        # another run starts afresh
+        # another run starts afresh (Back through the simulation and the model type steps)
+        post(app, "/api/back")
         post(app, "/api/back")
         post(app, "/api/back")
         assert post(app, "/api/choose", {"action": "matchup"})[0] == 200
+        post(app, "/api/model_type", {"kind": "biogeochemistry"})
         assert app.own_answer is None
 
     def test_a_kept_conversion_is_only_shown_for_the_same_matchup(self, app):
@@ -5148,6 +5176,7 @@ def test_words_to_skip_are_a_list_in_a_browser(browser, tmp_path):
         page.goto(url)
         page.click("#home-validate")
         page.click('button.choice[data-action="matchup_validate"]')
+        page.click("#model-bgc")
         page.wait_for_selector("#view-setup:not([hidden])")
         assert page.locator("#f-require-items .word-list__none").count() == 0
         assert page.input_value("#f-exclude") == "restart spinup"
@@ -5202,9 +5231,11 @@ def test_the_files_skipped_start_as_they_should_in_a_browser(browser, tmp_path, 
         page.goto(url)
         page.click(tile)
         if tile == "#home-analyze":
+            page.click("#model-bgc")
             page.click("#menu-analyze")
         if tile == "#home-validate":
             page.click('button.choice[data-action="matchup_validate"]')
+            page.click("#model-bgc")
         amber = lambda: page.locator("#f-exclude").evaluate("node => node.classList.contains('is-detected')")
         # the viewer's setup opens in a pop-out
         page.wait_for_selector("#vw-setup-pop:not([hidden])" if tile == "#home-viewer" else "#view-setup:not([hidden])")
@@ -5237,6 +5268,7 @@ def test_required_tags_show_only_while_empty(browser, tmp_path):
         page = browser.new_page()
         page.goto(url)
         page.click('button.choice[data-action="matchup"]')
+        page.click("#model-bgc")
         page.wait_for_selector("#view-setup:not([hidden])")
         tag = page.locator('label[for="f-ndown"] .own-req')
         simdir = page.locator('label[for="f-simdir"] .own-req')
@@ -5292,6 +5324,7 @@ def test_the_window_in_a_browser(browser, tmp_path, monkeypatch):
         assert page.locator("#steps").count() == 0
         assert page.is_hidden("#title")
         page.click('button.choice[data-action="matchup"]')
+        page.click("#model-bgc")
         page.wait_for_selector("#view-setup:not([hidden])")
         # the setup page has no title: the boxes say what they ask
         assert page.is_hidden("#title")
@@ -7287,6 +7320,7 @@ def test_no_files_in_the_simulation_is_bold_and_large(browser, tmp_path):
         page = browser.new_page()
         page.goto(url)
         page.click('button.choice[data-action="matchup"]')
+        page.click("#model-bgc")
         page.fill("#f-simdir", "sim")
         page.fill("#f-ndown", "0")
         warning = page.locator("#m-simulation .group__line.is-nofiles")
@@ -7321,6 +7355,7 @@ def test_the_directories_down_are_filled_in_from_the_layout(browser, tmp_path, l
         page = browser.new_page()
         page.goto(url)
         page.click('button.choice[data-action="matchup"]')
+        page.click("#model-bgc")
         page.fill("#f-simdir", "sim")
         page.wait_for_function(f"document.querySelector('#f-ndown').value === '{depth}'")
         ndown = page.locator("#f-ndown")
@@ -7357,6 +7392,7 @@ def test_the_recipes_page_has_no_cog_or_info_in_its_header(browser, oceanvalrc, 
         page = browser.new_page()
         page.goto(url)
         page.click('button.choice[data-action="matchup_validate"]')
+        page.click("#model-bgc")
         page.fill("#f-simdir", "sim")
         page.fill("#f-ndown", "2")
         page.wait_for_function("document.querySelector('#f-end').value === '2012'")
@@ -7451,6 +7487,7 @@ def test_output_step_checks_page_has_continue_only_when_every_check_passes(brows
         page = browser.new_page()
         page.goto(url)
         page.click('button.choice[data-action="matchup"]')
+        page.click("#model-bgc")
         page.fill("#f-simdir", "sim")
         page.fill("#f-ndown", "2")
         page.wait_for_function("document.querySelector('#f-end').value === '2012'")
@@ -7541,6 +7578,7 @@ def test_what_is_done_with_existing_matchups_must_be_said(browser, tmp_path, mon
         page = browser.new_page()
         page.goto(url)
         page.click(f'button.choice[data-action="{action}"]')
+        page.click("#model-bgc")
         page.fill("#f-simdir", "sim")
         page.fill("#f-ndown", "2")
         page.wait_for_function("document.querySelector('#f-end').value === '2012'")
@@ -7671,6 +7709,7 @@ def test_the_recipes_window_keeps_the_app_open(browser, tmp_path, monkeypatch):
         page = browser.new_page()
         page.goto(url)
         page.click('button.choice[data-action="matchup"]')
+        page.click("#model-bgc")
         page.fill("#f-simdir", "sim")
         page.fill("#f-ndown", "2")
         page.wait_for_function("document.querySelector('#f-end').value === '2012'")
@@ -7708,6 +7747,7 @@ def test_the_units_step_in_a_browser(browser, tmp_path, monkeypatch):
         page = browser.new_page()
         page.goto(url)
         page.click('button.choice[data-action="matchup"]')
+        page.click("#model-bgc")
         page.fill("#f-simdir", "sim")
         page.fill("#f-ndown", "2")
         page.wait_for_function("document.querySelector('#f-end').value === '2012'")
@@ -7833,6 +7873,7 @@ def test_units_that_cannot_be_checked_are_outlined_in_red_in_a_browser(browser, 
         page = browser.new_page(viewport={"width": 1500, "height": 1000})
         page.goto(url)
         page.click('button.choice[data-action="matchup"]')
+        page.click("#model-bgc")
         page.fill("#f-simdir", "sim")
         page.fill("#f-ndown", "2")
         page.wait_for_function("document.querySelector('#f-end').value === '2012'")
@@ -7936,6 +7977,7 @@ def test_going_back_keeps_what_was_entered_in_a_browser(browser, tmp_path, monke
 
         page.goto(url)
         page.click('button.choice[data-action="matchup_validate"]')
+        page.click("#model-bgc")
         page.fill("#f-simdir", "sim")
         page.fill("#f-ndown", "2")
         page.wait_for_function("document.querySelector('#f-end').value === '2012'")
@@ -8078,6 +8120,7 @@ def test_the_recipes_window_after_the_simulation_changes_in_a_browser(browser, t
     ink_bold = ["rgb(11, 37, 48)", "700"]
     try:
         app.choose("matchup")
+        app.choose_model_type("biogeochemistry")
         post(app, "/api/setup", {"form": SETUP_FORM})
         post(app, "/api/own_data", {"answer": False})
         wait_for(lambda: app.view == "recipes")
@@ -8126,6 +8169,7 @@ def test_clearing_every_selection_in_a_browser(browser, tmp_path):
         page = browser.new_page()
         page.goto(url)
         page.click('button.choice[data-action="matchup"]')
+        page.click("#model-bgc")
         page.fill("#f-simdir", "sim")
         page.fill("#f-ndown", "2")
         page.wait_for_function("document.querySelector('#f-end').value === '2012'")
@@ -8163,6 +8207,7 @@ def test_adding_your_own_data_in_a_browser(browser, tmp_path):
         page = browser.new_page()
         page.goto(url)
         page.click('button.choice[data-action="matchup"]')
+        page.click("#model-bgc")
         page.fill("#f-simdir", "sim")
         page.fill("#f-ndown", "2")
         page.wait_for_function("document.querySelector('#f-end').value === '2012'")
@@ -8244,6 +8289,7 @@ def test_picking_the_variables_of_your_own_data_in_a_browser(browser, tmp_path):
         page = browser.new_page()
         page.goto(url)
         page.click('button.choice[data-action="matchup"]')
+        page.click("#model-bgc")
         page.fill("#f-simdir", "sim")
         page.fill("#f-ndown", "2")
         page.wait_for_function("document.querySelector('#f-end').value === '2012'")
@@ -8302,6 +8348,7 @@ def test_choosing_directories_in_a_browser(browser, tmp_path):
         page = browser.new_page()
         page.goto(url)
         page.click('button.choice[data-action="matchup"]')
+        page.click("#model-bgc")
 
         page.click('[data-browse="f-simdir"]')
         page.click('#picker-list .picker__row[title="sim"]')
@@ -8319,6 +8366,9 @@ def test_choosing_directories_in_a_browser(browser, tmp_path):
         assert page.evaluate("document.getElementById('f-simdir').list") is None
         assert page.locator("#f-simdir-folders").count() == 0
 
+        page.click("#back-open")
+        # through the model type step, which the matchups ask first
+        page.wait_for_selector("#view-model-type:not([hidden])")
         page.click("#back-open")
         page.click('button.choice[data-action="validate"]')
         # the other directory boxes still suggest the folders in what has been typed
@@ -8363,6 +8413,7 @@ def test_viewing_files_in_a_random_directory_in_a_browser(browser, tmp_path):
         page = browser.new_page()
         page.goto(url)
         page.click('button.choice[data-action="matchup"]')
+        page.click("#model-bgc")
 
         # nothing to look in yet
         page.click("#view-files")
@@ -8416,6 +8467,7 @@ def test_how_files_are_identified_pop_up_in_a_browser(browser, tmp_path):
         page = browser.new_page()
         page.goto(url)
         page.click('button.choice[data-action="matchup"]')
+        page.click("#model-bgc")
         assert page.is_hidden("#how")
         page.click("#how-files")
         assert page.is_visible("#how")
@@ -8624,6 +8676,7 @@ class TestLeftovers:
             page.wait_for_selector("#leftovers", state="hidden")
             assert os.path.exists(path)
             page.click('button.choice[data-action="matchup"]')
+            page.click("#model-bgc")
         finally:
             app.close()
 
@@ -8654,6 +8707,7 @@ def test_choosing_a_simulation_from_the_bank_in_a_browser(browser, tmp_path):
         page = browser.new_page()
         page.goto(url)
         page.click('button.choice[data-action="matchup"]')
+        page.click("#model-bgc")
         assert page.is_hidden("#f-simdir-recent-toggle")
 
         # matched up before is not the bank
@@ -8714,14 +8768,19 @@ def test_the_bank_is_offered_for_every_action_that_asks_for_a_simulation(browser
         page = browser.new_page()
         page.goto(url)
         page.click("#home-analyze")
+        page.click("#model-bgc")
         page.click("#menu-analyze")
         page.wait_for_selector("#view-setup:not([hidden])")
         assert page.is_visible("#f-name") and page.is_visible("#f-bank")
         assert page.is_visible("#f-simdir-recent-toggle")
         page.click("#back-open")
         page.click("#back-open")
+        # through the model type step, which Analyze asks first
+        page.wait_for_selector("#view-model-type:not([hidden])")
+        page.click("#back-open")
         page.click("#home-validate")
         page.click('button.choice[data-action="matchup"]')
+        page.click("#model-bgc")
         page.wait_for_selector("#view-setup:not([hidden])")
         assert page.is_visible("#f-name") and page.is_visible("#f-bank")
         assert page.is_visible("#f-simdir-recent-toggle")
@@ -8744,6 +8803,7 @@ def test_the_compare_simulations_lists_are_the_bank_in_every_row(browser, tmp_pa
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(url)
         page.click("#home-analyze")
+        page.click("#model-bgc")
         page.click("#menu-simcompare")
         page.wait_for_selector("#view-simcompare-sims:not([hidden])")
         for row in (1, 2):

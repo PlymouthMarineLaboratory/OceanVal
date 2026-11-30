@@ -64,6 +64,7 @@ def state(app):
 
 def to_sims(app):
     post(app, "/api/choose", {"action": "analyze_menu"})
+    post(app, "/api/model_type", {"kind": "biogeochemistry"})
     assert post(app, "/api/choose", {"action": "simcompare"}) == (200, {"ok": True})
     return state(app)["simcompare"]
 
@@ -116,9 +117,13 @@ class TestLanding:
         assert shown["colours"] == sim_compare.COLOURS and shown["most"] == 5
         assert post(app, "/api/back", {"form": sims_form()})[0] == 200
         assert app.view == "analyze_menu"
+        # through the model type step, which Analyze asks first
+        assert post(app, "/api/back")[0] == 200
+        assert app.view == "model_type"
         assert post(app, "/api/back")[0] == 200
         assert app.view == "home"
         post(app, "/api/choose", {"action": "analyze_menu"})
+        post(app, "/api/model_type", {"kind": "biogeochemistry"})
         post(app, "/api/choose", {"action": "simcompare"})
         # what was entered is shown again
         assert state(app)["simcompare"]["form"]["rows"][0]["name"] == "Base run"
@@ -128,6 +133,7 @@ class TestLanding:
         app.view, app.action = "finished", "simcompare"
         assert post(app, "/api/restart_all")[0] == 200
         post(app, "/api/choose", {"action": "analyze_menu"})
+        post(app, "/api/model_type", {"kind": "biogeochemistry"})
         assert post(app, "/api/choose", {"action": "analyze"})[0] == 200
         # the options of the comparison are not an analysis's
         assert app.analyze_placed is None and app.analyze_found is None
@@ -1119,6 +1125,7 @@ def test_phenology_is_ticked_in_a_browser(browser, tmp_path):
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(url)
         page.click("#home-analyze")
+        page.click("#model-bgc")
         page.click("#menu-simcompare")
         page.wait_for_selector("#view-simcompare-sims:not([hidden])")
         for number, (name, folder) in enumerate((("Base run", "base"), ("Fine run", "fine")), 1):
@@ -1194,6 +1201,7 @@ def test_a_simulation_row_says_it_is_finding_files_until_the_answer_is_in(browse
         page.goto(url)
         page.wait_for_selector("#view-home:not([hidden])")
         page.click("#home-analyze")
+        page.click("#model-bgc")
         page.click("#menu-simcompare")
         page.wait_for_selector("#view-simcompare-sims:not([hidden])")
         held = []
@@ -1229,6 +1237,7 @@ def test_a_simulation_row_fills_in_the_directories_down_from_the_layout(browser,
         page.goto(url)
         page.wait_for_selector("#view-home:not([hidden])")
         page.click("#home-analyze")
+        page.click("#model-bgc")
         page.click("#menu-simcompare")
         page.wait_for_selector("#view-simcompare-sims:not([hidden])")
         page.fill("#sc-dir_1", "months")
@@ -1269,6 +1278,7 @@ def test_a_simulation_row_starts_skipping_nothing(browser, tmp_path):
         page.goto(url)
         page.wait_for_selector("#view-home:not([hidden])")
         page.click("#home-analyze")
+        page.click("#model-bgc")
         page.click("#menu-simcompare")
         page.wait_for_selector("#view-simcompare-sims:not([hidden])")
         # every row starts with restart and spinup skipped, and an unused row is not a simulation to name
@@ -1317,6 +1327,7 @@ def test_comparing_simulations_in_a_browser(browser, tmp_path):
         page.wait_for_selector("#view-home:not([hidden])")
         assert page.locator("#view-home .choice").count() == 4
         page.click("#home-analyze")
+        page.click("#model-bgc")
         page.click("#menu-simcompare")
         page.wait_for_selector("#view-simcompare-sims:not([hidden])")
         # two simulations to start, a third can be added
@@ -1831,6 +1842,7 @@ def test_a_refusal_of_the_variables_stays_on_the_page(browser, tmp_path):
         page.goto(url)
         page.wait_for_selector("#view-home:not([hidden])")
         page.click("#home-analyze")
+        page.click("#model-bgc")
         page.click("#menu-simcompare")
         page.wait_for_selector("#view-simcompare-sims:not([hidden])")
         page.fill("#sc-name_1", "Base run")
@@ -1905,6 +1917,7 @@ def open_compare_variables(browser, tmp_path, exclude_second=""):
     page = browser.new_page(viewport={"width": 1280, "height": 1000})
     page.goto(url)
     page.click("#home-analyze")
+    page.click("#model-bgc")
     page.click("#menu-simcompare")
     page.wait_for_selector("#view-simcompare-sims:not([hidden])")
     for number, (name, folder) in enumerate([("Base run", "base"), ("Fine run", "fine")], start=1):

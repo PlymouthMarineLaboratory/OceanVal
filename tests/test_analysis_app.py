@@ -45,6 +45,7 @@ def setup_form(app, simdir="sim", **changes):
 
 def to_variables(app, simdir="sim"):
     post(app, "/api/choose", {"action": "analyze_menu"})
+    post(app, "/api/model_type", {"kind": "biogeochemistry"})
     assert post(app, "/api/choose", {"action": "analyze"})[0] == 200
     assert post(app, "/api/setup", {"form": setup_form(app, simdir)}) == (200, {"ok": True})
     wait_for(lambda: app.analyze_found["status"] != "reading")
@@ -92,7 +93,11 @@ class TestLanding:
         assert post(app, "/api/choose", {"action": "validate_menu"})[0] == 200
         assert app.view == "start"
         assert post(app, "/api/choose", {"action": "matchup"})[0] == 200
+        post(app, "/api/model_type", {"kind": "biogeochemistry"})
         assert app.view == "setup"
+        # through the model type step, which the matchups ask first
+        assert post(app, "/api/back")[0] == 200
+        assert app.view == "model_type"
         assert post(app, "/api/back")[0] == 200
         assert app.view == "start"
         assert post(app, "/api/back")[0] == 200
@@ -132,6 +137,7 @@ class TestRestart:
     def test_it_works_from_the_validation_steps_and_forgets_their_boxes(self, app):
         assert post(app, "/api/choose", {"action": "validate_menu"})[0] == 200
         assert post(app, "/api/choose", {"action": "matchup"})[0] == 200
+        post(app, "/api/model_type", {"kind": "biogeochemistry"})
         app.setup_form = dict(app.setup_form, simdir="somewhere")
         app.own_data["point"].append({"name": "mine"})
         assert post(app, "/api/restart_all")[0] == 200
@@ -141,6 +147,7 @@ class TestRestart:
 
     def test_it_works_from_compare_simulations(self, app):
         post(app, "/api/choose", {"action": "analyze_menu"})
+        post(app, "/api/model_type", {"kind": "biogeochemistry"})
         assert post(app, "/api/choose", {"action": "simcompare"})[0] == 200
         assert app.view == "simcompare_sims"
         assert post(app, "/api/restart_all")[0] == 200
@@ -206,6 +213,7 @@ class TestSimulation:
 
     def test_the_setup_page_is_its_own(self, app, sim):
         post(app, "/api/choose", {"action": "analyze_menu"})
+        post(app, "/api/model_type", {"kind": "biogeochemistry"})
         assert post(app, "/api/choose", {"action": "analyze"})[0] == 200
         state = get_json(app, "/api/state")[1]
         assert state["setup"]["form"]["out"] == "analysis.py"
@@ -985,6 +993,7 @@ def test_analyze_in_a_browser(browser, tmp_path):
         page.goto(url)
         page.wait_for_selector("#view-home:not([hidden])")
         page.click("#home-analyze")
+        page.click("#model-bgc")
         page.click("#menu-analyze")
         page.wait_for_selector("#view-setup:not([hidden])")
         # an analysis has no domain to choose
@@ -1172,6 +1181,7 @@ def test_replacing_an_analysis_must_be_ticked_in_a_browser(browser, tmp_path):
         page.goto(url)
         page.wait_for_selector("#view-home:not([hidden])")
         page.click("#home-analyze")
+        page.click("#model-bgc")
         page.click("#menu-analyze")
         page.wait_for_selector("#view-setup:not([hidden])")
         page.fill("#f-simdir", "sim")
@@ -1250,6 +1260,7 @@ def test_map_changes_in_a_browser(browser, tmp_path):
         page.goto(url)
         page.wait_for_selector("#view-home:not([hidden])")
         page.click("#home-analyze")
+        page.click("#model-bgc")
         page.click("#menu-analyze")
         page.wait_for_selector("#view-setup:not([hidden])")
         page.fill("#f-simdir", "sim")
@@ -1350,6 +1361,7 @@ def open_analyze_option(browser, tmp_path, years, option, dialog, rows=(("Temper
     page.goto(url)
     page.wait_for_selector("#view-home:not([hidden])")
     page.click("#home-analyze")
+    page.click("#model-bgc")
     page.click("#menu-analyze")
     page.wait_for_selector("#view-setup:not([hidden])")
     page.fill("#f-simdir", "sim")
@@ -1388,6 +1400,7 @@ def open_analyze_variables_in_browser(browser, tmp_path):
     page.goto(url)
     page.wait_for_selector("#view-home:not([hidden])")
     page.click("#home-analyze")
+    page.click("#model-bgc")
     page.click("#menu-analyze")
     page.wait_for_selector("#view-setup:not([hidden])")
     page.fill("#f-simdir", "sim")
@@ -1537,6 +1550,7 @@ def test_the_setup_page_says_it_is_finding_files_until_the_answer_is_in(browser,
         page.goto(url)
         page.wait_for_selector("#view-home:not([hidden])")
         page.click("#home-analyze")
+        page.click("#model-bgc")
         page.click("#menu-analyze")
         page.wait_for_selector("#view-setup:not([hidden])")
         page.fill("#f-simdir", "sim")
@@ -1726,6 +1740,7 @@ def test_transects_in_a_browser(browser, tmp_path):
         page.goto(url)
         page.wait_for_selector("#view-home:not([hidden])")
         page.click("#home-analyze")
+        page.click("#model-bgc")
         page.click("#menu-analyze")
         page.wait_for_selector("#view-setup:not([hidden])")
         page.fill("#f-simdir", "sim")
@@ -2066,6 +2081,7 @@ def test_the_names_list_what_is_typed_and_the_missing_value_in_a_browser(browser
         page.goto(url)
         page.wait_for_selector("#view-home:not([hidden])")
         page.click("#home-analyze")
+        page.click("#model-bgc")
         page.click("#menu-analyze")
         page.wait_for_selector("#view-setup:not([hidden])")
         page.fill("#f-simdir", "sim")
@@ -2300,6 +2316,7 @@ class TestClosingTheBrowser:
         release = threading.Event()
         monkeypatch.setattr(app, "_read_streams", lambda *args, **kwargs: release.wait(30))
         post(app, "/api/choose", {"action": "analyze_menu"})
+        post(app, "/api/model_type", {"kind": "biogeochemistry"})
         assert post(app, "/api/choose", {"action": "analyze"})[0] == 200
         assert post(app, "/api/setup", {"form": setup_form(app)}) == (200, {"ok": True})
         assert get_json(app, "/api/state", page="a")[0] == 200

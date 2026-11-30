@@ -335,6 +335,7 @@ def test_the_bank_in_a_browser(browser, tmp_path, oceanvalcache):
 
         # Compare: Add to bank needs both boxes, then says it is in
         page.click("#home-analyze")
+        page.click("#model-bgc")
         page.click("#menu-simcompare")
         page.wait_for_selector("#view-simcompare-sims:not([hidden])")
         assert page.is_disabled("#sc-bank_1")
@@ -364,6 +365,9 @@ def test_the_bank_in_a_browser(browser, tmp_path, oceanvalcache):
         # the page lists it, and removing it empties the cache's bank
         page.click("#back-open")
         page.click("#back-open")
+        # through the model type step, which Analyze asks first
+        page.wait_for_selector("#view-model-type:not([hidden])")
+        page.click("#back-open")
         page.wait_for_selector("#view-home:not([hidden])")
         page.click("#home-help")
         page.wait_for_selector("#view-help:not([hidden])")
@@ -383,6 +387,7 @@ def test_the_bank_in_a_browser(browser, tmp_path, oceanvalcache):
         page.click("#back-open")
         page.wait_for_selector("#view-home:not([hidden])")
         page.click("#home-analyze")
+        page.click("#model-bgc")
         page.click("#menu-analyze")
         page.wait_for_selector("#view-setup:not([hidden])")
         assert page.is_visible("#f-name")
@@ -583,6 +588,7 @@ def test_the_simulation_directory_boxes_have_one_drop_down_each(browser, tmp_pat
         page.goto(url)
         page.wait_for_selector("#view-home:not([hidden])")
         page.click("#home-analyze")
+        page.click("#model-bgc")
         page.click("#menu-simcompare")
         page.wait_for_selector("#view-simcompare-sims:not([hidden])")
         for row in range(1, 6):
@@ -591,14 +597,18 @@ def test_the_simulation_directory_boxes_have_one_drop_down_each(browser, tmp_pat
         one_drop_down("sc-dir_1")
         one_drop_down("sc-dir_2")
         # Analyze, Validate and Viewing share the setup page
-        for tile, choice in (("#home-analyze", "#menu-analyze"), ("#home-validate", 'button.choice[data-action="matchup_validate"]'),
-                             ("#home-viewer", None)):
-            page.click("#back-open")
-            if page.is_enabled("#back-open"):
+        # the model type step comes before Analyze's menu and after Validate's matchup tile
+        for tile, choices in (("#home-analyze", ("#model-bgc", "#menu-analyze")),
+                              ("#home-validate", ('button.choice[data-action="matchup_validate"]', "#model-bgc")),
+                              ("#home-viewer", ())):
+            for _ in range(4):
+                if page.is_visible("#view-home"):
+                    break
                 page.click("#back-open")
+                page.wait_for_timeout(300)
             page.wait_for_selector("#view-home:not([hidden])")
             page.click(tile)
-            if choice:
+            for choice in choices:
                 page.click(choice)
             # the viewer's setup opens in a pop-out
             page.wait_for_selector("#vw-setup-pop:not([hidden])" if tile == "#home-viewer" else "#view-setup:not([hidden])")

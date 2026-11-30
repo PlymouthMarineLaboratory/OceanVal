@@ -266,6 +266,7 @@ class TestUsingThem:
         post(app, "/api/register_done")
         write_simulation(tmp_path / "sim", tracers=True)
         post(app, "/api/choose", {"action": "matchup"})
+        post(app, "/api/model_type", {"kind": "biogeochemistry"})
         assert post(app, "/api/setup", {"form": SETUP_FORM})[0] == 200
         assert post(app, "/api/own_data", {"answer": False})[0] == 200
         wait_for(lambda: app.view == "recipes")
@@ -294,6 +295,7 @@ class TestUsingThem:
         post(app, "/api/register_done")
         write_simulation(tmp_path / "sim", tracers=True)
         post(app, "/api/choose", {"action": "matchup"})
+        post(app, "/api/model_type", {"kind": "biogeochemistry"})
         post(app, "/api/setup", {"form": SETUP_FORM})
         post(app, "/api/own_data", {"answer": False})
         wait_for(lambda: app.view == "recipes")
@@ -324,6 +326,7 @@ def own_step(app, tmp_path, kind="gridded"):
     """Go to the own data step for kind, in a matchup run."""
     write_simulation(tmp_path / "sim", tracers=True)
     assert post(app, "/api/choose", {"action": "matchup"})[0] == 200
+    post(app, "/api/model_type", {"kind": "biogeochemistry"})
     assert post(app, "/api/setup", {"form": SETUP_FORM})[0] == 200
     assert post(app, "/api/own_data", {"answer": True})[0] == 200
     if kind == "gridded":
@@ -456,10 +459,11 @@ class TestFromOwnData:
         post(app, "/api/own_future", {"kind": "gridded", "form": own_gridded(source="Other")})
         assert {box["name"]: box["value"] for box in future_state(app)["boxes"]}["units"] == ""
         # and all of it is forgotten as another run starts
-        for view in ("gridded_data", "point_data", "own_data", "setup", "start"):
+        for view in ("gridded_data", "point_data", "own_data", "setup", "model_type", "start"):
             assert post(app, "/api/back")[0] == 200
             assert app.view == view
         assert post(app, "/api/choose", {"action": "matchup"})[0] == 200
+        post(app, "/api/model_type", {"kind": "biogeochemistry"})
         assert app.own_pending is None
 
     def test_a_recipe_of_the_same_name_in_the_file_chosen(self, app, tmp_path):
@@ -642,6 +646,7 @@ def test_saving_your_own_data_for_future_use_in_a_browser(browser, tmp_path):
 
         page.goto(url)
         page.click('button.choice[data-action="matchup"]')
+        page.click("#model-bgc")
         page.fill("#f-simdir", "sim")
         page.fill("#f-ndown", "2")
         page.wait_for_function("document.querySelector('#f-end').value === '2012'")

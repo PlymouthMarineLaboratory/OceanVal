@@ -403,6 +403,7 @@ SECTION = {"rows": [{"name": "Diatoms", "model_variable": "P1_Chl"}, {"name": "F
 def analyze_variables(app, tmp_path):
     write_analysis_simulation(str(tmp_path / "sim"), years=(2013, 2014), daily=False)
     post(app, "/api/choose", {"action": "analyze_menu"})
+    post(app, "/api/model_type", {"kind": "biogeochemistry"})
     assert post(app, "/api/choose", {"action": "analyze"})[0] == 200
     form = dict(app.analyze_setup_form, simdir="sim", ndown="1")
     assert post(app, "/api/setup", {"form": form}) == (200, {"ok": True})
@@ -466,6 +467,7 @@ class TestWindow:
         for name in ("base", "more"):
             write_analysis_simulation(str(tmp_path / name), years=(2013, 2014), daily=False)
         post(app, "/api/choose", {"action": "analyze_menu"})
+        post(app, "/api/model_type", {"kind": "biogeochemistry"})
         assert post(app, "/api/choose", {"action": "simcompare"}) == (200, {"ok": True})
         rows = [
             {"name": "Base", "simdir": "base", "ndown": "1", "exclude": "", "require": ""},

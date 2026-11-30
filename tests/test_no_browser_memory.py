@@ -72,6 +72,7 @@ def test_the_app_window_remembers_nothing(browser, tmp_path):
         page.goto(url)
         page.click("#home-validate")
         page.click('button.choice[data-action="matchup_validate"]')
+        page.click("#model-bgc")
         page.wait_for_selector("#view-setup:not([hidden])")
         assert page.evaluate(REMEMBERING) == []
         assert page.evaluate(MADE_LATER) == "oceanval-none"
