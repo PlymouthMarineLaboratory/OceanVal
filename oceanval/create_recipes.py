@@ -2481,6 +2481,7 @@ def _create_recipes(
     require=None,
     own_data=None,
     cwd=None,
+    model_type=None,
 ):
     """Write a matchup script for a simulation, with its variables filled in.
 
@@ -2575,6 +2576,10 @@ def _create_recipes(
         The directory your own recipes (a .oceanvalrc file in it, and one in
         your home directory) are read for. Defaults to the directory
         worked in.
+    model_type : str
+        "physics" for a physics-only model, whose window offers no variables
+        of biogeochemistry, or "biogeochemistry" (or None) for every variable.
+        The oceanval window fills this in. Defaults to None.
 
     Returns
     -------------
@@ -2733,6 +2738,9 @@ def _create_recipes(
             "own_data": own_data or {},
             # left out, as the user's own data registers them
             "replaced": sorted(replaced),
+            # the oceanval command's model type step: a physics-only model is offered
+            # no variables of biogeochemistry (see oceanval.model_types)
+            "model_type": model_type,
         }
         chosen = choose_recipes(mapping, domain, available, context, write)
         if chosen is None:

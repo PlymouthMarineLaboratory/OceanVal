@@ -49,7 +49,7 @@ from oceanval.create_recipes import (
     recipe_variables,
     validate_defaults,
 )
-from oceanval import en4, model_expr, netcdf_lock, own_data, regions, time_res, user_recipes, variable_identify
+from oceanval import en4, model_expr, model_types, netcdf_lock, own_data, regions, time_res, user_recipes, variable_identify
 
 # how each recipe's dataset is named in the window
 DATASET_LABELS = {
@@ -635,7 +635,7 @@ def _description(entry):
     return source, details
 
 
-def recipe_rows(mapping, domain, cwd=None, replaced=(), own_data=None):
+def recipe_rows(mapping, domain, cwd=None, replaced=(), own_data=None, model_type=None):
     """One row of the window per observational variable, alphabetically.
 
     A dataset starts ticked where the script would register it were nothing
@@ -654,6 +654,10 @@ def recipe_rows(mapping, domain, cwd=None, replaced=(), own_data=None):
     shown in its variable's row as "own", ticked for good, with the options
     a recipe's dataset has ("opts", see own_options): a variable only it is
     for has a row with no datasets but it.
+
+    For a physics-only model (model_type, see oceanval.model_types), the
+    variables of biogeochemistry are left out, but for one the user's own
+    data is for.
     """
     replaced = {tuple(pair) for pair in replaced}
     own = {}
@@ -753,6 +757,7 @@ def recipe_rows(mapping, domain, cwd=None, replaced=(), own_data=None):
         }
         # stratification at the very top of the point page (the user's wish, 2026-11-17)
         for variable in sorted(variables, key=lambda x: (x != STRATIFICATION, x))
+        if model_types.shown(variable, model_type) or own.get(variable)
     ]
     for row in rows:
         # the name in the Environmental variable column (the title stays the report's)
@@ -1425,6 +1430,7 @@ def choose_recipes(mapping, domain, available, context, write, open_browser=True
             context.get("cwd"),
             context.get("replaced") or (),
             context.get("own_data"),
+            context.get("model_type"),
         ),
         available,
         context,

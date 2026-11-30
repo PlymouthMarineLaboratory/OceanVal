@@ -1085,7 +1085,13 @@ class SimCompareSteps:
                     "error": (self.sc_found.get(sim["name"]) or {}).get("error"),
                     "streams": len(((self.sc_found.get(sim["name"]) or {}).get("streams")) or []),
                     "picker": (self.sc_found.get(sim["name"]) or {}).get("picker") if in_variables else None,
-                    "presets": ((self.sc_found.get(sim["name"]) or {}).get("presets") or []) if in_variables else [],
+                    "presets": (
+                        analysis_forms.shown_presets(
+                            (self.sc_found.get(sim["name"]) or {}).get("presets"), getattr(self, "model_type", None)
+                        )
+                        if in_variables
+                        else []
+                    ),
                     "check": (
                         dict(self.sc_checks[sim["name"]].state(), number=self.sc_checks[sim["name"]].number)
                         if sim["name"] in self.sc_checks

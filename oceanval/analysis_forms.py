@@ -17,7 +17,7 @@ import re
 
 import pandas as pd
 
-from oceanval import analysis, history_forms, model_expr, regions
+from oceanval import analysis, history_forms, model_expr, model_types, regions, variable_identify
 from oceanval import time_res as time_resolution
 
 # the most rows the variables step takes
@@ -117,6 +117,32 @@ def picker_state(found):
     return {"available": sorted(long_names), "long_names": long_names, "levels": levels}
 
 
+def _model_variables_for_physics(found):
+    """The model variable the streams hold for each of the physics Analyze
+    offers by name with no observations built in (model_types.ANALYSIS_PHYSICS),
+    {variable: model variable}, found by its standard_name or the names models
+    give it (oceanval.variable_identify), those it holds none for, or more than
+    one stream disagrees on, left out."""
+    mapped = {}
+    for variable in model_types.ANALYSIS_PHYSICS:
+        votes = set()
+        for stream in found:
+            about = stream["variables"]
+            contents = pd.DataFrame(
+                {
+                    "variable": list(about),
+                    "long_name": [x["long_name"] for x in about.values()],
+                    "unit": [x.get("units") for x in about.values()],
+                }
+            )
+            model_variable, _ = variable_identify.identify(variable, contents)
+            if model_variable is not None:
+                votes.add(model_variable)
+        if len(votes) == 1:
+            mapped[variable] = votes.pop()
+    return mapped
+
+
 def _model_variables_for_recipes(found, cwd=None):
     """The model variable the streams hold for each variable the validation
     recipes know, {variable: model variable} (see create_recipes.voted_mapping),
@@ -164,18 +190,35 @@ def presets(found, cwd=None):
     """The names the variables step's "Your name" box offers in its drop-down:
     every variable the validation recipes know, named as the recipes window
     names it, with the model variable the simulation holds for it, found as
-    the matchups find it, or None if it holds none (or cannot tell which).
-    Variables worked out from others (stratification) are not offered."""
+    the matchups find it, or None if it holds none (or cannot tell which),
+    and the physics no observations are built in for (model_types.ANALYSIS_PHYSICS).
+    Variables worked out from others (stratification) are not offered. Each
+    row has its "variable", for shown_presets to leave out those of
+    biogeochemistry for a physics-only model."""
     from oceanval.create_recipes import DERIVED_VARIABLES, recipe_variables
     from oceanval.recipes_gui import _title
 
     mapped = _model_variables_for_recipes(found, cwd)
     rows = [
-        {"name": _title(variable, cwd), "model_variable": mapped.get(variable)}
+        {"name": _title(variable, cwd), "model_variable": mapped.get(variable), "variable": variable}
         for variable in recipe_variables(cwd)
         if variable not in DERIVED_VARIABLES
     ]
+    physics = _model_variables_for_physics(found)
+    rows += [
+        {"name": title, "model_variable": physics.get(variable), "variable": variable}
+        for variable, title in model_types.ANALYSIS_PHYSICS.items()
+    ]
     return sorted(rows, key=lambda row: row["name"].lower())
+
+
+def shown_presets(rows, model_type):
+    """The rows of presets offered for a model of model_type (see
+    oceanval.model_types): all of them for a coupled model, none of
+    biogeochemistry for a physics-only one. The type is applied as the page
+    is shown, not as the simulation is read, so a type changed with Back
+    needs no reading again."""
+    return [row for row in rows or [] if model_types.shown(row.get("variable"), model_type)]
 
 
 def clean_rows(rows):

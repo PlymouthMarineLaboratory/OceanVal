@@ -41,6 +41,7 @@ from oceanval import (
     analysis_examples,
     analysis_forms,
     missing_probe,
+    model_types,
     model_check,
     recipes_gui,
     history_forms,
@@ -382,13 +383,25 @@ class AnalyzeSteps:
         """The variables page's community composition section as sent, cleaned and
         checked: (section, errors). section is None if it was not added. Called with
         the lock held."""
-        if not isinstance(community, dict):
+        if not isinstance(community, dict) or not model_types.analysis_shown(
+            COMMUNITY, getattr(self, "model_type", None)
+        ):
+            # not added, or not offered: a physics-only model has no phytoplankton
             return None, {}
         section = analysis_forms.clean_community(community)
         available = self._community_available()
         types, errors = analysis_forms.check_community_rows(section["rows"], set(available))
         section["types"] = types
         return section, errors
+
+    def _drop_biogeochemistry(self):
+        """Take what a physics-only model is not offered (model_types.BIOGEOCHEMISTRY_ANALYSES)
+        out of the analyses chosen, as the model type step's answer becomes
+        physics-only. The boxes are kept, for a coupled model again. Called with the lock held."""
+        for kind in model_types.BIOGEOCHEMISTRY_ANALYSES:
+            if kind in self.analyze_chosen:
+                self.analyze_chosen[kind] = None
+        self.analyze_community = None
 
     def _option_rows(self):
         """The variables the options step's pop-outs (but the community's) are of:
@@ -706,6 +719,9 @@ class AnalyzeSteps:
                 kind not in ALL_KINDS and kind not in ("cores", "missing", "figure_code")
             ):
                 return 409, {"ok": False, "error": "This step is over."}
+            if not model_types.analysis_shown(kind, getattr(self, "model_type", None)):
+                # phenology and community composition are not offered for a physics-only model
+                return 400, {"ok": False, "error": "This analysis is not offered for a physics-only model."}
             if kind == "missing" and self.action == SIMCOMPARE:
                 # a row for each simulation, or for all of them
                 given = form if isinstance(form, dict) else {}
@@ -1025,7 +1041,9 @@ class AnalyzeSteps:
             ),
             # the names "Your name" offers, with the model variable of each
             "presets": (
-                (found or {}).get("presets") or [] if self.view == "analyze_variables" else []
+                analysis_forms.shown_presets((found or {}).get("presets"), getattr(self, "model_type", None))
+                if self.view == "analyze_variables"
+                else []
             ),
             # the last page's boxes
             "output": (

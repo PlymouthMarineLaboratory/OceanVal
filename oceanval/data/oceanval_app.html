@@ -44,15 +44,17 @@
 
   /* ---- your own observations ---- */
   .choices.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 760px; }
-  /* the first question of this part gets the whole page: big cards in the middle of the free space */
-  #view-own:not([hidden]) { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: calc(100vh - 340px); }
-  #view-own .own-question { margin: 0 0 32px; font: 600 34px/1.25 var(--font-head); letter-spacing: -0.4px; text-align: center; }
-  #view-own .choices.is-two { width: 100%; max-width: 980px; gap: 28px; }
-  #view-own .choice { align-items: flex-start; aspect-ratio: auto; gap: 14px; min-height: 260px; padding: 36px 34px; justify-content: flex-start; text-align: left; }
-  #view-own .choice__icon { margin-bottom: -4px; }
-  #view-own .choice__icon svg { width: 21px; height: 21px; }
-  #view-own .choice__title { font-size: 24px; }
-  #view-own .choice__text { font-size: 16px; }
+  /* the first question of this part (and the model type question) gets the whole page: big cards in the middle of the free space */
+  #view-own:not([hidden]), #view-model-type:not([hidden]) { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: calc(100vh - 340px); }
+  #view-own .own-question, #view-model-type .own-question { margin: 0 0 32px; font: 600 34px/1.25 var(--font-head); letter-spacing: -0.4px; text-align: center; }
+  #view-own .choices.is-two, #view-model-type .choices.is-two { width: 100%; max-width: 980px; gap: 28px; }
+  #view-own .choice, #view-model-type .choice { align-items: flex-start; aspect-ratio: auto; gap: 14px; min-height: 260px; padding: 36px 34px; justify-content: flex-start; text-align: left; }
+  #view-own .choice__icon, #view-model-type .choice__icon { margin-bottom: -4px; }
+  #view-own .choice__icon svg, #view-model-type .choice__icon svg { width: 21px; height: 21px; }
+  #view-own .choice__title, #view-model-type .choice__title { font-size: 24px; }
+  #view-own .choice__text, #view-model-type .choice__text { font-size: 16px; }
+  /* the model type's tiles are a title only: not as tall */
+  #view-model-type .choice { min-height: 0; }
   /* the answer given before, when the step is reached again */
   .choice.is-chosen { position: relative; border-color: var(--teal-600); background: var(--teal-50); box-shadow: 0 0 0 2px var(--teal-600), var(--shadow-lg); transform: scale(1.03); }
   .choice.is-chosen::after { content: "\2713"; position: absolute; top: 12px; right: 12px; display: grid; place-content: center; width: 30px; height: 30px; border-radius: 50%; background: var(--teal-600); color: #fff; font-size: 17px; font-weight: 800; }
@@ -180,7 +182,7 @@
   .reg-form .s-input.is-oceanval, .reg-form .s-select.is-oceanval, .reg-form .group__line.is-oceanval { color: var(--ink); font-weight: 700; }
   .reg-form .s-input:disabled.is-oceanval { color: var(--ink); -webkit-text-fill-color: var(--ink); opacity: 1; }
   @media (max-width: 720px) { .reg-labels { grid-template-columns: minmax(0, 1fr); } }
-  @media (max-width: 720px) { .own-fields, .choices.is-two, .report-question .choices.is-three { grid-template-columns: minmax(0, 1fr); } #view-own .choice { min-height: 0; padding: 26px 22px; } }
+  @media (max-width: 720px) { .own-fields, .choices.is-two, .report-question .choices.is-three { grid-template-columns: minmax(0, 1fr); } #view-own .choice, #view-model-type .choice { min-height: 0; padding: 26px 22px; } }
 
   /* ---- your own data, saved for future use too ---- */
   .own-actions { flex-wrap: wrap; }
@@ -1604,6 +1606,22 @@
           </div>
         </footer>
       </div>
+    </div>
+  </section>
+
+  <section id="view-model-type" hidden>
+    <h2 class="own-question">Which type of model are you working with?</h2>
+    <div class="choices is-two">
+      <button type="button" class="choice" id="model-physics" data-kind="physics">
+        <span class="choice__tag" hidden>Your answer before</span>
+        <span class="choice__icon" data-icon="physics"></span>
+        <span class="choice__title">Physics-only model</span>
+      </button>
+      <button type="button" class="choice" id="model-bgc" data-kind="biogeochemistry">
+        <span class="choice__tag" hidden>Your answer before</span>
+        <span class="choice__icon" data-icon="biogeochemistry"></span>
+        <span class="choice__title">Coupled biogeochemistry model</span>
+      </button>
     </div>
   </section>
 
@@ -3372,6 +3390,8 @@
     longterm: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h16"/><path d="m7 16 3-2.5 3 1 4-5 2-1.5"/></svg>',
     seasonal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12c2.5-7 5.5-7 9 0s6.5 7 9 0"/></svg>',
     changes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="7.5" height="14" rx="1.5"/><rect x="14" y="5" width="7.5" height="14" rx="1.5"/><path d="M10.5 12h3m0 0-1.5-1.5M13.5 12l-1.5 1.5"/></svg>',
+    physics: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8c2.4-2 4.7-2 7 0s4.7 2 7 0 3.5-1.4 5 0"/><path d="M2.5 13c2.4-2 4.7-2 7 0s4.7 2 7 0 3.5-1.4 5 0"/><path d="M2.5 18c2.4-2 4.7-2 7 0s4.7 2 7 0 3.5-1.4 5 0"/></svg>',
+    biogeochemistry: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19c0-8 5-13 14-14 0 9-5 14-13 14"/><path d="M5 19 14 10"/></svg>',
     simcompare: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20V9m5 11V4m5 16v-8m5 8V7"/></svg>',
     community: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l7.8 4.5M12 12l-6.4 6.4"/></svg>',
     transect: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/><path d="M6.4 17.6 17.6 6.4"/></svg>',
@@ -3489,6 +3509,7 @@
       case "home": return "";  // the cards speak for themselves
       case "start": return "";
       case "analyze_menu": return "";
+      case "model_type": return "";  // the question is the page's heading
       case "help": return "";  // the tiles speak for themselves
       case "bank": return "Simulation bank";
       case "datastore": return "View the data store";
@@ -3592,8 +3613,8 @@
     const actions = [];
     backAction = null;
     let asked = null;
-    if (view === "start" || view === "analyze_menu") {
-      // to the landing page
+    if (view === "start" || view === "analyze_menu" || view === "model_type") {
+      // to the landing page, or the step before
       actions.push(backTo(() => post("api/back")));
     } else if (view === "help" || view === "bank" || view === "preferences" || view === "about" || view === "datastore"
       || view === "previous_work" || view === "previous_list" || view === "previous_report") {
@@ -5184,7 +5205,7 @@
     }
   }
   // ---- the views ----
-  const VIEWS = { home: "view-home", start: "view-start",
+  const VIEWS = { home: "view-home", start: "view-start", model_type: "view-model-type",
     analyze_menu: "view-analyze-menu", bank: "view-bank", previous_work: "view-previous-work", previous_list: "view-previous-list", previous_report: "view-previous-report", preferences: "view-preferences", about: "view-about", datastore: "view-datastore", help: "view-help",
     analyze_variables: "view-analyze-variables", analyze_files: "view-analyze-files", analyze_options: "view-analyze-options",
     simcompare_sims: "view-simcompare-sims", simcompare_variables: "view-simcompare-variables", simcompare_units: "view-simcompare-units", simcompare_files: "view-simcompare-files", simcompare_grids: "view-simcompare-grids", setup: "view-setup", validate: "view-validate", compare: "view-compare",
@@ -5222,6 +5243,14 @@
       // no tile is focused on startup: focusing one drew its highlight
     } else if (view === "analyze_menu") {
       $("menu-analyze").focus();
+    } else if (view === "model_type") {
+      // the answer given before, as it is reached again
+      for (const id of ["model-physics", "model-bgc"]) {
+        const chosen = state.model_type === $(id).dataset.kind;
+        $(id).classList.toggle("is-chosen", chosen);
+        $(id).querySelector(".choice__tag").hidden = !chosen;
+      }
+      $(state.model_type === "biogeochemistry" ? "model-bgc" : "model-physics").focus();
     } else if (view === "start") {
       document.querySelector("#view-start .choice").focus();
       showValidateIntro();
@@ -5412,6 +5441,10 @@
   // ---- 1: choosing what to do ----
   document.querySelectorAll("#view-start .choice, #view-home .choice, #view-help .choice, #view-analyze-menu .choice").forEach((choice) => {
     choice.addEventListener("click", () => post("api/choose", { action: choice.dataset.action }));
+  });
+  // the type of model: physics-only, or coupled with biogeochemistry (see oceanval.model_types)
+  document.querySelectorAll("#view-model-type .choice").forEach((choice) => {
+    choice.addEventListener("click", () => post("api/model_type", { kind: choice.dataset.kind }));
   });
 
   // a box OceanVal filled in stops being OceanVal's once typed over
@@ -6870,7 +6903,9 @@
     $("ao-fvcom-note").hidden = !state.analyze.fvcom;
     $("ao-fvcom-note").textContent = state.analyze.fvcom ? state.analyze.fvcom_note : "";
     for (const kind of ANALYSES) {
-      $(`ao-${kind}`).hidden = kind === "community" ? !state.analyze.community : !state.analyze.placed.length;
+      // phenology and community composition are not offered for a physics-only model (see oceanval.model_types)
+      const physicsOnly = state.model_type === "physics" && (kind === "phenology" || kind === "community");
+      $(`ao-${kind}`).hidden = physicsOnly || (kind === "community" ? !state.analyze.community : !state.analyze.placed.length);
     }
     for (const kind of ANALYSES) {
       const tile = $(`ao-${kind}`);
@@ -7776,6 +7811,8 @@
   function placeCommunity(where) {
     if (where === "simcompare") $("scv-main").append($("av-community"));
     else communityHome.after($("av-community"));
+    // a physics-only model has no phytoplankton (see oceanval.model_types)
+    $("av-community").hidden = state.model_type === "physics";
   }
 
   // the variables a type can be: the simulation's, or in a comparison those every simulation holds

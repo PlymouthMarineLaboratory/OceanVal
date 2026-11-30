@@ -64,7 +64,7 @@ import traceback
 import urllib.parse
 
 import oceanval
-from oceanval import domain_mask, history_forms, model_expr, leftovers, live, netcdf_lock, prompts, recipes_gui, regions
+from oceanval import domain_mask, history_forms, model_expr, model_types, leftovers, live, netcdf_lock, prompts, recipes_gui, regions
 from oceanval.app_child import ANSWER_MARKER, PROGRESS_MARKER, QUESTION_MARKER
 from oceanval.analysis_app import SIMCOMPARE, AnalyzeSteps
 from oceanval.sim_compare_app import SimCompareSteps
@@ -1811,6 +1811,12 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
         self.recipes_choices = None
         self._choices_from = None
         self.units_boxes = {}
+        # the model type step's answer (oceanval.model_types: physics-only, or
+        # coupled with biogeochemistry), asked at the start of Analyze and of the
+        # matchups, and what it was asked for ("analyze" or "matchup"); the answer
+        # is kept until Restart, and shown on the step when it is reached again
+        self.model_type = None
+        self._model_type_for = None
         # the simulation's variables, read while the own data steps are answered
         # (see _read_own_simulation), for their variable pickers
         self._own_sim = None
@@ -2047,6 +2053,7 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
                 "closed": self.closed.is_set(),
                 "view": self.view,
                 "action": self.action,
+                "model_type": self.model_type,
                 "cwd": self.cwd,
                 "setup": {
                     "form": (
@@ -2683,7 +2690,9 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
                 # the landing page's Analyze simulations tile: one simulation, or up to five
                 if self.view != "home":
                     return False
-                self.view = "analyze_menu"
+                # the model type is asked first (see choose_model_type)
+                self._model_type_for = "analyze"
+                self.view = "model_type"
                 self._notify()
                 return True
             if action == ANALYZE:
@@ -2782,8 +2791,25 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
             elif action == "compare":
                 self.view = "compare"
             else:
+                # the matchups: the model type is asked first (see choose_model_type)
                 self.setup_error = None
-                self.view = "setup"
+                self._model_type_for = "matchup"
+                self.view = "model_type"
+            self._notify()
+            return True
+
+    def choose_model_type(self, kind):
+        """Answer the model type step: physics-only or coupled with
+        biogeochemistry (oceanval.model_types). Analyze goes on to its menu,
+        the matchups to the simulation step."""
+        with self._lock:
+            if self.view != "model_type" or kind not in model_types.KINDS:
+                return False
+            self.model_type = kind
+            if model_types.is_physics(kind):
+                # phenology and community composition chosen for a coupled model before
+                self._drop_biogeochemistry()
+            self.view = "analyze_menu" if self._model_type_for == "analyze" else "setup"
             self._notify()
             return True
 
@@ -2867,7 +2893,9 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
                 return went
         earlier = {
             "start": "home",
-            "setup": "start",
+            # Analyze's model type step is reached from the landing page, the matchups' from Validate's
+            "model_type": "home" if self._model_type_for == "analyze" else "start",
+            "setup": "model_type",
             "validate": "start",
             "compare": "start",
             "own_data": "setup",
@@ -2881,7 +2909,7 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
             "previous_work": "help",
             "previous_list": "previous_work",
             "previous_report": "previous_list",
-            "analyze_menu": "home",
+            "analyze_menu": "model_type",
             "preferences": "help",
             "about": "help",
             "datastore": "help",
@@ -3171,6 +3199,8 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
             self._forget_register()
             self.view = "home"
             self.action = None
+            self.model_type = None
+            self._model_type_for = None
             self.setup_form = default_setup_form()
             self.setup_error = None
             self.setup_arguments = None
@@ -4207,6 +4237,7 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
                         validate=self.action == "matchup_validate",
                         own_data=self.own_data,
                         cwd=self.cwd,
+                        model_type=self.model_type,
                     )
                 with self._lock:
                     page = self._recipes
@@ -6528,6 +6559,7 @@ class _Handler(recipes_gui._Handler):
                 payload.get("action"), payload.get("data_dir")
             ),
             "/api/own_data": lambda: app.has_own_data(bool(payload.get("answer"))),
+            "/api/model_type": lambda: app.choose_model_type(payload.get("kind")),
             "/api/own_remove": lambda: app.remove_own_data(
                 payload.get("kind"), payload.get("index")
             ),

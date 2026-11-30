@@ -7,7 +7,7 @@ answer is kept:
 1. the variable's CF ``standard_name``, which CMIP output and much else has;
 2. the names models give their variables (MODEL_NAMES): ERSEM's (from its
    FABM code, https://github.com/PlymouthMarineLaboratory/ersem), CMIP6's,
-   and those of NEMO-PISCES, NEMO-MEDUSA, BFM, CESM-MARBL, GFDL-COBALT,
+   NEMO's physics, and those of NEMO-PISCES, NEMO-MEDUSA, BFM, CESM-MARBL, GFDL-COBALT,
    HAMOCC and ROMS-Fennel, some as sums or formulas of several;
 3. nothing else: a guess that could be wrong is left for the user to make.
 
@@ -55,6 +55,23 @@ STANDARD_NAMES = {
         "sea_water_conservative_temperature",
         "sea_water_temperature",
     ),
+    # the physics Analyze offers by name, with no observations built in (see
+    # oceanval.model_types.ANALYSIS_PHYSICS)
+    "ssh": (
+        "sea_surface_height_above_geoid",
+        "sea_surface_height_above_reference_ellipsoid",
+        "sea_surface_height",
+    ),
+    "mld": (
+        "ocean_mixed_layer_thickness_defined_by_sigma_t",
+        "ocean_mixed_layer_thickness_defined_by_sigma_theta",
+        "ocean_mixed_layer_thickness",
+    ),
+    "siconc": ("sea_ice_area_fraction",),
+    "sithick": ("sea_ice_thickness",),
+    "uo": ("sea_water_x_velocity", "eastward_sea_water_velocity"),
+    "vo": ("sea_water_y_velocity", "northward_sea_water_velocity"),
+    "hfds": ("surface_downward_heat_flux_in_sea_water",),
 }
 
 # what models call each observational variable in their output: one name, a
@@ -121,9 +138,26 @@ MODEL_NAMES = {
         "pco2": ("spco2",),
         "ph": ("ph",),
         "phosphate": ("po4",),
-        "salinity": ("so",),
+        "salinity": ("so", "sos"),
         "silicate": ("si",),
-        "temperature": ("thetao",),
+        "temperature": ("thetao", "tos"),
+        "ssh": ("zos",),
+        "mld": ("mlotst",),
+        "siconc": ("siconc",),
+        "sithick": ("sithick",),
+        "uo": ("uo",),
+        "vo": ("vo",),
+        "hfds": ("hfds",),
+    },
+    # NEMO's physics (OPA's grid_T/U/V names, and the newer XIOS ones) and its sea ice (LIM, SI3)
+    "NEMO": {
+        "ssh": ("sossheig", "ssh"),
+        "mld": ("mldr10_1", "somxl010"),
+        "siconc": ("ice_conc", "soicecov"),
+        "sithick": ("iicethic",),
+        "uo": ("vozocrtx", "uoce"),
+        "vo": ("vomecrty", "voce"),
+        "hfds": ("sohefldo", "qt_oce"),
     },
     "NEMO-PISCES": {
         "alkalinity": ("Alkalini",),
@@ -247,6 +281,9 @@ def units_fit(variable, units):
     """Whether a model variable with units can hold variable."""
     text = str(units).replace(" ", "").lower() if units is not None else ""
     if text in ("", "nan"):
+        return True
+    if variable in ("uo", "vo", "hfds"):
+        # a velocity is per second, a heat flux per area: what rules out the others
         return True
     if variable == "co2flux":
         return is_flux(units)
