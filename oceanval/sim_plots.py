@@ -1436,3 +1436,150 @@ def transect_figure(results_dir, key, index, option, difference=False):
     if difference:
         found["difference"] = title
     return Drawn(code, False, found, _about(info))
+
+
+# ---- the phytoplankton community composition (oceanval.analysis_community) ----
+
+
+def community_annual(results_dir):
+    """The maps of each type's share of the annual mean: a row for each
+    simulation, a column for each type, on one colour scale from 0 to 100%."""
+    info = load(results_dir)
+    saved = info["community"]
+    sims = names_of(info)
+    titles, paths = [], []
+    for sim in sims:
+        own = saved["sims"][sim]
+        for kind in saved["types"]:
+            titles.append(f"{kind['name']}, {sim}")
+            paths.append(_path(folder_of(results_dir, info, sim), own["annual"][kind["key"]]))
+
+    def code_for(regrid):
+        return ap.files_panels_code(
+            titles, paths, "share", ap.SHARE_LEGEND,
+            "# the share of each type of phytoplankton in their total, annual mean at the surface: a row for each\n"
+            "# simulation, a column for each type",
+            ap.SHARE_LIMITS, "the colour scale of the shares: 0 to 100%", regrid, colours=ap.SHARE_COLOURS,
+            ncol=len(saved["types"]), legend_position=ap.SHARE_BAR,
+            rows=([kind["name"] for kind in saved["types"]] * len(sims), sims),
+            listing_comment="each map: its simulation and type, the file of its share and the grid to regrid it to, if any",
+        )
+
+    return ap.drawn_panels(code_for, _about(info), "community_annual")
+
+
+def community_dominant(results_dir):
+    """The map of the dominant type (the type with the largest share of the
+    annual mean in each cell), a panel for each simulation."""
+    info = load(results_dir)
+    saved = info["community"]
+    sims = names_of(info)
+    names = [kind["name"] for kind in saved["types"]]
+    colours = [kind["colour"] for kind in saved["types"]]
+    paths = [_path(folder_of(results_dir, info, sim), saved["sims"][sim]["dominant"]) for sim in sims]
+    listing, bar = ap.dominant_code(names, colours)
+
+    def code_for(regrid):
+        return ap.files_panels_code(
+            sims, paths, "dominant", "Dominant type",
+            "# the dominant type of phytoplankton in each simulation: the one with the largest share of the annual mean\n"
+            + listing,
+            _Code("[0.5, len(type_names) + 0.5]"), "the colour scale: a colour for each type", regrid,
+            colours=_Code("dominant_colours"), ncol=min(len(sims), 3),
+            listing_comment="each simulation: its name, the file of its dominant type and the grid to regrid it to, if any",
+            bar_code=bar,
+        )
+
+    return ap.drawn_panels(code_for, _about(info), "community_dominant")
+
+
+def community_monthly(results_dir, key, sim):
+    """The maps of one type's share of each month's mean in one simulation."""
+    info = load(results_dir)
+    return ap.community_monthly(folder_of(results_dir, info, sim), key)
+
+
+def community_series_code(rows, names, colours, kinds, label):
+    """The code of the stacked shares of the types in the mean seasonal cycle of
+    each simulation, from the CSVs in rows ((simulation, path) each), of the
+    series of kinds ("domain", "region" or "station"): of the domain alone, a
+    panel for each simulation; of the regions or stations, a row for each and a
+    column for each simulation."""
+    lines = [
+        "import calendar\n\nimport matplotlib.pyplot as plt\nimport numpy as np\nimport pandas as pd\n",
+        f"# the share of each type of phytoplankton in their total, in each month of the mean seasonal cycle, {label}",
+        _listing("simulations", rows, "each simulation: its name and the file of its shares"),
+        "frame = pd.concat([pd.read_csv(path).assign(simulation=sim) for sim, path in simulations])",
+        f"frame = frame[frame.kind.isin({_py(list(kinds))})]",
+        "# each type of phytoplankton, and its colour",
+        f"type_names = {_py(names)}",
+        f"type_colours = {_py(colours)}",
+        "sims = [sim for sim, path in simulations]",
+        "series = list(dict.fromkeys(zip(frame.kind, frame.name)))",
+        "if series[0][0] == \"domain\":",
+        "    # the domain: a panel for each simulation",
+        "    panels = [(series[0], sim, sim) for sim in sims]",
+        "    ncol = min(3, len(sims))",
+        "else:",
+        "    # the regions or stations: a row for each, a column for each simulation",
+        "    panels = [((kind, name), sim, f\"{name}\\n{sim}\") for kind, name in series for sim in sims]",
+        "    ncol = len(sims)",
+        "nrow = int(np.ceil(len(panels) / ncol))",
+        "fig, axes = plt.subplots(nrow, ncol, figsize=(0.6 + 4.2 * ncol, 0.6 + 3.1 * nrow), sharey=True, squeeze=False)",
+        "for ax, ((kind, name), sim, title) in zip(axes.flat, panels):",
+        "    part = frame[(frame.kind == kind) & (frame.name == name) & (frame.simulation == sim)]",
+        "    ax.stackplot(part.month, [part[type_name] for type_name in type_names], labels=type_names,",
+        "                 colors=type_colours, alpha=0.9)",
+        "    ax.set_title(title, fontsize=11)",
+        "    ax.set_ylim(0, 100)",
+        f"    ax.set_ylabel({_py(ap.SHARE_LEGEND)}, fontsize=9)",
+        "\n".join("    " + line for line in CYCLE_AXIS.split("\n")),
+        "    ax.grid(alpha=0.3)",
+        "for ax in axes.flat[len(panels):]:",
+        "    ax.set_visible(False)",
+        "handles, labels = axes.flat[0].get_legend_handles_labels()",
+        'fig.legend(handles, labels, loc="lower center", ncol=len(type_names), frameon=False)',
+        "fig.tight_layout(rect=(0, 0.08 if nrow == 1 else 0.04, 1, 1))",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+# the series of each figure of the community's seasonal cycle, and what the code says of them
+COMMUNITY_SERIES = {
+    "domain": (("domain",), "over the domain, a panel for each simulation"),
+    "regions": (("region",), "over each region, a row for each and a column for each simulation"),
+    "stations": (("station",), "at each station, a row for each and a column for each simulation"),
+}
+
+
+def community_series(results_dir, part):
+    """The stacked shares of the types in the mean seasonal cycle of every
+    simulation: over the domain ("domain"), a panel for each simulation; over
+    each region ("regions") or at each station ("stations"), a row for each and
+    a column for each simulation. None if there is none (no regions or stations
+    chosen, or output with one time a year). Drawn.found holds "domain", for
+    each simulation the shares over the domain, by type, averaged over the months."""
+    info = load(results_dir)
+    saved = info["community"]
+    sims = names_of(info)
+    kinds, label = COMMUNITY_SERIES[part]
+    rows = []
+    for sim in sims:
+        csv = saved["sims"][sim]["series"].get("seasonal")
+        if not csv:
+            return None
+        rows.append((sim, _path(folder_of(results_dir, info, sim), csv)))
+    frame = pd.concat([pd.read_csv(path).assign(simulation=sim) for sim, path in rows])
+    if not frame.kind.isin(kinds).any():
+        return None
+    names = [kind["name"] for kind in saved["types"]]
+    colours = [kind["colour"] for kind in saved["types"]]
+    code = community_series_code(rows, names, colours, kinds, label)
+    done = _run(code, f"community_series_{part}")
+    found = done["frame"]
+    domain = found[found.kind == "domain"]
+    return Drawn(
+        code, False,
+        {"domain": {sim: {name: float(own[name].mean()) for name in names} for sim, own in domain.groupby("simulation")}},
+        _about(info),
+    )

@@ -9,7 +9,8 @@ from oceanval import analysis, analysis_examples as ex
 def test_every_option_has_its_words():
     assert ex.EXAMPLES
     for kind, options in ex.EXAMPLES.items():
-        assert kind in analysis.KINDS
+        # the community composition is a pop-out of its own, not a kind of each variable
+        assert kind in analysis.KINDS + ("community",)
         for option, found in options.items():
             assert found["title"].strip()
             assert found["text"] and all(isinstance(text, str) and text.strip() for text in found["text"]), (kind, option)

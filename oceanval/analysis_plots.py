@@ -350,19 +350,21 @@ def _panel_size(path, panels, ncol=None, bar_rows=0):
     return [PANEL_WIDTH, round(nrow * (map_width / aspect + 0.55) + 0.9 * bar_rows + 0.3, 1)]
 
 
-def _panel_draw(key, label, font, colours=None, with_calendar=False):
+def _panel_draw(key, label, font, colours=None, with_calendar=False, legend_position=None):
     """The imports, the font code and the code that draws the `panels` (a
     dict of titles and one-time datasets, in `ncol` columns, `size` and
     `limits` already set) as (imports, font, draw): with nctoolkit's
     panel_plot, or, before 1.3.2, which has none, a grid of pub_plots, which
     leaves out the font code. colours is the colour scale's name, if it is
-    not the default."""
+    not the default; legend_position, where the colour bar is, if not at the right."""
     lead = "import calendar\n\n" if with_calendar else ""
     if hasattr(nc, "panel_plot"):
         imports = lead + MAP_IMPORTS
         options = {"ncol": _Code("ncol"), "var": key, "limits": _Code("limits"), "legend": label}
         if colours:
             options["colours"] = colours
+        if legend_position:
+            options["legend_position"] = legend_position
         options.update({"grid_labels": False, "size": _Code("size")})
         call = _call("nc.panel_plot", options, args=(_Code("panels"),))
         draw = 'with plt.rc_context({"font.size": font_size}):\n' + "\n".join("    " + line for line in call.split("\n"))
@@ -408,6 +410,13 @@ def monthly_maps(results_dir, key, layer, limits=None):
             "# the colour scale all the months share: the 2nd to the 98th percentile of all of them\n"
             f"limits = {_py(limits)}"
         )
+    comment = f"# the climatology of {variable['name']}, month by month: {saved['title'].lower()}"
+    return _monthly_figure(info, path, key, label, comment, scale, int(saved["months"]), "monthly_maps")
+
+
+def _monthly_figure(info, path, key, label, comment, scale, months, name, colours=None, legend_position=None):
+    """The figure of a map of each month in the file at path, of variable key, on the
+    colour scale the code in scale sets as limits, as monthly_maps draws it."""
     panels = "\n".join(
         [
             "# a map of each month of the year",
@@ -420,26 +429,19 @@ def monthly_maps(results_dir, key, layer, limits=None):
             "ncol = 4 if len(panels) > 3 else len(panels)",
         ]
     )
-    size = _panel_size(path, int(saved["months"]))
+    size = _panel_size(path, months)
     font = (
         "# the figure's size, in inches, and its font size: the report shows it at about the width of its page\n"
         f"size = {_py(size)}\n"
         f"font_size = {PANEL_FONT}"
     )
-    imports, font, draw = _panel_draw(key, label, font, with_calendar=True)
+    imports, font, draw = _panel_draw(key, label, font, colours=colours, with_calendar=True,
+                                      legend_position=legend_position)
 
     def code_for(grid):
-        return _code(
-            imports,
-            f"# the climatology of {variable['name']}, month by month: {saved['title'].lower()}",
-            _open_code(path, key, grid),
-            scale,
-            font,
-            panels,
-            draw,
-        )
+        return _code(imports, comment, _open_code(path, key, grid), scale, font, panels, draw)
 
-    return _map(code_for, path, info, "monthly_maps")
+    return _map(code_for, path, info, name)
 
 
 def _region_file(info):
@@ -541,11 +543,13 @@ def _mesh_annual_map(path, key, variable, saved, info):
     return Drawn(code, False, {}, _about(info))
 
 
-def _mesh_monthly_maps(path, key, variable, saved, info, limits, label):
-    """monthly_maps of raw FVCOM output."""
-    if limits is None:
+def _mesh_monthly_maps(path, key, variable, saved, info, limits, label, scale=None, colours=None, comment=None,
+                       legend_position=None):
+    """monthly_maps of raw FVCOM output. scale, the code of the colour scale, and
+    colours and comment are another figure's of the same kind (the community's)."""
+    if scale is None and limits is None:
         scale = "# the colour scale all the months share: None leaves it to oceanval\nlimits = None"
-    else:
+    elif scale is None:
         scale = (
             "# the colour scale all the months share: the 2nd to the 98th percentile of all of them\n"
             f"limits = {_py(limits)}"
@@ -565,15 +569,16 @@ def _mesh_monthly_maps(path, key, variable, saved, info, limits, label):
             "ncol = 4 if len(titles) > 3 else len(titles)",
         ]
     )
-    call = _call(
-        "mesh_panel_plot",
-        {"ncol": _Code("ncol"), "limits": _Code("limits"), "legend": label, "grid_labels": False, "size": _Code("size")},
-        args=(path, key, _Code("titles")),
-    )
+    options = {"ncol": _Code("ncol"), "limits": _Code("limits"), "legend": label, "grid_labels": False, "size": _Code("size")}
+    if colours:
+        options["colours"] = colours
+    if legend_position:
+        options["legend_position"] = legend_position
+    call = _call("mesh_panel_plot", options, args=(path, key, _Code("titles")))
     draw = 'with plt.rc_context({"font.size": font_size}):\n' + "\n".join("    " + line for line in call.split("\n"))
     code = _code(
         "import calendar\n\nimport matplotlib.pyplot as plt\nimport netCDF4\nfrom oceanval.mesh_maps import mesh_panel_plot\n",
-        f"# the climatology of {variable['name']}, month by month: {saved['title'].lower()}",
+        comment or f"# the climatology of {variable['name']}, month by month: {saved['title'].lower()}",
         MESH_NOTE,
         scale,
         font,
@@ -1718,3 +1723,324 @@ def show(drawn, with_code=False, title=None):
     png = _png(fig)
     plt.close("all")
     display(HTML(copy_block(png, script(drawn, title))))
+
+
+# ---- the phytoplankton community composition (oceanval.analysis_community) ----
+
+# the colour scale of the shares, and their label
+SHARE_COLOURS = "viridis"
+# the colour bar of the shares is below the maps
+SHARE_BAR = "bottom"
+SHARE_LIMITS = [0, 100]
+SHARE_LEGEND = "Share of the total (%)"
+
+
+def community(info):
+    """What analyze() saved of the community."""
+    return info["community"]
+
+
+def files_panels_code(titles, paths, key, label, comment, limits, scale_comment, regrid, colours=None, ncol=3,
+                      listing_comment="each map's title, the file of its map and the grid to regrid it to, if any",
+                      bar_code=None, legend_position=None, rows=None):
+    """The code of a figure of a map from each of the one-time files in paths, each
+    titled by titles, of variable key, on one colour scale (limits, which
+    scale_comment says of) under one colour bar, with nctoolkit's panel_plot, in
+    ncol columns. With regrid, each is regridded to a regular lon-lat grid.
+    colours is the code of the colour map, or its name; bar_code, code run after;
+    legend_position, where the colour bar is if not at the right ("bottom").
+    rows, (shown, names): each map titled by shown, not by its title in titles
+    (which must each be different), and each row of maps named at its right by
+    names."""
+    columns = min(ncol, len(paths))
+    size = _panel_size(paths[0], len(paths), columns)
+    # four or more maps across leave little room for their titles, unless each is titled by a short name (rows)
+    font_size = PANEL_FONT if columns < 4 or rows else 10
+    if is_mesh_file(paths[0]):
+        return _mesh_files_panels_code(titles, paths, key, label, comment, limits, scale_comment, colours, columns, size,
+                                       listing_comment, bar_code, font_size, legend_position, rows)
+    maps = [(title, path, _plot_grid(path) if regrid else None) for title, path in zip(titles, paths)]
+    font = (
+        "# the figure's size, in inches, and its font size: the report shows it at about the width of its page\n"
+        f"size = {_py(size)}\n"
+        f"font_size = {font_size or PANEL_FONT}"
+    )
+    imports, font, draw = _panel_draw(key, label, font, colours=colours, legend_position=legend_position)
+    if isinstance(colours, _Code):
+        imports += "from matplotlib.colors import ListedColormap\n"
+    open_maps = "\n".join(
+        [
+            "# the maps (regridded to a regular lon-lat grid if the model's grid cannot be drawn)",
+            "panels = {}",
+            "for title, path, grid in maps:",
+            "    ds_map = nc.open_data(path, checks=False)",
+            f"    ds_map.subset(variables={_py(key)})",
+            "    ds_map.run()",
+            "    if grid:",
+            "        ds_map.to_latlon(**grid)",
+            "        ds_map.run()",
+            "    panels[title] = ds_map",
+            f"ncol = {columns}",
+        ]
+    )
+    return _code(
+        imports,
+        comment,
+        _listing("maps", maps, listing_comment),
+        f"# {scale_comment}\nlimits = {_py(limits)}",
+        font,
+        open_maps,
+        draw,
+        _rows_code(rows, columns),
+        bar_code,
+    )
+
+
+def _rows_code(rows, columns):
+    """The code that titles each map of a figure by rows[0] and names each of its
+    rows of columns maps by rows[1], at its right (see files_panels_code); none
+    without rows. The maps are found by the titles they were drawn with, maps's."""
+    if not rows:
+        return ""
+    shown, names = rows
+    return "\n".join(
+        [
+            "# each map titled by what it shows alone, and each row of maps named at its right",
+            f"shown = {_py(list(shown))}",
+            f"row_names = {_py(list(names))}",
+            "drawn_titles = [found[0] for found in maps]",
+            "for ax in plt.gcf().axes:",
+            "    if ax.get_title() not in drawn_titles:",
+            "        continue",
+            "    index = drawn_titles.index(ax.get_title())",
+            "    ax.set_title(shown[index], fontsize=ax.title.get_fontsize())",
+            f"    if index % {columns} == {columns - 1} or index == len(shown) - 1:",
+            f"        ax.annotate(row_names[index // {columns}], xy=(1.04, 0.5), xycoords=\"axes fraction\", rotation=270,",
+            '                    va="center", ha="left", fontsize=ax.title.get_fontsize(), fontweight="bold")',
+        ]
+    )
+
+
+def is_mesh_file(path):
+    """Whether the results file at path is raw FVCOM output's, on its mesh (see oceanval.mesh_maps)."""
+    with xr.open_dataset(path, decode_times=False) as ds:
+        return bool(ds.attrs.get("mesh"))
+
+
+def _mesh_files_panels_code(titles, paths, key, label, comment, limits, scale_comment, colours, columns, size,
+                            listing_comment, bar_code, font_size=None, legend_position=None, rows=None):
+    """files_panels_code of raw FVCOM output: each map drawn on its mesh (see
+    oceanval.mesh_maps.mesh_sim_plot), on one colour scale under one colour bar."""
+    maps = [(title, path) for title, path in zip(titles, paths)]
+    font = (
+        "# the figure's size, in inches, and its font size: the report shows it at about the width of its page\n"
+        f"size = {_py(size)}\n"
+        f"font_size = {font_size or PANEL_FONT}"
+    )
+    options = {"ncol": columns, "limits": _Code("limits"), "legend": label, "grid_labels": False, "size": _Code("size")}
+    if colours:
+        options["colours"] = colours
+    if isinstance(colours, _Code):
+        # a colour for each category (the dominant type), drawn flat, not blended across the triangles
+        options["categorical"] = True
+    if legend_position:
+        options["legend_position"] = legend_position
+    call = _call("mesh_sim_plot", options, args=(_Code("maps"), key))
+    draw = 'with plt.rc_context({"font.size": font_size}):\n' + "\n".join("    " + line for line in call.split("\n"))
+    imports = "import matplotlib.pyplot as plt\nfrom oceanval.mesh_maps import mesh_sim_plot\n"
+    if isinstance(colours, _Code):
+        imports += "from matplotlib.colors import ListedColormap\n"
+    return _code(
+        imports,
+        comment,
+        MESH_NOTE,
+        _listing("maps", maps, listing_comment.replace(" and the grid to regrid it to, if any", "")),
+        f"# {scale_comment}\nlimits = {_py(limits)}",
+        font,
+        draw,
+        _rows_code(rows, columns),
+        bar_code,
+    )
+
+
+def drawn_panels(code_for, about, name):
+    """Draw the figure code_for(False) draws or, if that fails, the one
+    code_for(True) draws, with each map regridded to a regular lon-lat grid."""
+    try:
+        code = code_for(False)
+        _run(code, name)
+        return Drawn(code, False, {}, about)
+    except Exception:
+        plt.close("all")
+    code = code_for(True)
+    _run(code, name)
+    return Drawn(code, True, {}, about)
+
+
+def share_columns(count):
+    """How many maps of shares are across a figure: two of two or four, else three."""
+    return 2 if count in (2, 4) else min(count, 3)
+
+
+def community_annual(results_dir):
+    """The maps of each type's share of the annual mean, a panel for each type,
+    on one colour scale from 0 to 100%."""
+    info = load(results_dir)
+    saved = community(info)
+    titles = [kind["name"] for kind in saved["types"]]
+    paths = [_path(results_dir, saved["annual"][kind["key"]]) for kind in saved["types"]]
+
+    def code_for(regrid):
+        return files_panels_code(
+            titles, paths, "share", SHARE_LEGEND,
+            "# the share of each type of phytoplankton in their total: annual mean at the surface",
+            SHARE_LIMITS, "the colour scale of the shares: 0 to 100%", regrid, colours=SHARE_COLOURS,
+            ncol=share_columns(len(paths)), legend_position=SHARE_BAR,
+            listing_comment="each type: its name, the file of its share and the grid to regrid it to, if any",
+        )
+
+    return drawn_panels(code_for, _about(info), "community_annual")
+
+
+def community_monthly(results_dir, key):
+    """The maps of one type's share of each month's mean, on the colour scale
+    from 0 to 100%."""
+    info = load(results_dir)
+    saved = community(info)
+    kind = next(kind for kind in saved["types"] if kind["key"] == key)
+    path = _path(results_dir, saved["monthly"][key])
+    scale = f"# the colour scale of the shares: 0 to 100%\nlimits = {_py(SHARE_LIMITS)}"
+    comment = f"# the share of {kind['name']} in the total of the types of phytoplankton, month by month, at the surface"
+    label = f"{kind['name']}: {SHARE_LEGEND[0].lower()}{SHARE_LEGEND[1:]}"
+    if saved.get("mesh"):
+        return _mesh_monthly_maps(path, "share", {"name": kind["name"]}, {"title": "Surface", "months": saved["months"]},
+                                  info, SHARE_LIMITS, label, scale=scale, colours=SHARE_COLOURS, comment=comment,
+                                  legend_position=SHARE_BAR)
+    return _monthly_figure(info, path, "share", label, comment, scale, int(saved["months"]), "community_monthly",
+                           colours=SHARE_COLOURS, legend_position=SHARE_BAR)
+
+
+def dominant_code(names, colours):
+    """The code of the types' names and colours, the colour map of the dominant type,
+    and what labels its colour bars by type."""
+    listing = "\n".join(
+        [
+            "# each type of phytoplankton, numbered from 1 in the file of the dominant type, and its colour",
+            f"type_names = {_py(names)}",
+            f"type_colours = {_py(colours)}",
+            "dominant_colours = ListedColormap(type_colours)",
+            "type_numbers = list(range(1, len(type_names) + 1))",
+        ]
+    )
+    bar = "\n".join(
+        [
+            "# the colour bars are labelled by type",
+            "for bar in [ax for ax in plt.gcf().axes if not hasattr(ax, \"projection\")]:",
+            "    if bar.get_position().height > bar.get_position().width:",
+            "        bar.set_yticks(type_numbers)",
+            "        bar.set_yticklabels(type_names)",
+            "    else:",
+            "        bar.set_xticks(type_numbers)",
+            "        bar.set_xticklabels(type_names)",
+        ]
+    )
+    return listing, bar
+
+
+def community_dominant(results_dir):
+    """The map of the dominant type: the type with the largest share of the annual
+    mean in each cell, a colour for each type."""
+    info = load(results_dir)
+    saved = community(info)
+    names = [kind["name"] for kind in saved["types"]]
+    colours = [kind["colour"] for kind in saved["types"]]
+    path = _path(results_dir, saved["dominant"])
+    listing, bar = dominant_code(names, colours)
+    options = {"var": "dominant", "limits": _Code("[0.5, len(type_names) + 0.5]"), "colours": _Code("dominant_colours"),
+               "breaks": _Code("type_numbers"), "legend": "Dominant type"}
+    if _takes_grid_labels():
+        options["grid_labels"] = True
+    if saved.get("mesh"):
+        mesh_options = {"limits": _Code("[0.5, len(type_names) + 0.5]"), "colours": _Code("dominant_colours"),
+                        "legend": "Dominant type", "grid_labels": True, "categorical": True}
+        code = _code(
+            "import matplotlib.pyplot as plt\nfrom matplotlib.colors import ListedColormap\nfrom oceanval.mesh_maps import mesh_plot\n",
+            "# the dominant type of phytoplankton: the one with the largest share of the annual mean at the surface",
+            MESH_NOTE,
+            listing,
+            _call("mesh_plot", mesh_options, args=(path, "dominant")),
+            bar,
+        )
+        _run(code, "community_dominant")
+        return Drawn(code, False, {}, _about(info))
+
+    def code_for(grid):
+        return _code(
+            MAP_IMPORTS + "from matplotlib.colors import ListedColormap\n",
+            "# the dominant type of phytoplankton: the one with the largest share of the annual mean at the surface",
+            listing,
+            _open_code(path, "dominant", grid),
+            _call("ds.pub_plot", options),
+            bar,
+        )
+
+    return _map(code_for, path, info, "community_dominant")
+
+
+def community_series_code(path, names, colours, kind, title=None):
+    """The code of the stacked shares of the types in the CSV at path, of the
+    long-term series ("long_term", by year) or the mean seasonal cycle
+    ("seasonal", by month): a panel for the domain, each region and each station."""
+    x = "year" if kind == "long_term" else "month"
+    axis = YEAR_TICKS if kind == "long_term" else CYCLE_AXIS
+    lines = [
+        "import calendar\n\nimport matplotlib.pyplot as plt\nimport numpy as np\nimport pandas as pd\n",
+        "# the share of each type of phytoplankton in their total, "
+        + ("in each year's mean" if kind == "long_term" else "in each month of the mean seasonal cycle")
+        + (f" in {title}" if title else ""),
+        f"frame = pd.read_csv({_py(path)})",
+        "# each type of phytoplankton, and its colour",
+        f"type_names = {_py(names)}",
+        f"type_colours = {_py(colours)}",
+        "# a panel for the domain, each region and each station, in that order",
+        "series = list(dict.fromkeys(zip(frame.kind, frame.name)))",
+        "ncol = min(3, len(series))",
+        "nrow = int(np.ceil(len(series) / ncol))",
+        "fig, axes = plt.subplots(nrow, ncol, figsize=(0.6 + 4.2 * ncol, 0.6 + 3.1 * nrow), sharey=True, squeeze=False)",
+        "for ax, (kind, name) in zip(axes.flat, series):",
+        "    part = frame[(frame.kind == kind) & (frame.name == name)]",
+        f"    ax.stackplot(part[{_py(x)}], [part[type_name] for type_name in type_names], labels=type_names,",
+        "                 colors=type_colours, alpha=0.9)",
+        "    ax.set_title(name, fontsize=11)",
+        "    ax.set_ylim(0, 100)",
+        f"    ax.set_ylabel({_py(SHARE_LEGEND)}, fontsize=9)",
+        "\n".join("    " + line for line in axis.split("\n")),
+        "    ax.grid(alpha=0.3)",
+        "for ax in axes.flat[len(series):]:",
+        "    ax.set_visible(False)",
+        "handles, labels = axes.flat[0].get_legend_handles_labels()",
+        'fig.legend(handles, labels, loc="lower center", ncol=len(type_names), frameon=False)',
+        "fig.tight_layout(rect=(0, 0.08 if nrow == 1 else 0.04, 1, 1))",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def community_series(results_dir, kind):
+    """The stacked shares of the types over the domain, each region and each
+    station, in each month of the mean seasonal cycle (kind "seasonal"), or None
+    if there is none (output with one time a year). Drawn.found holds "domain",
+    the shares over the domain, by type, averaged over the months."""
+    info = load(results_dir)
+    saved = community(info)
+    csv = saved["series"].get(kind)
+    if not csv:
+        return None
+    path = _path(results_dir, csv)
+    names = [kind_["name"] for kind_ in saved["types"]]
+    colours = [kind_["colour"] for kind_ in saved["types"]]
+    code = community_series_code(path, names, colours, kind)
+    done = _run(code, "community_series")
+    frame = done["frame"]
+    domain = frame[frame.kind == "domain"]
+    return Drawn(code, False, {"domain": {name: float(domain[name].mean()) for name in names}}, _about(info))
+

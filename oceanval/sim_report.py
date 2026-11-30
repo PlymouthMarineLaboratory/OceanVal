@@ -23,6 +23,7 @@ def templates():
         template="simcompare_template.ipynb",
         chunks=CHUNKS,
         kinds_of=lambda variable: variable["kinds"],
+        pages={"community": "simcompare_community.ipynb"},
     )
 
 
@@ -294,6 +295,14 @@ def methods(info):
         "The water column's vertical mean weights each layer by its thickness; its depth integral multiplies each layer by its thickness and sums them, so a concentration per cubic metre becomes an amount per square metre. "
         "The maps of the simulations share one colour scale, from the 2nd to the 98th percentile of all of them.",
     ]
+    if info.get("community"):
+        methods_.append(
+            "**Phytoplankton community composition.** Each type of phytoplankton is worked out as a variable is, at the "
+            "surface, in each simulation: its climatology and its mean seasonal cycle. Each type's share "
+            "is of those means: 100 times the type's mean over the sum of the means of all the types (missing where that is 0), "
+            "so a time or place with little phytoplankton counts for as little as it holds. The dominant type in a cell is the "
+            "one with the largest share of the annual mean. The shares are on one colour scale, from 0 to 100%."
+        )
     if info.get("fvcom"):
         methods_.append(
             "**FVCOM output.** The simulations are raw FVCOM output, on an unstructured mesh of triangles that every simulation shares, "

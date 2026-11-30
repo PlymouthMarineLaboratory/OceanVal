@@ -6403,7 +6403,7 @@ class _Handler(recipes_gui._Handler):
             self._reply_json(*app.compare(payload.get("form")))
             return
         if path == "/api/analyze_variables":
-            self._reply_json(*app.analyze_variables(payload.get("rows")))
+            self._reply_json(*app.analyze_variables(payload.get("rows"), payload.get("community")))
             return
         if path == "/api/analyze_files":
             self._reply_json(*app.analyze_files())
@@ -6412,7 +6412,7 @@ class _Handler(recipes_gui._Handler):
             self._reply_json(*app.simcompare_sims(payload.get("form")))
             return
         if path == "/api/simcompare_variables":
-            self._reply_json(*app.simcompare_variables(payload.get("rows")))
+            self._reply_json(*app.simcompare_variables(payload.get("rows"), payload.get("community")))
             return
         if path == "/api/simcompare_units":
             self._reply_json(*app.simcompare_units(payload.get("conversions"), payload.get("confirmed")))

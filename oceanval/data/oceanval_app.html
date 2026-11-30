@@ -1191,6 +1191,20 @@
   .analyze-table > table > tbody > tr:last-child > td { border-bottom: 0; }
   .analyze-table .s-input { width: 100%; }
   .analyze-table .s-input.is-oceanval { color: var(--ink); font-weight: 700; }
+  /* the community composition's pop-out: its years in one line, then a row for each type of phytoplankton */
+  .comm-years { align-items: center; gap: 10px; margin-bottom: 4px; }
+  .comm-years__boxes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .comm-years__boxes .s-input { width: 7em; }
+  .comm-years__boxes small { color: var(--muted); }
+  .comm-types { width: 100%; margin-top: 8px; }
+  .comm-types td { vertical-align: top; }
+  .comm-types .s-input { width: 100%; }
+  .comm-types__pill { width: 1%; white-space: nowrap; }
+  .comm-types .s-input.is-oceanval { color: var(--ink); font-weight: 700; }
+  .analyze-community { margin-top: 28px; }
+  .analyze-community h3 { margin: 0 0 4px; font: 600 16px/1.3 var(--font-head); color: var(--ink); }
+  .analyze-community > .analyze-hint { margin: 0 0 12px; }
+  .analyze-community .analyze-note { margin: 0 0 10px; }
   .analyze-msg { margin: 6px 0 0; color: var(--ink); font-size: 12.5px; line-height: 1.4; }
   .analyze-hint { margin: 4px 0 0; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.4; letter-spacing: 0; text-transform: none; }
   .analyze-dialog .analyze-msg { color: var(--red); font-weight: 700; }
@@ -2324,6 +2338,23 @@
         <p class="group__msg is-error" id="av-msg" role="status" aria-live="polite"></p>
         <button type="button" class="btn btn--ghost analyze-foot__end" id="av-remove-all">Remove all variables</button>
       </div>
+      <section class="analyze-community" id="av-community" aria-labelledby="av-community-title">
+        <h3 id="av-community-title">Phytoplankton community composition <span class="own-opt">Optional</span></h3>
+        <p class="analyze-hint">The share of each type of phytoplankton in their total, at the surface. Once added, it is one of the analyses to choose.</p>
+        <button type="button" class="btn btn--ghost" id="av-community-add">Add community composition</button>
+        <div id="av-community-main" hidden>
+          <p class="analyze-note" id="av-community-found" hidden>OceanVal found ERSEM's four types of phytoplankton in the output and filled them in.</p>
+          <div class="card analyze-table"><table class="comm-types">
+            <colgroup><col style="width:34%"><col><col style="width:96px"></colgroup>
+            <thead><tr><th scope="col">Type of phytoplankton</th><th scope="col">Variable name in the simulation</th><th scope="col" aria-label="Add or remove a type"></th></tr></thead>
+            <tbody id="av-community-rows"></tbody>
+          </table></div>
+          <div class="analyze-foot">
+            <p class="group__msg is-error" id="av-community-msg" role="status" aria-live="polite"></p>
+            <button type="button" class="btn btn--ghost analyze-foot__end" id="av-community-remove">Remove community composition</button>
+          </div>
+        </div>
+      </section>
     </div>
   </section>
 
@@ -2420,6 +2451,13 @@
         <span class="choice__text" id="ao-transects-text"></span>
         <span class="choice__tag" hidden>Chosen</span>
         <span class="choice__remove" role="button" tabindex="0" data-remove="transects" hidden></span>
+      </button>
+      <button type="button" class="choice" id="ao-community" aria-haspopup="dialog">
+        <span class="choice__icon" data-icon="community"></span>
+        <span class="choice__title">Community composition</span>
+        <span class="choice__text" id="ao-community-text"></span>
+        <span class="choice__tag" hidden>Chosen</span>
+        <span class="choice__remove" role="button" tabindex="0" data-remove="community" hidden></span>
       </button>
     </div>
     </div>
@@ -3126,6 +3164,30 @@
   </div>
 </div>
 
+<div class="picker analyze-dialog" id="comm-dialog" hidden>
+  <div class="picker__card is-wide" role="dialog" aria-modal="true" aria-labelledby="comm-title">
+    <div class="picker__head">
+      <div class="picker__title"><h2 id="comm-title">Community composition</h2><span id="comm-info"></span></div>
+    </div>
+    <div class="analyze-dialog__body">
+      <p class="analyze-dialog__intro">The share of each type of phytoplankton in their total, at the surface, is calculated for the year range given: maps of the annual and monthly averages and of the dominant type, and the mean seasonal cycle over the whole domain, each region and each station chosen.</p>
+      <p class="analyze-dialog__intro" id="comm-types"></p>
+      <div class="g-row span-row comm-years">
+        <span class="span-row__label">Years</span>
+        <span class="comm-years__boxes" id="comm-years"></span>
+      </div>
+      <p class="analyze-msg" id="comm-years-msg"></p>
+      <p class="analyze-msg is-rows" id="comm-msg" role="status" aria-live="polite"></p>
+      <span id="comm-area-home" hidden></span>
+    </div>
+    <div class="picker__foot">
+      <button type="button" class="btn btn--ghost analyze-remove-analysis" id="comm-remove" hidden>Remove this analysis</button>
+      <button type="button" class="btn btn--ghost" id="comm-cancel">Cancel</button>
+      <button type="button" class="btn btn--primary" id="comm-confirm">Confirm</button>
+    </div>
+  </div>
+</div>
+
 <div class="picker analyze-dialog" id="chg-dialog" hidden>
   <div class="picker__card is-wide" role="dialog" aria-modal="true" aria-labelledby="chg-title">
     <div class="picker__head">
@@ -3311,6 +3373,7 @@
     seasonal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12c2.5-7 5.5-7 9 0s6.5 7 9 0"/></svg>',
     changes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="7.5" height="14" rx="1.5"/><rect x="14" y="5" width="7.5" height="14" rx="1.5"/><path d="M10.5 12h3m0 0-1.5-1.5M13.5 12l-1.5 1.5"/></svg>',
     simcompare: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20V9m5 11V4m5 16v-8m5 8V7"/></svg>',
+    community: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l7.8 4.5M12 12l-6.4 6.4"/></svg>',
     transect: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/><path d="M6.4 17.6 17.6 6.4"/></svg>',
     warn: ICONS.warn,
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.3 4.3L19 7.2"/></svg>',
@@ -6358,6 +6421,8 @@
     analyzeVariables.rows = rows.map(variableRow);
     $("av-rows").replaceChildren(...analyzeVariables.rows.map((item) => item.tr));
     analyzeVariables.built = true;
+    placeCommunity("analyze");
+    buildCommunity(state.analyze.community);
     refreshAnalyzeVariables();
   }
 
@@ -6416,7 +6481,8 @@
     $("av-remove-all").disabled = analyzeVariables.rows.every((item) => !item.name.trim() && !item.model_variable.trim());
     const next = $("av-continue");
     if (next) {
-      next.disabled = analyzeVariables.busy || wrong || !complete || !analyzeVariables.built;
+      // the community composition alone is enough to go on with
+      next.disabled = analyzeVariables.busy || wrong || !(complete || communityReady()) || !analyzeVariables.built;
       next.textContent = analyzeVariables.busy ? "Checking…" : "Continue";
     }
   }
@@ -6558,12 +6624,13 @@
     analyzeVariables.busy = true;
     refreshAnalyzeVariables();
     const sent = analyzeVariables.rows.slice();
-    const reply = await post("api/analyze_variables", { rows: readAnalyzeRows() });
+    const reply = await post("api/analyze_variables", { rows: readAnalyzeRows(), community: readCommunity() });
     analyzeVariables.busy = false;
     if (!reply.ok) {
       const errors = reply.errors || {};
       sent.forEach((item, index) => { item.server = errors[String(index)] || {}; });
       if (errors.rows) $("av-msg").textContent = errors.rows;
+      showCommunityErrors(errors.community || {});
       if (reply.error) toast(reply.error);
     }
     refreshAnalyzeVariables();
@@ -6595,7 +6662,8 @@
     radio.addEventListener("change", () => post("api/analyze_time_shift", { choice: radio.value })));
 
   function buildAnalyzeFiles() {
-    const placed = state.analyze.placed;
+    // every row checked, the types of phytoplankton too
+    const placed = state.analyze.files_placed || state.analyze.placed;
     analyzeFiles.key = JSON.stringify(placed.map((row) => [row.name, row.model_variable, row.pattern]));
     analyzeFiles.rows = {};
     $("af-lede").replaceChildren(el("p", { text: "The simulation output with the highest temporal resolution has been identified and is listed below." }),
@@ -6669,7 +6737,7 @@
     $("af-review").hidden = !shown;
     $("af-lede").hidden = !shown;
     if (!shown) return;
-    const key = JSON.stringify(analysis.placed.map((row) => [row.name, row.model_variable, row.pattern]));
+    const key = JSON.stringify((analysis.files_placed || analysis.placed).map((row) => [row.name, row.model_variable, row.pattern]));
     if (analyzeFiles.key !== key) buildAnalyzeFiles();
     const check = analysis.check;
     const running = !check || check.status === "running";
@@ -6747,14 +6815,14 @@
   // ---- Analyze: what to work out, each chosen in a pop-out ----
   // The climatology and the two time series are chosen in the same pop-out,
   // with the same boxes, so it is built for each (see openAnalyzeDialog).
-  const ANALYSES = ["climatology", "phenology", "long_term", "seasonal", "map_changes", "transects"];
+  const ANALYSES = ["climatology", "phenology", "long_term", "seasonal", "map_changes", "transects", "community"];
   const LAYERED = ["climatology", "long_term", "seasonal"];
   const SERIES = ["long_term", "seasonal"];
   // the ways to show the long-term series, as analysis.SHOWS has them
   const SERIES_SHOWS = { absolute: "Absolute value", absolute_change: "Absolute change", percentage_change: "Percentage change" };
-  const KIND_DIALOGS = { climatology: "clim-dialog", long_term: "clim-dialog", seasonal: "clim-dialog", phenology: "phen-dialog", map_changes: "chg-dialog", transects: "trans-dialog" };
-  const KIND_NAMES = { climatology: "climatology", phenology: "phenology", long_term: "long-term time series", seasonal: "seasonal cycles", map_changes: "map changes", transects: "transects" };
-  const KIND_TITLES = { climatology: "Map climatologies", phenology: "Map phenologies", long_term: "Long-term time series", seasonal: "Seasonal cycles", map_changes: "Map temporal changes", transects: "Analyse transects" };
+  const KIND_DIALOGS = { climatology: "clim-dialog", long_term: "clim-dialog", seasonal: "clim-dialog", phenology: "phen-dialog", map_changes: "chg-dialog", transects: "trans-dialog", community: "comm-dialog" };
+  const KIND_NAMES = { climatology: "climatology", phenology: "phenology", long_term: "long-term time series", seasonal: "seasonal cycles", map_changes: "map changes", transects: "transects", community: "community composition" };
+  const KIND_TITLES = { climatology: "Map climatologies", phenology: "Map phenologies", long_term: "Long-term time series", seasonal: "Seasonal cycles", map_changes: "Map temporal changes", transects: "Analyse transects", community: "Community composition" };
   const KIND_INTROS = {
     climatology: "The climatological annual and monthly average is calculated for the year range given, and each will be mapped.",
     long_term: "The annual average is calculated for the year range given, over the whole domain, each region and each station chosen, and plotted as a time series. A rolling mean can be taken, and the series shown as values or as their change from the first year. With Total over the domain ticked, a flux per area (such as primary production) or a depth integral is also summed over the domain each year, beside published global totals where there are any.",
@@ -6774,6 +6842,7 @@
   function analyzeSummary(kind) {
     const chosen = state.analyze.chosen[kind];
     if (!chosen) return "";  // a tile that is not chosen is its title only
+    if (kind === "community") return `${joinNames(Object.keys(chosen.types))}, ${yearSpan(chosen.start, chosen.end)}.`;
     if (kind === "transects") {
       const where = Object.entries(chosen.rows).map(([name, lines]) => `${name}, ${lines.length} transect${lines.length === 1 ? "" : "s"}`);
       return `For ${where.join("; ")}.`;
@@ -6800,6 +6869,9 @@
     // raw FVCOM output, worked out on its own mesh
     $("ao-fvcom-note").hidden = !state.analyze.fvcom;
     $("ao-fvcom-note").textContent = state.analyze.fvcom ? state.analyze.fvcom_note : "";
+    for (const kind of ANALYSES) {
+      $(`ao-${kind}`).hidden = kind === "community" ? !state.analyze.community : !state.analyze.placed.length;
+    }
     for (const kind of ANALYSES) {
       const tile = $(`ao-${kind}`);
       const chosen = Boolean(state.analyze.chosen[kind]);
@@ -7594,6 +7666,11 @@
   function refreshConfirm() {
     const kind = analyzeDialog.kind;
     if (!kind) return;
+    if (kind === "community") {
+      $("comm-confirm").disabled = false;
+      $("comm-msg").textContent = "";
+      return;
+    }
     const ticked = Object.values(analyzeDialog.rows).some((row) => row.use.checked);
     const prefix = dialogPrefix(kind);
     $(`${prefix}-confirm`).disabled = !ticked;
@@ -7669,6 +7746,155 @@
       longNames: picked.long_names,
     });
     $(`${prefix}-thickness-msg`).textContent = "";
+  }
+
+  // ---- the phytoplankton community composition ----
+  // the variables page's section: added or not, a row for each type (two to start with, or ERSEM's four, filled in
+  // by OceanVal), + to add more; the options page's pop-out: the years, and the regions and stations of the time series
+  const COMMUNITY_LEAST = 2;
+  const communityList = { rows: [], added: false, ersem: false, built: false };
+  const communityYears = { start: null, end: null };
+  const communityComplete = (row) => row.nameBox.value.trim() !== "" && row.modelBox.value.trim() !== "";
+  // the section is added, with two types at least
+  const communityReady = () => communityList.added && communityList.rows.filter(communityComplete).length >= COMMUNITY_LEAST;
+  // the variables page shown is told, as its Continue depends on the section
+  function refreshVariablesPage() {
+    if (state.action === "simcompare") { if (scVars.built) refreshScVariables(); }
+    else if (analyzeVariables.built) refreshAnalyzeVariables();
+  }
+
+  // the regions, area and stations of the time series are in whichever pop-out is open: theirs, or the community's
+  const areaHome = el("span", { hidden: "" });
+  $("clim-area").before(areaHome);
+  function placeArea(where) {
+    (where === "comm" ? $("comm-area-home") : areaHome).after($("clim-area"), $("clim-stations"));
+  }
+
+  // the section is on whichever variables page is shown: Analyze's, or Compare simulations'
+  const communityHome = el("span", { hidden: "" });
+  $("av-community").before(communityHome);
+  function placeCommunity(where) {
+    if (where === "simcompare") $("scv-main").append($("av-community"));
+    else communityHome.after($("av-community"));
+  }
+
+  // the variables a type can be: the simulation's, or in a comparison those every simulation holds
+  function communityPicker() {
+    if (state.action !== "simcompare") return analyzePicker();
+    const pickers = (scState().sims || []).map((sim) => scPicked(sim));
+    if (!pickers.length) return { available: [], long_names: {} };
+    const available = pickers[0].available.filter((name) => pickers.every((picker) => picker.available.includes(name)));
+    return { available, long_names: pickers[0].long_names };
+  }
+
+  function communityRow(row) {
+    const item = { msg: el("p", { class: "analyze-msg" }) };
+    const name = el("input", { class: "s-input", type: "text", value: row.name || "", placeholder: "e.g. Diatoms",
+      spellcheck: "false", autocomplete: "oceanval-none", "aria-label": "Type of phytoplankton" });
+    const model = el("input", { class: "s-input is-mono", type: "text", value: row.model_variable || "", placeholder: "e.g. P1_Chl",
+      spellcheck: "false", autocomplete: "oceanval-none", autocapitalize: "off", "aria-label": "The variable holding this type in the simulation" });
+    if (row.filled) {
+      // filled in by OceanVal: red and bold until the user changes it
+      name.classList.add("is-oceanval");
+      model.classList.add("is-oceanval");
+    }
+    const picked = communityPicker();
+    OceanValGUI.variableBox(model, { available: picked.available, longNames: picked.long_names, multi: true, keepSearch: true });
+    for (const box of [name, model]) {
+      box.addEventListener("input", () => {
+        box.classList.remove("is-oceanval");
+        item.msg.textContent = "";
+        $("av-community-msg").textContent = "";
+        if (communityList.built) refreshCommunity();
+      });
+    }
+    Object.assign(item, { nameBox: name, modelBox: model });
+    const pill = variablePill(item, communityList, communityRow, refreshCommunity, { add: "Add a type below this one", remove: "Remove this type" });
+    item.tr = el("tr", {}, el("td", {}, name, item.msg), el("td", {}, model), el("td", { class: "comm-types__pill" }, pill));
+    return item;
+  }
+
+  // there are always two rows at least, whose boxes must be filled in
+  function refreshCommunity() {
+    while (communityList.rows.length < COMMUNITY_LEAST) {
+      const blank = communityRow({});
+      communityList.rows.push(blank);
+      $("av-community-rows").append(blank.tr);
+    }
+    // while fewer than two types are given, the rows not filled in are the ones to fill in
+    const complete = communityList.rows.filter(communityComplete).length;
+    communityList.rows.forEach((row) => {
+      const needed = communityList.added && complete < COMMUNITY_LEAST && !communityComplete(row);
+      for (const box of [row.nameBox, row.modelBox]) box.toggleAttribute("data-check-needed", needed);
+      row.removeButton.disabled = communityList.rows.length <= COMMUNITY_LEAST;
+    });
+    $("av-community-add").hidden = communityList.added;
+    $("av-community-main").hidden = !communityList.added;
+    refreshVariablesPage();
+    $("av-community-found").hidden = !communityList.rows.some((row) => row.nameBox.classList.contains("is-oceanval"));
+  }
+
+  // the section as kept (once added and continued from), or as it starts once it is added
+  function buildCommunity(section) {
+    communityList.added = Boolean(section);
+    const starting = state.action === "simcompare" ? scState().community_start : state.analyze.community_start;
+    const start = section || starting || { rows: [] };
+    communityList.ersem = Boolean(start.ersem);
+    communityList.rows = (start.rows || []).map(communityRow);
+    $("av-community-rows").replaceChildren(...communityList.rows.map((row) => row.tr));
+    $("av-community-msg").textContent = "";
+    communityList.built = true;
+    refreshCommunity();
+  }
+
+  $("av-community-add").addEventListener("click", () => {
+    buildCommunity(null);
+    communityList.added = true;
+    refreshCommunity();
+    const first = communityList.rows[0];
+    if (first) first.nameBox.focus();
+  });
+  $("av-community-remove").addEventListener("click", () => {
+    communityList.added = false;
+    refreshCommunity();
+    $("av-community-add").focus();
+  });
+
+  function readCommunity() {
+    if (!communityList.added) return null;
+    return {
+      rows: communityList.rows.map((row) => ({ name: row.nameBox.value, model_variable: row.modelBox.value,
+        filled: row.nameBox.classList.contains("is-oceanval") || row.modelBox.classList.contains("is-oceanval") })),
+      ersem: communityList.ersem,
+    };
+  }
+
+  function showCommunityErrors(errors) {
+    communityList.rows.forEach((row, index) => {
+      const found = (errors.rows || {})[index];
+      row.msg.textContent = found ? Object.values(found).join(" ") : "";
+    });
+    $("av-community-msg").textContent = errors.form || "";
+  }
+
+  // the pop-out: the types listed, and the years, empty until they are given (the output's only a hint, and listed by the arrow)
+  function communityYearBoxes(form) {
+    const section = state.analyze.community || { types: {} };
+    $("comm-types").replaceChildren("The types of phytoplankton, from the variables page: ",
+      ...Object.entries(section.types || {}).flatMap(([name, variable], index, all) => [
+        el("strong", { text: name }), ` (${variable})`, index < all.length - 1 ? ", " : "."]));
+    const years = state.analyze.output_years;
+    const box = (value, hint, label) => {
+      const input = el("input", { class: "s-input is-year is-num", type: "text", inputmode: "numeric", value: value || "",
+        placeholder: hint ? String(hint) : "", "aria-label": label, spellcheck: "false", autocomplete: "oceanval-none", "data-check-needed": "" });
+      return years ? withChoices(input, Array.from({ length: years[1] - years[0] + 1 }, (_, number) => years[0] + number)) : input;
+    };
+    communityYears.start = box(form.start, years && years[0], "Start of the community composition");
+    communityYears.end = box(form.end, years && years[1], "End of the community composition");
+    $("comm-years").replaceChildren(communityYears.start, el("span", { class: "dash", text: "–" }), communityYears.end,
+      years ? el("small", { text: `Output from ${years[0]} to ${years[1]}` }) : "");
+    $("comm-years-msg").textContent = "";
+    $("comm-msg").textContent = "";
   }
 
   // ---- the stations of the time series ----
@@ -7975,7 +8201,7 @@
     }));
   }
 
-  const dialogPrefix = (kind) => (kind === "phenology" ? "phen" : kind === "transects" ? "trans" : kind === "map_changes" ? "chg" : "clim");
+  const dialogPrefix = (kind) => (kind === "phenology" ? "phen" : kind === "transects" ? "trans" : kind === "map_changes" ? "chg" : kind === "community" ? "comm" : "clim");
 
   // phenologies need daily output: with none in any variable there is nothing to choose, so the page says so
   function openNoDaily() {
@@ -8014,6 +8240,7 @@
     analyzeDialog.kind = kind;
     analyzeDialog.opener = document.activeElement;
     if (LAYERED.includes(kind)) {
+      placeArea("clim");
       $("clim-title").textContent = KIND_TITLES[kind];
       $("clim-intro").replaceChildren(KIND_INTROS[kind]);
       climatologyRows(form, kind);
@@ -8026,6 +8253,16 @@
         fillArea();
         stationRows();
       }
+    } else if (kind === "community") {
+      communityYearBoxes(form);
+      // the regions, area and stations are those of the time series, which they share
+      placeArea("comm");
+      $("clim-area").hidden = false;
+      $("clim-stations").hidden = false;
+      fillArea();
+      stationRows();
+      const info = infoButton("community", "maps", "the community composition");
+      $("comm-info").replaceChildren(...(info ? [info] : []));
     } else if (kind === "map_changes") {
       changesRows(form);
       fillThickness(form, kind);
@@ -8058,6 +8295,14 @@
 
   function readAnalyzeDialog(kind) {
     const rows = {};
+    if (kind === "community") {
+      return {
+        start: communityYears.start.value,
+        end: communityYears.end.value,
+        stations: analyzeDialog.stations.map((row) => [row.name.value, row.lon.value, row.lat.value]),
+        area: readArea(),
+      };
+    }
     if (kind === "transects") {
       for (const [name, section] of Object.entries(analyzeDialog.rows)) rows[name] = { use: section.use.checked, transects: readTransects(section) };
       return { rows, thickness: $("trans-thickness").value };
@@ -8110,6 +8355,15 @@
     }
     const errors = reply.errors || {};
     showAreaErrors(errors.area || {});
+    if (kind === "community") {
+      $("comm-years-msg").textContent = errors.start || errors.end || "";
+      for (const [index, problems] of Object.entries(errors.stations || {})) {
+        const row = analyzeDialog.stations[Number(index)];
+        if (row) row.msg.textContent = Object.values(problems).join(" ");
+      }
+      $("comm-msg").textContent = reply.error || errors.form || "";
+      return;
+    }
     for (const [name, found] of Object.entries(errors)) {
       if (name === "area") continue;
       if (name === "stations") {
@@ -8159,7 +8413,7 @@
       else event.stopPropagation();
     });
   }
-  for (const prefix of ["clim", "phen", "chg", "trans"]) {
+  for (const prefix of ["clim", "phen", "chg", "trans", "comm"]) {
     $(`${prefix}-cancel`).addEventListener("click", closeAnalyzeDialog);
     $(`${prefix}-remove`).addEventListener("click", removeAnalysis);
     $(`${prefix}-confirm`).addEventListener("click", confirmAnalyzeDialog);
@@ -13637,6 +13891,8 @@
     scVars.rows = rows.map(scVariableRow);
     $("scv-rows").replaceChildren(...scVars.rows.map((item) => item.tr));
     scVars.built = true;
+    placeCommunity("simcompare");
+    buildCommunity(scState().community);
     refreshScVariables();
   }
 
@@ -13753,7 +14009,8 @@
     $("scv-add-multiple").textContent = sims[0] ? `Add multiple variables from ${sims[0].name}` : "Add multiple variables";
     const next = $("scv-continue");
     if (next) {
-      next.disabled = scVars.busy || wrong || !complete;
+      // the community composition alone is enough to go on with
+      next.disabled = scVars.busy || wrong || !(complete || communityReady());
       next.textContent = scVars.busy ? "Checking…" : "Continue";
     }
   }
@@ -13786,12 +14043,13 @@
     scVars.message = "";
     refreshScVariables();
     const sent = scVars.rows.slice();
-    const reply = await post("api/simcompare_variables", { rows: readScRows() });
+    const reply = await post("api/simcompare_variables", { rows: readScRows(), community: readCommunity() });
     scVars.busy = false;
     if (!reply.ok) {
       const errors = reply.errors || {};
       sent.forEach((item, index) => { item.server = errors[String(index)] || {}; });
       if (errors.rows) scVars.message = errors.rows;
+      showCommunityErrors(errors.community || {});
       if (reply.error) toast(reply.error);
     }
     refreshScVariables();

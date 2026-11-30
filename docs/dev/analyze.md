@@ -225,6 +225,26 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   transects (`analysis_forms.default_transects`/`clean_transects`/`check_transects`; the cell
   thickness box is shared with the other pop-outs, `THICKNESS_KINDS`). Needs nctoolkit 1.3.6+ (the
   `oceanval` env's 1.3.0 reports it as validate's transect does).
+- **Phytoplankton community composition** (`analyze(community={"types": {name: model variable}, "start", "end"})`, the
+  user's design, 2026-11-27, after Ciavatta et al. 2019 Fig. 4 left and Fig. 11): `oceanval/analysis_community.py`. Each
+  type becomes an internal row (`analysis_community.rows`, key `community_<type>`, flagged `"community": True`) located and
+  worked out by the usual `locate_rows`/`_work_out` (surface climatology + seasonal series only: **no long-term series**,
+  the user dropped them), after the variables; it has no page or grid row of its own (`_tell_each` skips it,
+  `tell_community` is its one grid row, `COMMUNITY_KINDS`). Then `work_out` makes the shares **of the means** with a CDO
+  `expr` on the merged climatology files (`share_maps`: `100*k/(k1+...)`, a sum of 0 is missing), the dominant type
+  (`dominant_map`, an index 1..n by an `expr` chain), and the seasonal shares CSV (`share_series`: each month's mean over the
+  years, then `_shares`, domain/regions/stations). `check_rows` refuses types in different units or a mix of FVCOM and
+  not. **Raw FVCOM**: the types' climatologies are left as nctoolkit wrote them (`mesh_pending`), the shares are worked
+  out by the same `expr`, then all are put on the mesh (`_put_on_mesh`, `fvcom.on_mesh`); no xarray. The page is
+  `data/analysis_community.ipynb` (`Templates.pages`, added by `book.add(len(rows)+1, community_page())`); its figures are
+  `analysis_plots.community_annual/_dominant/_monthly/_series` (shares on `SHARE_COLOURS` viridis 0-100, colour bar below,
+  `SHARE_BAR`; the dominant map's categorical bar via `dominant_code`, `mesh_maps(categorical=True)` on a mesh; the
+  series a `stackplot`). In the window the types are an optional section of the **variables page** (`#av-community`,
+  `analysis_forms.default_community`: ERSEM's `P1..P4_Chl` filled red/bold if all four are found, else
+  `COMMUNITY_ROWS` = 2 empty rows; `check_community_rows`); they join the checked rows flagged `community` (so the files
+  step lists them, via state `files_placed`) but not `placed` or the other pop-outs (`_option_rows`). The options tile
+  `#ao-community` appears only once the section is added, and its pop-out asks only the years and the shared
+  area/stations (`_community_option`). Community alone is a valid analysis.
 - Every start/end year box of the Analyze pop-outs (`yearBox`, transects' `optionYears`) goes through `withYears` in `oceanval_app.html`: an arrow at its right end (or Down) opens one shared `year-list` (fixed, so the pop-out body can't clip it) of `first..last` of `placed[].years` (the dates check has no year missing between). A new year box must be made with `yearBox`/`withYears`. The list itself is `OceanValGUI.withChoices` in `data/gui.js` (CSS in `gui.css`), shared with the recipes window's First/Last and the depth boxes (`choiceHints`). The environmental variable names are not in it: they are `OceanValGUI.nameBox`, a search list (above).
 - The window's Analyze steps live in `oceanval/analysis_app.py` (`AnalyzeSteps`, a mixin of
   `App`; views `analyze_variables`, `analyze_files`, `analyze_options`, which the page shows as three pages of one server view (`analyzePage` in `oceanval_app.html`: the six analyses with Continue, then cores, missing values and figure code with Continue, then where the output is saved with Run/Save; Back on the second and third is client-only); six pop-outs, the

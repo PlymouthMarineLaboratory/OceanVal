@@ -51,6 +51,14 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   (`_open_pair_code`, which `_difference_values` also runs for the limits); with `info["same_grid"]` not True the second is first regridded to the
   first's grid (bilinear, `regrid(grid=<first's file>)`), for the difference only (`Drawn.found["difference_regridded"]`, `sim_report.difference_text`
   in the captions of `chunk_simclimatology.pytemplate`). With 3+ simulations the figures are as before. Tests: `tests/test_sim_plots.py` (`daily` and `grids` cases).
+- **Community composition in Compare** (`compare_simulations(community=)`, see analyze.md): the types are added to each
+  simulation's rows (a type may be a dict of a model variable per simulation; the window takes one variable per type, from
+  the variables every simulation has) and worked out per simulation; `info["community"]["sims"][sim]` has each one's files.
+  Page `data/simcompare_community.ipynb`: `sim_plots.community_annual` (a row per simulation named at its right, a column
+  per type titled by the type alone: `files_panels_code(rows=...)`/`_rows_code`, the colour bar below), `community_dominant`
+  (a panel per simulation), then the **Mean seasonal cycle** (the user's order, 2026-11-27: Figure 3 is the domain's stacked
+  areas, a panel per simulation, `community_series(results, "domain")`; then `"regions"` and `"stations"`, a row each and a
+  column per simulation, None if none were chosen), then the monthly maps of each type in each simulation.
 - Combined figures are `oceanval/sim_plots.py`, with the same contract as Analyze's: each is drawn by its own script
   (colours and files as literals), `tests/test_sim_plots.py` redraws each in a fresh process and compares pixels. Maps are
   a panel for each simulation on **one colour scale**; series are lines coloured by simulation, **a panel for each

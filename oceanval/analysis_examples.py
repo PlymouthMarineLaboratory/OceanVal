@@ -169,6 +169,23 @@ EXAMPLES["transects"] = {
 }
 
 
+# the phytoplankton community composition's pop-out (see oceanval.analysis_community)
+EXAMPLES["community"] = {
+    "maps": {
+        "title": "Community composition",
+        "text": [
+            "The share of each type of phytoplankton in their total, at the surface, as a percentage: for ERSEM, "
+            "diatoms (P1), nanophytoplankton (P2), picophytoplankton (P3) and microphytoplankton (P4), from their "
+            "chlorophyll. Each type is worked out as a variable is, over the years from Start to End, and each share "
+            "is of the means, so a time or place with little phytoplankton counts for as little as it holds.",
+            "The report maps the share of each type in the annual mean and in each month, and the dominant type, the "
+            "one with the largest share. It also shows the shares through the mean seasonal cycle, as area plots from "
+            "0 to 100%, over the whole domain, each region and each station chosen below.",
+        ],
+    },
+}
+
+
 def describe():
     """EXAMPLES as the page needs it, for state: {kind: {option: {"title", "text"}}}."""
     return {

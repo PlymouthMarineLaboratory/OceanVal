@@ -59,6 +59,10 @@ SIMCOMPARE = "simcompare"
 OUTPUT_BOXES = ("out_dir", "out", "out_typed", "replace_analysis", "add_to_history", "work_name", "overwrite_history")
 
 KINDS = ("climatology", "phenology", "long_term", "seasonal", "map_changes", "transects")
+# the phytoplankton community composition (see oceanval.analysis_community): a pop-out of its own, not of each variable
+COMMUNITY = "community"
+# every pop-out of the options step
+ALL_KINDS = KINDS + (COMMUNITY,)
 # the pop-outs that choose the surface and/or the water column, with the same boxes
 LAYERED_KINDS = ("climatology", "long_term", "seasonal")
 # those that need the cell thickness: the water column, and a vertical transect
@@ -91,6 +95,46 @@ def _placed_key(placed):
     return [(row["name"], row["model_variable"], row["pattern"]) for row in placed or []]
 
 
+def community_rows(section, models_of=None):
+    """The types of phytoplankton of a community section (see
+    AnalysisApp._community_section) as rows of the variables step, to be checked
+    with them, and the section's row number of each. models_of turns a model
+    variable into a comparison row's {"models": ...}; an Analyze row has
+    "model_variable"."""
+    if not section or not section.get("types"):
+        return [], []
+    added, numbers = [], []
+    for number, row in enumerate(section["rows"]):
+        name = row["name"]
+        if name in section["types"] and name not in [one["name"] for one in added]:
+            variable = section["types"][name]
+            made = {"name": name, "filled": False}
+            made.update(models_of(variable) if models_of else {"model_variable": variable})
+            added.append(made)
+            numbers.append(number)
+    return added, numbers
+
+
+def split_community_errors(errors, count, numbers, community_errors):
+    """The errors of check_rows (of the variables' rows, count of them, then the
+    types' rows) as (the variables', the community section's): a type's are by its
+    row number in the section (numbers), its model variable's under
+    "model_variable", whatever simulation they are of."""
+    errors = dict(errors or {})
+    community_errors = dict(community_errors or {})
+    for key in [key for key in errors if key.isdigit() and int(key) >= count]:
+        boxes = errors.pop(key)
+        found = {}
+        if boxes.get("name"):
+            found["name"] = boxes["name"]
+        if boxes.get("model_variable"):
+            found["model_variable"] = boxes["model_variable"]
+        for sim, reason in (boxes.get("models") or {}).items():
+            found["model_variable"] = f"{reason} ({sim})"
+        community_errors.setdefault("rows", {})[numbers[int(key) - count]] = found
+    return errors, community_errors
+
+
 class AnalyzeSteps:
     """The Analyze steps of oceanval.app.App: its lock, _notify, view,
     action and the rest are the App's own."""
@@ -120,8 +164,10 @@ class AnalyzeSteps:
         # the folder the check's times are kept in for a run (see _analyze_keep_times)
         self.analyze_times_dir = None
         # each pop-out's boxes as last confirmed, and what they chose
-        self.analyze_forms = {kind: None for kind in KINDS}
-        self.analyze_chosen = {kind: None for kind in KINDS}
+        self.analyze_forms = {kind: None for kind in ALL_KINDS}
+        self.analyze_chosen = {kind: None for kind in ALL_KINDS}
+        # the variables page's community composition section, once added: {"rows", "ersem", "types"}, or None
+        self.analyze_community = None
         self.analyze_thickness = None
         # the regions, lon/lat box and stations of the time series, as the
         # boxes last left, and what they were checked to
@@ -177,8 +223,10 @@ class AnalyzeSteps:
         self._drop_analyze_check()
         # the pop-outs' boxes (years, thickness, regions, transects) and the missing
         # values were the other simulation's
-        self.analyze_forms = {kind: None for kind in KINDS}
-        self.analyze_chosen = {kind: None for kind in KINDS}
+        self.analyze_forms = {kind: None for kind in ALL_KINDS}
+        self.analyze_chosen = {kind: None for kind in ALL_KINDS}
+        # the variables page's community composition section, once added: {"rows", "ersem", "types"}, or None
+        self.analyze_community = None
         self.analyze_thickness = None
         self.analyze_area = analysis_forms.default_area()
         self.analyze_times_dir = None
@@ -291,8 +339,9 @@ class AnalyzeSteps:
 
     # ---- the variables ----
 
-    def analyze_variables(self, rows):
-        """The variables step's Continue, with its rows."""
+    def analyze_variables(self, rows, community=None):
+        """The variables step's Continue, with its rows, and its community
+        composition section, if it was added: {"rows": the types of phytoplankton}."""
         with self._lock:
             if self.view != "analyze_variables":
                 return 409, {"ok": False, "error": "This step is over."}
@@ -302,13 +351,23 @@ class AnalyzeSteps:
             self.analyze_rows = analysis_forms.clean_rows(rows)
             rows = list(self.analyze_rows)
             streams = found["streams"]
+            section, community_errors = self._community_section(community)
+        added, numbers = community_rows(section)
         # outside the lock: choosing between streams reads their times
-        placed, errors = analysis_forms.check_rows(rows, streams)
+        placed, errors = analysis_forms.check_rows(rows + added, streams)
+        errors, community_errors = split_community_errors(errors, len(rows), numbers, community_errors)
+        if community_errors:
+            errors = dict(errors or {}, community=community_errors)
         if errors:
             return 400, {"ok": False, "errors": errors}
+        for row in placed:
+            # the types of phytoplankton: their files and dates are checked as the variables' are, and
+            # they are the community composition's only, not a variable of the other analyses
+            row["community"] = row["index"] >= len(rows)
         with self._lock:
             if self.view != "analyze_variables":
                 return 409, {"ok": False, "error": "This step is over."}
+            self._keep_community(section)
             changed = _placed_key(placed) != _placed_key(self.analyze_placed)
             self.analyze_placed = placed
             self.analyze_refilled = False
@@ -318,6 +377,42 @@ class AnalyzeSteps:
                 self._check_time_stamps()
             self._notify()
         return 200, {"ok": True}
+
+    def _community_section(self, community):
+        """The variables page's community composition section as sent, cleaned and
+        checked: (section, errors). section is None if it was not added. Called with
+        the lock held."""
+        if not isinstance(community, dict):
+            return None, {}
+        section = analysis_forms.clean_community(community)
+        available = self._community_available()
+        types, errors = analysis_forms.check_community_rows(section["rows"], set(available))
+        section["types"] = types
+        return section, errors
+
+    def _option_rows(self):
+        """The variables the options step's pop-outs (but the community's) are of:
+        the checked rows that are not types of phytoplankton. Called with the lock held."""
+        return [row for row in self.analyze_placed or [] if not row.get("community")]
+
+    def _community_available(self):
+        """The model variables the types of phytoplankton can be: the simulation's,
+        or in a comparison those every simulation holds. Called with the lock held."""
+        if self.action == SIMCOMPARE:
+            pickers = [(self.sc_found.get(sim["name"]) or {}).get("picker") for sim in self.sc_sims or []]
+            pickers = [picker for picker in pickers if picker]
+            return sorted(set.intersection(*(set(picker["available"]) for picker in pickers))) if pickers else []
+        return (self.analyze_found or {}).get("picker", {}).get("available", [])
+
+    def _keep_community(self, section):
+        """Keep the variables page's community section; the options page's choice
+        follows it: taken off with it, and of its types now. Called with the lock held."""
+        self.analyze_community = section
+        chosen = self.analyze_chosen[COMMUNITY]
+        if section is None:
+            self.analyze_chosen[COMMUNITY] = None
+        elif chosen is not None:
+            self.analyze_chosen[COMMUNITY] = dict(chosen, types=dict(section["types"]))
 
     def _check_time_stamps(self):
         """Look, in a thread, at whether the times of the files look like
@@ -495,7 +590,7 @@ class AnalyzeSteps:
         """Go to the options step, with the pop-outs' boxes made again for the
         variables, which may have changed. Called with the lock held."""
         found = self._check_rows()
-        placed = self.analyze_placed
+        placed = self._option_rows()
         for kind in KINDS:
             form = self.analyze_forms[kind]
             if form is None:
@@ -567,7 +662,7 @@ class AnalyzeSteps:
         if there are errors, and nothing ticked is one (errors["rows"]).
         Called with the lock held."""
         found = self._check_rows()
-        placed = self.analyze_placed
+        placed = self._option_rows()
         if kind in LAYERED_KINDS:
             available = (self.analyze_found or {}).get("picker", {}).get("available", [])
             chosen, thickness, errors = analysis_forms.check_climatology(
@@ -608,7 +703,7 @@ class AnalyzeSteps:
         regional subdomains and area they share, and the stations."""
         with self._lock:
             if self.view != "analyze_options" or (
-                kind not in KINDS and kind not in ("cores", "missing", "figure_code")
+                kind not in ALL_KINDS and kind not in ("cores", "missing", "figure_code")
             ):
                 return 409, {"ok": False, "error": "This step is over."}
             if kind == "missing" and self.action == SIMCOMPARE:
@@ -659,7 +754,9 @@ class AnalyzeSteps:
                 self.analyze_chosen[kind] = None
                 self._notify()
                 return 200, {"ok": True}
-            placed = self.analyze_placed
+            placed = self._option_rows()
+            if kind == COMMUNITY:
+                return self._community_option(form)
             if kind == "map_changes":
                 clean = analysis_forms.clean_map_changes(form, placed)
             elif kind == "transects":
@@ -688,6 +785,47 @@ class AnalyzeSteps:
             self._notify()
         return 200, {"ok": True}
 
+    def _community_years(self):
+        """The first and last years of the variables' output, all of them, or None.
+        Called with the lock held."""
+        found = self._check_rows()
+        years = [analysis_forms.output_years(found.get(row["name"])) for row in self.analyze_placed or []]
+        years = [pair for pair in years if pair]
+        return (min(pair[0] for pair in years), max(pair[1] for pair in years)) if years else None
+
+    def _community_form(self):
+        """The community composition's pop-out boxes (its years): as last confirmed,
+        or as they start. Called with the lock held."""
+        if self.analyze_forms[COMMUNITY] is not None:
+            return self.analyze_forms[COMMUNITY]
+        return analysis_forms.default_community_years()
+
+    def _community_option(self, form):
+        """The community composition's Confirm, with its years, and the regions,
+        area and stations it shares with the time series; its types are the variables
+        page's. Called with the lock held."""
+        if self.analyze_community is None:
+            return 409, {"ok": False, "error": "Add the community composition on the variables page first."}
+        form = form if isinstance(form, dict) else {}
+        clean = {"start": str(form.get("start") or "").strip(), "end": str(form.get("end") or "").strip()}
+        chosen, errors = analysis_forms.check_community_years(clean, self.analyze_community["types"], self._community_years())
+        area = analysis_forms.clean_area({**(form.get("area") or {}), "stations": form.get("stations")}) if isinstance(form, dict) else None
+        if area is not None:
+            _, area_errors = analysis_forms.check_area(area, self.cwd)
+            if "stations" in area_errors:
+                errors["stations"] = area_errors.pop("stations")
+            if area_errors:
+                errors["area"] = area_errors
+            area["stations"] = [row for row in area["stations"] if any(row)]
+        if errors:
+            return 400, {"ok": False, "errors": errors}
+        self.analyze_forms[COMMUNITY] = clean
+        self.analyze_chosen[COMMUNITY] = chosen
+        if area is not None:
+            self.analyze_area = area
+        self._notify()
+        return 200, {"ok": True}
+
     def analyze_run(self, save=False, form=None):
         """Write the analysis script, and run it, or, with save, only write
         it, to be run later. form is the last page's boxes (out_dir, out and,
@@ -698,10 +836,11 @@ class AnalyzeSteps:
             if self.view != "analyze_options":
                 return 409, {"ok": False, "error": "This step is over."}
             chosen = self.analyze_chosen
-            if not any(chosen[kind] for kind in KINDS):
+            if not any(chosen[kind] for kind in ALL_KINDS):
                 return 400, {
                     "ok": False,
-                    "error": "Choose the climatology, the phenology, a time series, map changes, transects, or more than one.",
+                    "error": "Choose the climatology, the phenology, a time series, map changes, transects, the community "
+                    "composition, or more than one.",
                 }
             # one cell thickness for the water column of all of them
             thicknesses = {
@@ -734,7 +873,7 @@ class AnalyzeSteps:
             if errors:
                 return 400, {"ok": False, "errors": {"missing": errors}, "error": "What is treated as missing needs putting right."}
             area = None
-            if chosen["long_term"] or chosen["seasonal"]:
+            if chosen["long_term"] or chosen["seasonal"] or chosen[COMMUNITY]:
                 area, errors = analysis_forms.check_area(self.analyze_area, self.cwd)
                 errors.pop("stations", None)
                 if errors:
@@ -785,6 +924,7 @@ class AnalyzeSteps:
                     chosen["map_changes"]["rows"] if chosen["map_changes"] else None,
                     times_index=times_index,
                     history_name=paths.get("history_name"),
+                    community=chosen[COMMUNITY],
                 )
                 script = _path(self.analyze_setup["out"], self.cwd)
                 try:
@@ -861,13 +1001,14 @@ class AnalyzeSteps:
         found = self.analyze_found
         check = self.analyze_check
         rows = self._check_rows()
-        placed = self.analyze_placed or []
+        placed = self._option_rows()
         forms = {}
         for kind in KINDS:
             form = self.analyze_forms[kind]
             forms[kind] = form if form is not None else (
                 self._default_form(kind, placed, rows) if placed else None
             )
+        forms[COMMUNITY] = self._community_form() if self.analyze_placed and self.analyze_community else None
         return {
             "found": None if found is None else {
                 "status": found["status"],
@@ -912,12 +1053,40 @@ class AnalyzeSteps:
                 }
                 for row in placed
             ],
+            # the files step's: every row checked, the types of phytoplankton too
+            "files_placed": [
+                {
+                    "name": row["name"],
+                    "model_variable": row["model_variable"],
+                    "pattern": row["pattern"],
+                    "files": len(row["files"]),
+                    "streams": row["streams"],
+                    "units": row["units"],
+                    "levels": row["levels"],
+                    "time_res": self._time_res_of(rows)(row["name"]),
+                    # a comparison: the resolution of each simulation's output
+                    "time_res_by_sim": (rows.get(row["name"]) or {}).get("time_res_by_sim"),
+                    "years": analysis_forms.output_years(rows.get(row["name"])),
+                    # what the pop-outs start with, in amber until changed
+                    "default_years": analysis_forms.output_years(rows.get(row["name"])),
+                }
+                for row in self.analyze_placed or []
+            ],
             "sim_dir": (self.analyze_setup or {}).get("simdir"),
             "time_shift": self.analyze_shift,
             "suggested_shift": time_stamps.describe(time_stamps.SUGGESTED),
             "check": None if check is None else dict(check.state(), number=check.number),
             "forms": forms,
             "chosen": dict(self.analyze_chosen),
+            # the first and last years of the output, which the community's year boxes hint at
+            "output_years": self._community_years(),
+            # the variables page's community composition section: as kept, if it was added, and as it starts
+            # once it is (the four types of ERSEM, if the output holds them)
+            "community": self.analyze_community,
+            "community_start": (
+                analysis_forms.default_community((found or {}).get("picker", {}).get("available", []))
+                if found and found.get("picker") else None
+            ),
             "area": self.analyze_area,
             "cores": self.analyze_cores,
             "cpu_count": os.cpu_count(),

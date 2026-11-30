@@ -327,6 +327,103 @@ def default_climatology(placed, years_of):
     }
 
 
+# the phytoplankton community composition's pop-out starts with this many empty rows of types
+COMMUNITY_ROWS = 2
+
+
+def default_community(available):
+    """The community section of the variables page, as it starts once it is added:
+    the four types of ERSEM (see analysis_community.ersem_types) if the output holds
+    them, filled in by OceanVal (shown red and bold), else COMMUNITY_ROWS empty rows."""
+    from oceanval import analysis_community
+
+    found = analysis_community.ersem_types(available)
+    if found:
+        rows = [{"name": name, "model_variable": variable, "filled": True} for name, variable in found.items()]
+    else:
+        rows = [{"name": "", "model_variable": "", "filled": False} for _ in range(COMMUNITY_ROWS)]
+    return {"rows": rows, "ersem": bool(found)}
+
+
+def clean_community(form):
+    """The community section of the variables page as the page sent it."""
+    form = form if isinstance(form, dict) else {}
+    rows = []
+    for row in form.get("rows") if isinstance(form.get("rows"), list) else []:
+        row = row if isinstance(row, dict) else {}
+        rows.append({
+            "name": str(row.get("name") or "").strip(),
+            "model_variable": str(row.get("model_variable") or "").strip(),
+            "filled": bool(row.get("filled")),
+        })
+    return {"rows": rows, "ersem": bool(form.get("ersem"))}
+
+
+def check_community_rows(rows, available):
+    """The types of phytoplankton of the variables page's community section,
+    checked: (types, errors). types is {name: model variable}, in order, or None if
+    there are errors: "rows", by row number, a dict of each box's, and "form", what
+    is wrong with the rows as a whole. Rows with neither box filled in are left out."""
+    from oceanval import analysis_community
+
+    errors = {}
+    row_errors = {}
+    types = {}
+    keys = {}
+    for number, row in enumerate(rows):
+        name, variable = row["name"], row["model_variable"]
+        if not name and not variable:
+            continue
+        problems = {}
+        if not name:
+            problems["name"] = "Give the type of phytoplankton a name."
+        elif not analysis_community.type_key(name):
+            problems["name"] = "The name needs a letter or a digit in it."
+        elif analysis_community.type_key(name) in keys:
+            problems["name"] = f"{keys[analysis_community.type_key(name)]} has this name already."
+        if not variable:
+            problems["model_variable"] = "Give the variable holding this type in the simulation."
+        else:
+            try:
+                parsed = model_expr.parse(variable)
+            except model_expr.ExpressionError as error:
+                problems["model_variable"] = error.message
+            else:
+                missing = [part for part in parsed.names if part not in available]
+                if available and missing:
+                    problems["model_variable"] = (
+                        f"{', '.join(missing)} {'is' if len(missing) == 1 else 'are'} not in the simulation's output."
+                    )
+                variable = parsed.text
+        if problems:
+            row_errors[number] = problems
+            continue
+        keys[analysis_community.type_key(name)] = name
+        types[name] = variable
+    if row_errors:
+        errors["rows"] = row_errors
+    elif len(types) < 2:
+        errors["form"] = "Give at least two types of phytoplankton, each with the variable holding it."
+    return (None, errors) if errors else (types, {})
+
+
+def default_community_years():
+    """The community composition's pop-out on the options page, as it starts: no years."""
+    return {"start": "", "end": ""}
+
+
+def check_community_years(form, types, known):
+    """The community composition's pop-out (its years), checked, with the types of
+    the variables page: (chosen, errors). chosen is analyze()'s community, {"types",
+    "start", "end"}, or None if there are errors. known is the first and last years
+    of the output, if known."""
+    errors = {}
+    start, end = _years(form, errors, known)
+    if errors:
+        return None, errors
+    return {"types": dict(types), "start": start, "end": end}, {}
+
+
 def default_phenology(placed, years_of, time_res_of):
     """The phenology pop-out's boxes, as they start: nothing ticked (a variable
     without daily output cannot have a phenology), and no years."""
@@ -968,6 +1065,7 @@ def arguments(
     map_changes=None,
     times_index=None,
     history_name=None,
+    community=None,
 ):
     """analyze()'s arguments, from the steps. history_name is the name to give the work in the
     history, if it is to be kept (analyze()'s name). times_index is where the window's
@@ -996,7 +1094,9 @@ def arguments(
             name: [{key: value for key, value in line.items() if value is not None} for line in lines]
             for name, lines in transects["rows"].items()
         }
-    if (long_term or seasonal) and area:
+    if community:
+        out["community"] = community
+    if (long_term or seasonal or community) and area:
         if area.get("stations"):
             out["stations"] = area["stations"]
         for name in ("subregions", "lon_lim", "lat_lim"):

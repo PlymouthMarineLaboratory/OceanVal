@@ -204,6 +204,7 @@ def check_arguments(
     transects=None,
     map_changes=None,
     defer_thickness=False,
+    community=False,
 ):
     """analyze()'s variables, climatology, phenology, long_term, seasonal,
     transects and map_changes, checked, as
@@ -215,10 +216,14 @@ def check_arguments(
           "transects": None or {"start", "end", "lines": [...]},
           "map_changes": None or {"plot", "change", "layers", "periods": [...]}}]
 
-    in the order of variables. Raises ValueError saying what is wrong."""
+    in the order of variables. Raises ValueError saying what is wrong.
+    community says a community is given too (see oceanval.analysis_community), so
+    variables may be empty, and need not have any analysis."""
     from oceanval import time_stamps
 
-    if not isinstance(variables, dict) or not variables:
+    if community and not variables:
+        variables = {}
+    elif not isinstance(variables, dict) or not variables:
         raise ValueError(
             'variables must be a dict of the names to give the variables and the model '
             'variables holding them, e.g. {"Chlorophyll": "P1_Chl+P2_Chl"}.'
@@ -241,9 +246,10 @@ def check_arguments(
                 + ("is" if len(unknown) == 1 else "are")
                 + " not in variables."
             )
-    if not any(given_by_kind.values()):
+    if not any(given_by_kind.values()) and not community:
         raise ValueError(
-            "Give climatology, phenology, long_term, seasonal, map_changes or transects, or more than one: there is nothing to analyze."
+            "Give climatology, phenology, long_term, seasonal, map_changes, transects or community, or more than one: "
+            "there is nothing to analyze."
         )
     if not time_stamps.valid(time_shift):
         raise ValueError("time_shift must be None or a whole number of days, e.g. -1.")
@@ -1063,9 +1069,12 @@ class Templates:
 
     def __init__(
         self, overview="analysis_overview.ipynb", template="analysis_template.ipynb", chunks=CHUNKS, kinds_of=None,
+        pages=None,
     ):
         self.overview = overview
         self.template = template
+        # the templates of pages that are not a variable's, by the entry's "page"
+        self.pages = pages if pages is not None else {"community": "analysis_community.ipynb"}
         self.chunks = chunks
         self.kinds_of = kinds_of or (lambda entry: [kind for kind in KINDS if entry.get(kind)])
 
@@ -1097,12 +1106,18 @@ def prepare_book(folder, templates):
 
 def write_page(folder, number, entry, templates):
     """Write the notebook of the page of the variable entry, the number-th,
-    in the book prepare_book started in folder. Returns its path."""
-    has = templates.kinds_of(entry)
-    drop = [chunk for kind, chunk in templates.chunks.items() if kind not in has]
+    in the book prepare_book started in folder. Returns its path. An entry
+    with a "page" is a page of its own, from that template of templates.pages
+    (the community's, see oceanval.analysis_community)."""
+    if entry.get("page"):
+        template, drop = templates.pages[entry["page"]], []
+    else:
+        has = templates.kinds_of(entry)
+        template = templates.template
+        drop = [chunk for kind, chunk in templates.chunks.items() if kind not in has]
     path = os.path.join(folder, REPORT, "notebooks", f"{page_name(number, entry)}.ipynb")
     _fill_notebook(
-        _data(templates.template),
+        _data(template),
         path,
         {
             "template_key": entry["key"],
@@ -1213,16 +1228,44 @@ STAGES = ("files", "grid")
 def tell_analyses(rows, simulations=1, stages=()):
     """The "analyses" news: the variables of rows, in the order they are
     worked out, each with the analyses it is to have, and the stages (of
-    STAGES) before them that the run goes through, which the grid shows too."""
+    STAGES) before them that the run goes through, which the grid shows too.
+    The types of a community (see oceanval.analysis_community) are one row of
+    the grid, after the variables."""
+    community = [row for row in rows if row.get("community")]
+    rows = [row for row in rows if not row.get("community")]
+    items = [
+        {"key": row["key"], "title": row["name"], "kinds": [kind for kind in KINDS if row[kind]]}
+        for row in rows
+    ]
+    if community:
+        from oceanval import analysis_community
+
+        items.append({"key": analysis_community.KEY, "title": analysis_community.TITLE, "kinds": list(COMMUNITY_KINDS)})
     _tell(
         "analyses",
         simulations=simulations,
         stages=[stage for stage in STAGES if stage in stages],
-        items=[
-            {"key": row["key"], "title": row["name"], "kinds": [kind for kind in KINDS if row[kind]]}
-            for row in rows
-        ],
+        items=items,
     )
+
+
+# the analyses the grid shows the community having
+COMMUNITY_KINDS = ("climatology", "seasonal")
+
+
+def tell_community(state, simulations=1):
+    """The news of the community, as one variable and its analyses: "working"
+    as its types are started, "done" once its shares are worked out (once for
+    each simulation, as the grid counts them)."""
+    from oceanval import analysis_community
+
+    if state == "working":
+        _tell("analysis_variable", key=analysis_community.KEY, state=state)
+    for kind in COMMUNITY_KINDS:
+        for _ in range(1 if state == "working" else simulations):
+            _tell("analysis", key=analysis_community.KEY, analysis=kind, state=state)
+    if state == "done":
+        _tell("analysis_variable", key=analysis_community.KEY, state=state)
 
 
 def tell_stage(stage, state, row=None):
@@ -1239,6 +1282,9 @@ def tell_variable(row, state):
 
 
 def _tell_each(row, kinds, state):
+    # a community's types are told of as the community (see tell_community)
+    if row.get("community"):
+        return
     for kind in kinds:
         _tell("analysis", key=row["key"], analysis=kind, state=state)
 
@@ -1304,7 +1350,11 @@ def _work_out(row, results_dir, thickness, thickness_for, time_shift, area=None,
                 "annual": os.path.basename(annual),
                 "months": len(nc.open_data(monthly, checks=False).times),
             }
-            if row.get("fvcom"):
+            if row.get("fvcom") and row.get("community"):
+                # a type of phytoplankton: its shares are worked out with nctoolkit from these as they are, then
+                # all of them are put on the mesh (see analysis_community)
+                layers[layer]["mesh_pending"] = True
+            elif row.get("fvcom"):
                 # kept on the mesh, which the maps are drawn on
                 layers[layer]["mesh"] = _on_mesh(row, monthly, annual)
         entry["climatology"] = {
@@ -1590,7 +1640,10 @@ def locate_rows(rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_
 
             months = {(int(y), int(m)) for df in own.values() for y, m in zip(df.year, df.month)
                       if row["seasonal"]["start"] <= int(y) <= row["seasonal"]["end"]}
-            if months and months_per_year(months) == 1:
+            if months and months_per_year(months) == 1 and row.get("community"):
+                # the community's seasonal cycle is left out, its maps and long-term series kept
+                row["seasonal"] = None
+            elif months and months_per_year(months) == 1:
                 problems.append(
                     f"{row['name']}'s seasonal cycles need monthly output, or more often, and its output "
                     f"({row['pattern']}) is {_resolution_text(row['time_res'])}."
@@ -1647,6 +1700,7 @@ def analyze(
     map_changes=None,
     times_index=None,
     name=None,
+    community=None,
 ):
     """
     Analyze a simulation on its own, with no observations, and build an HTML
@@ -1791,13 +1845,28 @@ def analyze(
         window's Tools & info > View previous work lists it with a link to its
         report. It must not be the name of another analysis there. Left out, the
         analysis is not added to the history.
+    community : dict
+        The phytoplankton community composition: the share of each type of
+        phytoplankton in their total at the surface, on a page of its own. A dict
+        of "types", the name of each type (at least two) and the model variable
+        holding it, as in variables, and "start" and "end" years, e.g.
+        {"types": {"Diatoms": "P1_Chl", "Nanophytoplankton": "P2_Chl",
+        "Picophytoplankton": "P3_Chl", "Microphytoplankton": "P4_Chl"}, "start":
+        2000, "end": 2009}. The types must be in the same units. Each type's
+        surface climatology and seasonal cycle are worked out as a variable's
+        are (over the domain, and each of subregions and stations), and each
+        type's share is of those means: 100 times the type's mean over the sum
+        of the types' means. The report maps the share of each type in the
+        annual mean and in each month, and the dominant type (the one with the
+        largest share of the annual mean), and draws the shares through the
+        mean seasonal cycle (left out for output with one time a year). With community, variables may be left out.
 
     Returns
     -------------
     str
         The path of the report's first page.
     """
-    from oceanval import user_cache
+    from oceanval import analysis_community, user_cache
 
     if isinstance(cores, bool) or not isinstance(cores, (int, np.integer)) or cores < 1:
         raise ValueError("Give cores, the number of cores OceanVal may use, a whole number of 1 or more.")
@@ -1816,14 +1885,18 @@ def analyze(
     if not isinstance(figure_code, (bool, np.bool_)):
         raise ValueError("figure_code must be True or False.")
     as_missing = check_as_missing(as_missing)
+    if community is not None:
+        community = analysis_community.check(community)
     # the thickness is checked once the output is found: raw FVCOM output's is worked out by nctoolkit's open_fvcom
     rows = check_arguments(
         variables, climatology, phenology, thickness, time_shift, long_term, seasonal, transects, map_changes,
-        defer_thickness=True,
+        defer_thickness=True, community=community is not None,
     )
-    for row in rows:
+    # the types of the community, worked out as variables are, after them
+    community_rows = analysis_community.rows(community) if community else []
+    for row in rows + community_rows:
         row["as_missing"] = as_missing
-    area = check_area(rows, subregions, lon_lim, lat_lim, stations)
+    area = check_area(rows + community_rows, subregions, lon_lim, lat_lim, stations)
     sim_dir = os.path.abspath(sim_dir)
     out_dir = os.path.abspath(out_dir or ".")
     if os.path.isfile(out_dir):
@@ -1834,10 +1907,13 @@ def analyze(
         if not isinstance(times_index, (str, os.PathLike)):
             raise ValueError("times_index must be the path of a file, or left out.")
         times_index = os.path.abspath(os.fspath(times_index))
-    tell_analyses(rows, stages=("files",))
+    tell_analyses(rows + community_rows, stages=("files",))
     tell_stage("files", "working")
-    locate_rows(rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_index)
+    locate_rows(rows + community_rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_index)
     require_thickness([row for row in rows if not row.get("fvcom")], thickness)
+    problems = analysis_community.check_rows(community_rows) if community_rows else []
+    if problems:
+        raise ValueError("\n".join(problems))
     tell_stage("files", "done")
 
     # any analysis there before is replaced, as validate() replaces its report
@@ -1870,11 +1946,13 @@ def analyze(
         "fvcom": any(row.get("fvcom") for row in rows),
         # each variable's, as it is worked out
         "variables": info_rows,
+        # the phytoplankton community composition (see oceanval.analysis_community), once it is worked out
+        "community": None,
     }
 
     # each variable's page is built as soon as it is worked out, while the
-    # next is (see oceanval.analysis_report)
-    book = analysis_report.InterimBook(folder, len(rows), Templates())
+    # next is (see oceanval.analysis_report); the community's is the last
+    book = analysis_report.InterimBook(folder, len(rows) + (1 if community_rows else 0), Templates())
     book.start()
     thickness_for = {}
     masks_for = {}
@@ -1890,6 +1968,17 @@ def analyze(
                 # what the variable's page, and the overview, read
                 save_info(results_dir, INFO_FILE, info)
                 book.add(number, info_rows[-1])
+            if community_rows:
+                tell_community("working")
+                _say("Working out the phytoplankton community composition")
+                entries = [
+                    _work_out(row, results_dir, thickness, thickness_for, time_shift, area, masks_for)
+                    for row in community_rows
+                ]
+                info["community"] = analysis_community.work_out(community, entries, results_dir)
+                tell_community("done")
+                save_info(results_dir, INFO_FILE, info)
+                book.add(len(rows) + 1, community_page())
     except BaseException as error:
         # the pages of the variables worked out are kept
         book.stop(now=not isinstance(error, Exception))
@@ -1903,6 +1992,13 @@ def analyze(
     if view:
         webbrowser.open("file://" + os.path.abspath(landing))
     return landing
+
+
+def community_page():
+    """The entry of the community's page in the report (see analysis_report.InterimBook)."""
+    from oceanval import analysis_community
+
+    return {"key": analysis_community.KEY, "name": analysis_community.TITLE, "page": "community"}
 
 
 def _resolution_text(res):

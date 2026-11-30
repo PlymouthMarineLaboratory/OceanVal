@@ -354,7 +354,7 @@ class TestOptions:
         assert state["nemo_ersem"] is False
         assert state["chosen"] == {
             "climatology": None, "phenology": None, "long_term": None, "seasonal": None, "map_changes": None,
-            "transects": None,
+            "transects": None, "community": None,
         }
         assert state["thickness_suggested"] == "e3t"
         assert state["placed"][0]["default_years"] == [2013, 2014]

@@ -65,8 +65,18 @@ def _extend(values, limits):
     return {(True, True): "both", (True, False): "min", (False, True): "max"}.get((bool(below), bool(above)), "neither")
 
 
-def _draw(ax, mesh, values, where, limits, colours, geographic):
-    """Colour the mesh by values on ax. Returns what tripcolor drew."""
+def _categories_of_triangles(values, triangles):
+    """A categorical value on the nodes (e.g. which type is dominant) as one for
+    each triangle: the one most of its nodes have (its first node's, if they all
+    differ), so the categories are not blended across the triangle."""
+    corners = values[triangles]
+    first, second, third = corners[:, 0], corners[:, 1], corners[:, 2]
+    return np.where((second == third) & (second != first), second, first)
+
+
+def _draw(ax, mesh, values, where, limits, colours, geographic, categorical=False):
+    """Colour the mesh by values on ax. Returns what tripcolor drew. A
+    categorical value is drawn flat, a category to each triangle."""
     from matplotlib.tri import Triangulation
 
     triangles = mesh.triangles
@@ -87,6 +97,9 @@ def _draw(ax, mesh, values, where, limits, colours, geographic):
     if where == "nele":
         # not antialiased, so no seams show between the triangles
         drawn = ax.tripcolor(tri, facecolors=values[~bad], antialiased=False, **options)
+    elif categorical:
+        faces = _categories_of_triangles(values, triangles)
+        drawn = ax.tripcolor(tri, facecolors=faces[~bad], antialiased=False, **options)
     else:
         # the masked triangles are not drawn, but gouraud shading wants a value at every node
         filled = np.where(np.isfinite(values), values, np.nanmean(values))
@@ -140,12 +153,13 @@ def _mesh(path):
 
 
 def mesh_plot(path, var, time=0, robust=True, limits=None, legend=None, title=None, colours="viridis",
-              grid_labels=True, fig=None, gs=None, size=None, legend_position="right"):
+              grid_labels=True, fig=None, gs=None, size=None, legend_position="right", categorical=False):
     """Map var in the FVCOM file at path, at its time-th time, as
     nctoolkit's pub_plot maps a grid: robust colours from the 2nd to the 98th
     percentile, or limits, [low, high]; legend the colour bar's label, and
     legend_position None for no colour bar; fig and gs a figure and a subplot
-    spec to draw it in. Returns the axes."""
+    spec to draw it in; categorical, for a value that is a category (drawn flat,
+    not blended across each triangle). Returns the axes."""
     import matplotlib.pyplot as plt
 
     mesh = _mesh(path)
@@ -160,7 +174,7 @@ def mesh_plot(path, var, time=0, robust=True, limits=None, legend=None, title=No
     if gs is None:
         gs = fig.add_gridspec(1, 1)[0, 0]
     ax = _map_axes(fig, gs, mesh, grid_labels)
-    drawn = _draw(ax, mesh, values, where, limits, colours, not mesh.cartesian)
+    drawn = _draw(ax, mesh, values, where, limits, colours, not mesh.cartesian, categorical)
     if drawn is not None and legend_position is not None:
         bar = fig.colorbar(drawn, ax=ax, extend=_extend(values, limits), shrink=0.8)
         if legend:
@@ -170,12 +184,26 @@ def mesh_plot(path, var, time=0, robust=True, limits=None, legend=None, title=No
     return ax
 
 
+def _shared_bar(fig, drawn, axes, extend, legend, position):
+    """The colour bar the maps on axes share, at the right of them or below them
+    (position "bottom"), labelled legend; none if nothing was drawn."""
+    if drawn is None:
+        return
+    if position == "bottom":
+        bar = fig.colorbar(drawn, ax=axes, extend=extend, location="bottom", shrink=0.6, aspect=40, pad=0.04)
+    else:
+        bar = fig.colorbar(drawn, ax=axes, extend=extend, shrink=0.8)
+    if legend:
+        bar.set_label(legend)
+
+
 def mesh_panel_plot(path, var, titles, ncol=4, limits=None, legend=None, colours="viridis", grid_labels=False,
-                    size=None):
+                    size=None, legend_position="right"):
     """Map each time of var in the FVCOM file at path in a panel of its own,
     as nctoolkit's panel_plot maps a grid's: titles the title of each, in
     ncol columns, on one colour scale (limits, or the 2nd to 98th percentile
-    of all of them) under one colour bar, at the right. Returns the figure."""
+    of all of them) under one colour bar, at the right (legend_position
+    "right") or below them ("bottom"). Returns the figure."""
     import matplotlib.pyplot as plt
 
     mesh = _mesh(path)
@@ -193,19 +221,18 @@ def mesh_panel_plot(path, var, titles, ncol=4, limits=None, legend=None, colours
         ax.set_title(titles[index])
         drawn = _draw(ax, mesh, values[index], where, limits, colours, not mesh.cartesian) or drawn
         axes.append(ax)
-    if drawn is not None:
-        bar = fig.colorbar(drawn, ax=axes, extend=_extend(values, limits), shrink=0.8)
-        if legend:
-            bar.set_label(legend)
+    _shared_bar(fig, drawn, axes, _extend(values, limits), legend, legend_position)
     return fig
 
 
-def mesh_sim_plot(maps, var, ncol=3, limits=None, legend=None, colours="viridis", grid_labels=False, size=None):
+def mesh_sim_plot(maps, var, ncol=3, limits=None, legend=None, colours="viridis", grid_labels=False, size=None,
+                  categorical=False, legend_position="right"):
     """Map var in the first time of each of maps, [(title, path)] of FVCOM files
     (one for each simulation of a comparison, each on its own mesh), in a
     panel of its own each, in ncol columns, on one colour scale (limits, or the
-    2nd to 98th percentile of all of them) under one colour bar, at the right.
-    Returns the figure."""
+    2nd to 98th percentile of all of them) under one colour bar, at the right
+    (legend_position "right") or below them ("bottom"). categorical, for a
+    value that is a category, as in mesh_plot. Returns the figure."""
     import matplotlib.pyplot as plt
 
     found = []
@@ -222,10 +249,8 @@ def mesh_sim_plot(maps, var, ncol=3, limits=None, legend=None, colours="viridis"
     for index, (title, mesh, values, where) in enumerate(found):
         ax = _map_axes(fig, grid[index // ncol, index % ncol], mesh, grid_labels)
         ax.set_title(title)
-        drawn = _draw(ax, mesh, values, where, limits, colours, not mesh.cartesian) or drawn
+        drawn = _draw(ax, mesh, values, where, limits, colours, not mesh.cartesian, categorical) or drawn
         axes.append(ax)
-    if drawn is not None:
-        bar = fig.colorbar(drawn, ax=axes, extend=_extend(np.concatenate([values for _, _, values, _ in found]), limits), shrink=0.8)
-        if legend:
-            bar.set_label(legend)
+    extend = _extend(np.concatenate([values for _, _, values, _ in found]), limits)
+    _shared_bar(fig, drawn, axes, extend, legend, legend_position)
     return fig

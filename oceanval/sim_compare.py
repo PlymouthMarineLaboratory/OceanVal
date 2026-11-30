@@ -34,7 +34,7 @@ from oceanval.quiet_nc import nc
 import numpy as np
 
 from oceanval import domain_mask as domain_mask_mod
-from oceanval import extent, netcdf_lock, sim_fvcom, sim_unify
+from oceanval import analysis_community, extent, netcdf_lock, sim_fvcom, sim_unify
 from oceanval.analysis import (
     BOTTOM,
     KINDS,
@@ -48,12 +48,14 @@ from oceanval.analysis import (
     check_arguments,
     check_area,
     check_as_missing,
+    community_page,
     first_step_of,
     locate_rows,
     require_thickness,
     second_step_of,
     save_info,
     tell_analyses,
+    tell_community,
     tell_stage,
     tell_variable,
     thickness_data,
@@ -472,6 +474,7 @@ def compare_simulations(
     figure_code=False,
     view=True,
     name=None,
+    community=None,
 ):
     """
     Compare up to five simulations of the same variables, with everything
@@ -558,6 +561,14 @@ def compare_simulations(
         window's Tools & info > View previous work lists it with a link to its
         report. It must not be the name of another comparison of simulations
         there. Left out, the comparison is not added to the history.
+    community : dict
+        The phytoplankton community composition, as in analyze(), in every
+        simulation, on a page of its own: "types", the name of each type of
+        phytoplankton and the model variable holding it, one for every
+        simulation or a dict of one for each (as in variables), and "start" and
+        "end" years that every simulation has, e.g. {"types": {"Diatoms":
+        "P1_Chl", "Nanophytoplankton": "P2_Chl"}, "start": 2000, "end": 2009}.
+        With community, variables may be left out.
 
     Returns
     -------------
@@ -576,8 +587,12 @@ def compare_simulations(
         raise ValueError("Give simulations, the two to five simulations to compare.")
     sims = check_simulations(simulations, thickness, time_shift, as_missing)
     names = [sim["name"] for sim in sims]
-    by_sim = check_variables(variables, names)
-    conversions = check_unit_conversions(unit_conversions, variables, names)
+    if community is not None:
+        community = analysis_community.check(community, simulations=names)
+        # each type's model variable in each simulation, as a variable's is given
+        community_by_sim = check_variables({kind["name"]: kind["model_variable"] for kind in community["types"]}, names)
+    by_sim = check_variables(variables, names) if variables or community is None else {name: {} for name in names}
+    conversions = check_unit_conversions(unit_conversions, variables or {}, names)
     unify = sim_unify.check_unify(unify, names)
     domain_mask = domain_mask_mod.check(domain_mask)
     out_dir = os.path.abspath(out_dir or ".")
@@ -601,11 +616,15 @@ def compare_simulations(
                 map_changes,
                 # raw FVCOM output's is worked out from its mesh, so it is checked once the output is found
                 defer_thickness=True,
+                community=community is not None,
             )
         except ValueError as error:
             if "thickness" in str(error):
                 raise ValueError(f"{sim['name']}: {error}") from None
             raise
+        # the types of the community, worked out as variables are, after them
+        if community is not None:
+            rows = rows + analysis_community.rows(community, community_by_sim[sim["name"]])
         for row in rows:
             row["as_missing"] = sim["as_missing"]
         rows_by_sim[sim["name"]] = rows
@@ -634,6 +653,9 @@ def compare_simulations(
         except ValueError as error:
             problems.extend(f"{sim['name']}: {line}" for line in str(error).splitlines())
         else:
+            types = [row for row in rows_by_sim[sim["name"]] if row.get("community")]
+            found = analysis_community.check_rows(types) if types else []
+            problems.extend(f"{sim['name']}: {line}" for line in found)
             tell_stage("files", "done")
     if not problems:
         problems.extend(fvcom_problems(rows_by_sim, names, unify, domain_mask, conversions))
@@ -647,6 +669,9 @@ def compare_simulations(
         unify = sim_fvcom.unify_of(unify, rows_by_sim, names)
     if not problems:
         for number, row in enumerate(rows_by_sim[names[0]]):
+            # a community's shares are the same whatever the units of its types (one simulation's are checked alike)
+            if row.get("community"):
+                continue
             # a simulation converted is in the first one's units once it is read (see analysis._model_data)
             for name, (multiplier, adder) in conversions.get(row["name"], {}).items():
                 own = rows_by_sim[name][number]
@@ -733,6 +758,7 @@ def compare_simulations(
             "fvcom": any(row.get("fvcom") for row in rows_by_sim[sim["name"]]),
             # each variable's, as it is worked out
             "variables": [],
+            "community": None,
         }
         for sim in sims
     }
@@ -764,12 +790,17 @@ def compare_simulations(
         "fvcom": fvcom,
         "fvcom_regridded": fvcom_sims if regridded else [],
         "variables": variables_info,
+        # the phytoplankton community composition, once it is worked out
+        "community": None,
     }
 
     # each variable's page is built as soon as every simulation's is worked
-    # out, while the next is (see oceanval.analysis_report)
-    rows = rows_by_sim[names[0]]
-    book = analysis_report.InterimBook(folder, len(rows), sim_report.templates(), what="comparison")
+    # out, while the next is (see oceanval.analysis_report); the types of the
+    # community are after the variables, and its page is the last
+    rows = [row for row in rows_by_sim[names[0]] if not row.get("community")]
+    book = analysis_report.InterimBook(
+        folder, len(rows) + (1 if community is not None else 0), sim_report.templates(), what="comparison"
+    )
     book.start()
     # each analysis is told once for each simulation
     for sim in sims:
@@ -829,6 +860,31 @@ def compare_simulations(
                     save_info(os.path.join(results_dir, sim["key"]), INFO_FILE_OF_ANALYSIS, sim_infos[sim["name"]])
                 save_info(results_dir, INFO_FILE, info)
                 book.add(number + 1, variables_info[-1])
+            if community is not None:
+                tell_community("working")
+                own = {}
+                for sim in sims:
+                    _say(f"Working out the phytoplankton community composition in the simulation {sim['name']}")
+                    sim_folder = os.path.join(results_dir, sim["key"])
+                    entries = [
+                        _work_out(row, sim_folder, sim["thickness"], thickness_for[sim["name"]], sim["time_shift"], area, masks_for)
+                        for row in rows_by_sim[sim["name"]][len(rows):]
+                    ]
+                    own[sim["name"]] = analysis_community.work_out(community, entries, sim_folder)
+                    sim_infos[sim["name"]]["community"] = own[sim["name"]]
+                    save_info(sim_folder, INFO_FILE_OF_ANALYSIS, sim_infos[sim["name"]])
+                first = own[names[0]]
+                info["community"] = {
+                    "title": first["title"],
+                    "start": first["start"],
+                    "end": first["end"],
+                    "units": first["units"],
+                    "types": [{k: kind[k] for k in ("name", "key", "colour")} for kind in first["types"]],
+                    "sims": own,
+                }
+                tell_community("done", simulations=len(sims))
+                save_info(results_dir, INFO_FILE, info)
+                book.add(len(rows) + 1, community_page())
     except BaseException as error:
         # the pages of the variables worked out are kept
         book.stop(now=not isinstance(error, Exception))

@@ -63,6 +63,7 @@ from oceanval import (
     viewer_catalogue,
 )
 from oceanval import time_res as time_resolution
+from oceanval.analysis_app import community_rows, split_community_errors
 
 # the id the check of the dates of a simulation's files is made for (see model_check.ModelCheck)
 CHECK_ID = "simcompare"
@@ -272,8 +273,9 @@ class SimCompareSteps:
 
     # ---- the variables ----
 
-    def simcompare_variables(self, rows):
-        """The variables step's Continue, with its rows."""
+    def simcompare_variables(self, rows, community=None):
+        """The variables step's Continue, with its rows, and its community
+        composition section, if it was added (see analysis_app's analyze_variables)."""
         with self._lock:
             if self.view != "simcompare_variables":
                 return 409, {"ok": False, "error": "This step is over."}
@@ -283,8 +285,13 @@ class SimCompareSteps:
             self.sc_rows = sim_compare_forms.clean_rows(rows, names)
             rows = list(self.sc_rows)
             streams = {name: self.sc_found[name]["streams"] for name in names}
+            section, community_errors = self._community_section(community)
+        added, numbers = community_rows(section, lambda variable: {"models": {name: variable for name in names}})
         # outside the lock: choosing between streams reads their times
-        placed, errors = sim_compare_forms.check_rows(rows, streams)
+        placed, errors = sim_compare_forms.check_rows(rows + added, streams)
+        errors, community_errors = split_community_errors(errors, len(rows), numbers, community_errors)
+        if community_errors:
+            errors = dict(errors or {}, community=community_errors)
         if errors:
             return 400, {"ok": False, "errors": errors}
         # raw FVCOM output is compared only with FVCOM output on the same mesh, which is looked at here
@@ -300,10 +307,15 @@ class SimCompareSteps:
             ]
         if problems:
             return 400, {"ok": False, "errors": {"rows": " ".join(problems)}}
+        # the types of phytoplankton: the community composition's only, not a variable of the other analyses
+        for sim_rows in placed.values():
+            for number, row in enumerate(sim_rows):
+                row["community"] = number >= len(sim_rows) - len(added)
         with self._lock:
             if self.view != "simcompare_variables":
                 return 409, {"ok": False, "error": "This step is over."}
             changed = _placed_key(placed) != _placed_key(self.sc_placed)
+            self._keep_community(section)
             self.sc_placed = placed
             self.analyze_placed = sim_compare_forms.combined(placed)
             # a formula's units are shown for the user to check, but FVCOM output cannot be converted
@@ -999,6 +1011,7 @@ class SimCompareSteps:
             figure_code=figure_code,
             transects=chosen["transects"],
             map_changes=chosen["map_changes"]["rows"] if chosen["map_changes"] else None,
+            community=chosen.get("community"),
             history_name=self.sc_paths.get("history_name"),
         )
         script = self.sc_paths["out"]
@@ -1082,6 +1095,13 @@ class SimCompareSteps:
                 for sim in sims
             ],
             "rows": self.sc_rows,
+            # the community composition section, as kept, and as it starts once added (ERSEM's four types, if
+            # every simulation holds them)
+            "community": self.analyze_community,
+            "community_start": (
+                analysis_forms.default_community(self._community_available())
+                if in_variables and self._sc_all_read() else None
+            ),
             "placed": [
                 {
                     "name": row["name"],
