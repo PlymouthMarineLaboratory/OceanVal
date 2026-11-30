@@ -25,6 +25,7 @@ from oceanval import live
 from oceanval import model_expr
 from oceanval import obs_convert
 from oceanval import prompts
+from oceanval import sea_ice
 from oceanval import server_trouble
 from oceanval import surface
 from oceanval import time_res
@@ -305,6 +306,40 @@ def _lonlat_bounds(ds):
     return float(np.nanmin(lons)), float(np.nanmax(lons)), float(np.nanmin(lats)), float(np.nanmax(lats))
 
 
+def _orca_halo(ds_xr):
+    """The model grid's (x, y) sizes if it is a global NEMO ORCA grid with its
+    two halo columns: its first column repeats its last but one, and its
+    second its last (in nine rows in ten, as rows of land NEMO did not compute
+    have -1 for their longitudes), else None.
+
+    CDO does not see such a grid as going all the way round, so the cells
+    between its last column and its first (at 72.6E for eORCA025) were left
+    without a model value in every matchup."""
+    names = [x for x in ds_xr.coords if "lon" in x]
+    if not names:
+        return None
+    lon = np.asarray(ds_xr[names[0]].values, dtype=float)
+    if lon.ndim != 2 or lon.shape[1] < 4:
+        return None
+    first, again = lon[:, 0], lon[:, -2]
+    second, last = lon[:, 1], lon[:, -1]
+    repeated = np.isclose(first, again, atol=1e-3) & np.isclose(second, last, atol=1e-3)
+    if repeated.mean() < 0.9:
+        return None
+    return lon.shape[1], lon.shape[0]
+
+
+def _without_orca_halo(ds_model, ds_xr):
+    """ds_model (changed in place) without the two halo columns of a global
+    NEMO ORCA grid (see _orca_halo), so that CDO joins its east and west
+    edges when it regrids it. Nothing is done to any other grid."""
+    sizes = _orca_halo(ds_xr)
+    if sizes is not None:
+        nx, ny = sizes
+        ds_model.cdo_command(f"selindexbox,2,{nx - 1},1,{ny}")
+    return ds_model
+
+
 def _regrid_onto_common_grid(ds_model, ds_obs):
     """Put the model onto the observations' grid, ready for comparison.
 
@@ -327,6 +362,9 @@ def _regrid_onto_common_grid(ds_model, ds_obs):
     if wraps_round(ds_xr[[x for x in ds_xr.coords if "lon" in x][0]].values):
         # a global model's outermost centres would cut the obs' edge columns
         model_lon_min, model_lon_max = -180, 180
+    # a global ORCA grid's halo kept CDO from joining its edges (a column with
+    # no model value at 72.6E for eORCA025)
+    _without_orca_halo(ds_model, ds_xr)
     ds_obs.crop(lon=[model_lon_min, model_lon_max], lat=[model_lat_min, model_lat_max])
 
     lon_min, lon_max, lat_min, lat_max = _lonlat_bounds(ds_obs)
@@ -983,6 +1021,8 @@ def gridded_matchup(
                     obs_adder = comparison["obs_adder"]
                     if obs_adder != 0:
                         ds_obs + obs_adder
+                    # OISST's open water made 0, COBE2's ice capped at 1 (oceanval.sea_ice)
+                    sea_ice.prepare(ds_obs, comparison)
             
                     if bad_clim:
                         raise ValueError(f"Observational data for {vv} appears to not be a climatology, but the climatology argument is set to True. Please fix this!") 

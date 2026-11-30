@@ -39,6 +39,7 @@ SERVERS = {
     "coastwatch.pfeg.noaa.gov": "NOAA CoastWatch",
     "data.marine.copernicus.eu": "Copernicus Marine",
     "ipt.vliz.be": "VLIZ (EurOBIS)",
+    "noaadata.apps.nsidc.org": "NSIDC",
 }
 
 # what is said for an answer whose page gives no reason

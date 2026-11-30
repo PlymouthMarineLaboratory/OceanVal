@@ -62,6 +62,33 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   failed remote gridded matchup is recorded and retried like any other. `gridded._server_cut` and
   `data_store.server_cut` route a source to `erddap` or `cmems`, which share an interface (`DATASETS`, `dataset_of`,
   `years`, `fetch`): a new server-cut source adds a module of the same shape to both tuples.
+- **A global NEMO ORCA grid loses its two halo columns before it is regridded** (`gridded._orca_halo`/`_without_orca_halo`,
+  2026-11-30). On eORCA025 the first column repeats the last but one, and with it CDO left the cells beside it with no model
+  value: a 0.5° column at 72.6°E was empty in every matchup of SE-NEMO, for every variable.
+  - The grid counts as ORCA when, in 9 rows in 10, its first column equals its last but one and its second equals its last.
+    Rows of land NEMO did not compute have -1 longitudes.
+  - Dropping it is a CDO `selindexbox`. A regular synthetic grid does not show the gap, so the fix was checked on SE-NEMO itself.
+- **Sea-ice concentration (`siconc`, 2026-11-30)** has three recipes, all fractions (units `1`):
+  - COBE2's and OISST's `icec.mon.mean.nc` are read like their SST: same THREDDS server, their own `DOWNLOADS` file.
+  - Two observation fixes are asked for by the recipe (`obs_open_water`, `obs_max`, set only for OceanVal's own data) and
+    applied by `sea_ice.prepare` in `gridded_matchup` straight after `obs_multiplier`/`obs_adder`, whatever way `ds_obs` came:
+    - OISST leaves open water empty, so empty sea cells become 0 from OISST's `lsmask.oisst.nc`, fetched once through the
+      store as an `oisst` piece of variable `lsmask`. The mask is **added** (0 sea, missing land), never multiplied: CDO's
+      `mul` takes 0 × missing as 0.
+    - COBE2 has values up to 1.05, so they are capped at 1 (`setrtoc`).
+  - **NSIDC CDR v6** (`nsidc`) is built (`obs_convert.nsidc`, `NSIDC_URL`):
+    - Each region's monthly aggregate (`sic_ps[ns]25_<YYYYMM>-<YYYYMM>_v06r00.nc`, found from the folder listing) is downloaded.
+      Its lat/lon sit in a group CDO skips, so CDO builds the grid from the `crs` polar stereographic projection.
+    - Flags above 1 (2.51 pole hole … 2.54 land) are made missing. The data is put on a global 0.25° grid **conservatively**:
+      bilinear loses every coastal cell (Arctic March extent 13.8 against the Sea Ice Index's 15.1 M km²).
+    - The regions are combined with `ensemble_max`, which skips missing; units are set by `ncatted`, as CDO writes "1" as a number.
+  - Identification: `_candidate_long_names` has a `siconc` rule, because `plain()` drops anything with "ice" in it. It takes
+    "ice … fraction/concentration/percentage/cover" and not per-category fields (SI3's `siconcat` is on an `ncatice` axis that
+    looks like levels), masks (`simsk15`), melt ponds, snow or fluxes.
+  - The units step reads a fraction or a percentage (`unit_conversion._ICE_SCALES`) and converts between them for `siconc`
+    only: the general rule against ratio conversions stays.
+  - COBE2's ice ends in 2019, so `create_recipes._VARIABLE_COVERAGE` overrides the recipe's coverage, and `store_view._ranges` is
+    keyed by (variable, recipe).
 - **User point data** (`obs_path`) is one csv file or a directory of csv files, whichever `parsers.point_files` finds: a file is used as
   it is (whatever its name, and not filtered by `exclude`), a directory gives its `*.csv`, not those below it. Registration (`add_point_comparison`),
   `matchall.point_match`, `recipe_checks.inspect_point`, `own_data.check_entry` and the window's wording all use it, so a new place that

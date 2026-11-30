@@ -79,10 +79,14 @@ if peak_shown:
         md(f"## When does {layer_long} {vv_name} peak?")
         md(f"The maps below show the month in which {layer_long} {vv_name} peaks in the monthly climatology of the observations and of the model, and how many months the model's peak is from the observed one (positive: the model peaks later). The mean difference, ignoring its sign, is **{peak_mean_lag:.1f} months**, and the model peaks within a month of the observations in **{100 * peak_within:.0f}%** of the area, weighted by cell area.")
     month_colours = plt.get_cmap("twilight", 12)
+    # for sea ice, the observations and the model of the Arctic and of the Antarctic (oceanval.polar_maps)
+    from oceanval import polar_maps
+    peak_poles = polar_maps.panels(ds_peaks, {"Observation": "peak_obs", "Model": "peak_model"}) if polar_maps.is_polar(variable) else None
     _fig = figures.call(
         nc.panel_plot,
-        {"Observation": ds_peaks, "Model": ds_peaks},
-        var = ["peak_obs", "peak_model"],
+        peak_poles[0] if peak_poles else {"Observation": ds_peaks, "Model": ds_peaks},
+        var = peak_poles[1] if peak_poles else ["peak_obs", "peak_model"],
+        **(polar_maps.layout(peak_poles[0]) if peak_poles else {}),
         colours = month_colours,
         limits = [0.5, 12.5],
         legend = f"Month of the {peak_word} (1 is January)",
@@ -94,21 +98,26 @@ if peak_shown:
 
 # %% tags=["remove-input"]
 if peak_shown:
-    md(f"**Figure {i_figure}**: Month of the {peak_extreme} of the monthly climatology of {layer_long} {vv_name} in the observations and the model. Grid cells where a month is missing, or the observed seasonal cycle's range is less than a quarter of its mean, are left out, as their {peak_word} cannot be timed.", gallery=f"Month of the {peak_word}: observations and model")
+    md(f"**Figure {i_figure}**: Month of the {peak_extreme} of the monthly climatology of {layer_long} {vv_name} in the observations and the model. Grid cells where a month is missing, or the observed seasonal cycle's range is less than a quarter of its mean, are left out, as their {peak_word} cannot be timed.{polar_maps.note(variable)}", gallery=f"Month of the {peak_word}: observations and model")
     i_figure += 1
 
 # %% tags=["remove-input"]
 if peak_shown:
-    _fig = figures.method(ds_peaks, "pub_plot", "lag", limits = [-6, 6], colours = "RdBu_r", land = "lightgrey", legend = f"Model {peak_word} minus observed {peak_word} (months)")
+    lag_poles = polar_maps.panels(ds_peaks, {"": "lag"}) if polar_maps.is_polar(variable) else None
+    if lag_poles is not None:
+        _fig = figures.call(nc.panel_plot, lag_poles[0], var = lag_poles[1], **polar_maps.layout(lag_poles[0]), limits = [-6, 6], colours = "RdBu_r",
+                            land = "lightgrey", grid_labels = False, legend = f"Model {peak_word} minus observed {peak_word} (months)")
+    else:
+        _fig = figures.method(ds_peaks, "pub_plot", "lag", limits = [-6, 6], colours = "RdBu_r", land = "lightgrey", legend = f"Model {peak_word} minus observed {peak_word} (months)")
     land_below()
     figures.show(i_figure)
 
 # %% tags=["remove-input"]
 if peak_shown:
     if peak_low:
-        md(f"**Figure {i_figure}**: The model's month of the annual low of {vv_name} minus the observed one, on a circle of 12 months (positive: the model's low is later).", gallery="Month of the annual low: model minus observations")
+        md(f"**Figure {i_figure}**: The model's month of the annual low of {vv_name} minus the observed one, on a circle of 12 months (positive: the model's low is later).{polar_maps.note(variable)}", gallery="Month of the annual low: model minus observations")
     else:
-        md(f"**Figure {i_figure}**: The model's month of peak {vv_name} minus the observed one, on a circle of 12 months (positive: the model peaks later).", gallery="Month of the peak: model minus observations")
+        md(f"**Figure {i_figure}**: The model's month of peak {vv_name} minus the observed one, on a circle of 12 months (positive: the model peaks later).{polar_maps.note(variable)}", gallery="Month of the peak: model minus observations")
     i_figure += 1
 if len(clim_months) == 12 and wanted("peak_month"):
     del ds_peak, ds_peak_max, ds_peak_month, ds_peak_amp, ds_peak_mean, ds_peak_n, ds_peaks, ds_peak_summary, ds_peak_out

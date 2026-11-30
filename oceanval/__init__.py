@@ -1372,10 +1372,17 @@ def _gridded_notebook_text(
     with open(file1, "r") as file:
         filedata = file.read()
 
-    if _gridded_vertical(data_dir, variable, source):
-        # the title starts the heading, so it starts with a capital
+    from oceanval import polar_maps
+
+    if _gridded_vertical(data_dir, variable, source) or polar_maps.is_polar(variable):
+        # the title starts the heading, so it starts with a capital; sea ice is
+        # of the sea surface already, so its title is not "Sea surface sea-ice ..."
         filedata = filedata.replace(
             "# Sea surface template_title validation", f"# {title[:1].upper()}{title[1:]} validation", 1
+        )
+    if polar_maps.is_polar(variable):
+        filedata = filedata.replace(
+            "Baseline climatologies of sea surface template_title", "Baseline climatologies of template_title"
         )
 
     # Replace the target string

@@ -71,6 +71,19 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
    Axis labels take their unit as mathtext (`transects.unit_text`, `gridded_plots.mathtext_unit`), never `fix_unit`'s HTML. The point
    page's depth summary also writes `Model mean`/`Observation mean` (pandas) for `point_profiles`; the table on the page leaves them
    out. `tests/test_report_figures.py` checks the zonal means and the peak months against xarray, and every id against `omit`.
+   **Sea ice's maps are of the poles** (`oceanval/polar_maps.py`, the user's request, 2026-11-30):
+   - For a variable in `POLAR_VARIABLES` (`siconc`), the annual mean, bias, seasonal correlation and peak month maps are one
+     `nc.panel_plot` each, with a panel for each pole: the Arctic north of 40°N and the Antarctic south of 55°S.
+   - Each panel is the field cropped to its pole, so panel_plot picks the polar stereographic projection itself and the
+     figure code needs no cartopy objects. A pole without data gets no panel.
+   - `layout` gives `ncol`/`size` (about 4.5 × 4.6 in a map). Left alone, panel_plot makes a wide, short figure.
+   - Captions end with `polar_maps.note`. The page drops "sea surface" for it: `layer`/`layer_long` are blanked in the
+     template, and the title and the climatology heading are changed in `_gridded_notebook_text`.
+   - The detailed report's monthly maps (`report_maps.seasonal_month_maps`) are still global.
+   **The seasonal correlation leaves out flat cycles** (every variable): a cell whose climatology varies by less than
+   1e-6 (standard deviation) in the model or the observations has no correlation, which CDO gives as -1.
+   - The mask is 0 or missing and is added, never multiplied: CDO's `mul` takes 0 × missing as 0.
+   - Units given as text "None"/"nan" by a file without units are written as nothing (`unit_display._absent`).
 9. **Named sections** (the gap report's option 2) are `transects.SECTIONS` (`equator` 0°→360°E so the Pacific is in the middle,
    `pacific_155w`, `atlantic_25w`): straight transects with a `name`, so the extraction and drawing are the old ones.
    `check_transects` gives validate's (and live's) transect as None (the default: `default_sections` of the page's vertical file,

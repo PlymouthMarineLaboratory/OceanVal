@@ -271,6 +271,30 @@ _SALINITY = {
 }
 
 
+# a sea-ice area fraction, as it is written: a fraction of the cell (0 to 1), or
+# a percentage of it, as CMIP6's siconc is
+_ICE_SCALES = {
+    "1": "fraction",
+    "-": "fraction",
+    "fraction": "fraction",
+    "fr": "fraction",
+    "dimensionless": "fraction",
+    "unitless": "fraction",
+    "none": "fraction",
+    "0-1": "fraction",
+    "%": "percent",
+    "percent": "percent",
+    "percentage": "percent",
+    "pct": "percent",
+}
+
+
+def _ice_scale(text):
+    """"fraction" or "percent" for units a sea-ice concentration is written in,
+    or None if they are not one of those."""
+    return _ICE_SCALES.get(_words(str(text)))
+
+
 @functools.lru_cache(maxsize=None)
 def _registry():
     """pint's units, with seawater's density to go between per kilogram and per
@@ -665,6 +689,14 @@ def _suggest(variable, obs_units, model_units):
                 "so no conversion should be needed."
             )
         return unknown("OceanVal does not recognise these units of salinity")
+    if variable == "siconc":
+        scales = _ice_scale(obs_units), _ice_scale(model_units)
+        if None in scales:
+            return unknown("OceanVal does not recognise these units of sea-ice concentration")
+        if scales[0] == scales[1]:
+            return same()
+        # a fraction made a percentage, or a percentage a fraction
+        return _converted(100 if scales[0] == "fraction" else 0.01, 0)
 
     temperatures = _temperature(obs_units, variable), _temperature(
         model_units, variable

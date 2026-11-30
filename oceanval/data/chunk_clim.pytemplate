@@ -129,17 +129,33 @@ for vv in the_contents.variable:
         long_name = long_name.replace("Observed", "").strip().replace("surface", "Surface")
     ds_both.set_longnames({vv: new_name})
 
-# one call draws both maps on the same colour scale, with one colour bar
+# one call draws both maps on the same colour scale, with one colour bar; for
+# sea ice, the model and the observations of the Arctic and of the Antarctic
+# (oceanval.polar_maps)
+from oceanval import polar_maps
 def plot_clim():
-    figures.call(
-        nc.panel_plot,
-        {"Model": ds_both, "Observation": ds_both},
-        var = ["model", "observation"],
-        limits = [z_min, z_max],
-        norm = transformation,
-        land = "lightgrey",
-        grid_labels = False,
-    )
+    poles = polar_maps.panels(ds_both, {"Model": "model", "Observation": "observation"}) if polar_maps.is_polar(variable) else None
+    if poles is not None:
+        figures.call(
+            nc.panel_plot,
+            poles[0],
+            var = poles[1],
+            **polar_maps.layout(poles[0]),
+            limits = [z_min, z_max],
+            norm = transformation,
+            land = "lightgrey",
+            grid_labels = False,
+        )
+    else:
+        figures.call(
+            nc.panel_plot,
+            {"Model": ds_both, "Observation": ds_both},
+            var = ["model", "observation"],
+            limits = [z_min, z_max],
+            norm = transformation,
+            land = "lightgrey",
+            grid_labels = False,
+        )
     land_below()
 if wanted("clim_map"):
     try:
@@ -155,5 +171,5 @@ if wanted("clim_map"):
 
 # %% tags=["remove-input"]
 if wanted("clim_map"):
-    md(f"**Figure {i_figure}**: Annual average {layer} {vv_name} from the model {clim_range} and observations. Data is limited to the 2nd and 98th percentile of the combined model and observational data. Arrows indicate that values can exceed the colorbar limits.{annual_note}", gallery="Annual mean: model and observations")
+    md(f"**Figure {i_figure}**: Annual average {layer} {vv_name} from the model {clim_range} and observations. Data is limited to the 2nd and 98th percentile of the combined model and observational data. Arrows indicate that values can exceed the colorbar limits.{polar_maps.note(variable)}{annual_note}", gallery="Annual mean: model and observations")
     i_figure += 1

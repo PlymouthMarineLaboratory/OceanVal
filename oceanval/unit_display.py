@@ -117,9 +117,15 @@ def _written(text):
     return "<sup>" in text or "<sub>" in text
 
 
+def _absent(unit):
+    """Whether unit is no unit at all: None, or what a file without units
+    gives as text ("None", "nan"), which is never written out."""
+    return unit is None or str(unit).strip().lower() in ("none", "nan")
+
+
 def html(unit):
     """unit as the report's text and tables write it, e.g. mmol O<sub>2</sub> m<sup>-3</sup>."""
-    if unit is None:
+    if _absent(unit):
         return ""
     text = str(unit)
     if _written(text) or "$" in text:
@@ -129,7 +135,7 @@ def html(unit):
 
 def mathtext(unit):
     """unit as matplotlib (and plotnine) labels write it, e.g. mmol O$_{2}$ m$^{-3}$."""
-    if unit is None:
+    if _absent(unit):
         return ""
     text = str(unit)
     if "$" in text:
@@ -143,7 +149,7 @@ def mathtext(unit):
 
 def plain(unit):
     """unit in plain text, its powers and counts as Unicode, e.g. mmol O₂ m⁻³."""
-    if unit is None:
+    if _absent(unit):
         return ""
     text = str(unit)
     sup = lambda p: p.translate(_SUPERSCRIPT)

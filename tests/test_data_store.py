@@ -28,7 +28,7 @@ from oceanval.session import session_info
 
 WOA_URLS = find_recipe({"nitrate": "woa23"})["obs_path"]
 COBE2_URL = find_recipe({"temperature": "cobe2"})["obs_path"]
-COBE2_DOWNLOAD = data_store.DOWNLOADS["cobe2"]["file"]
+COBE2_DOWNLOAD = data_store.DOWNLOADS["cobe2"][COBE2_URL]
 # the example model's area, about 3.1-3.4E, 54.0-54.5N
 MODEL_BOX = (3.11, 3.44, 54.0, 54.47)
 
@@ -591,7 +591,7 @@ class TestDownloadingInsteadOfThredds:
     def test_the_recipe_is_read_over_thredds(self):
         recipe = find_recipe({"temperature": "cobe2"})
         assert recipe["thredds"] is True
-        assert recipe["obs_path"] == data_store.DOWNLOADS["cobe2"]["thredds"]
+        assert recipe["obs_path"] in data_store.DOWNLOADS["cobe2"]
 
     def test_a_server_that_answers_is_read_over_thredds(self, store, server):
         store()
@@ -658,10 +658,19 @@ class TestDownloadingInsteadOfThredds:
     def test_oisst_is_read_over_thredds_and_downloaded_in_its_place(self):
         recipe = find_recipe({"temperature": "oisst"})
         assert recipe["thredds"] is True
-        assert recipe["obs_path"] == data_store.DOWNLOADS["oisst"]["thredds"]
+        assert recipe["obs_path"] in data_store.DOWNLOADS["oisst"]
         assert "oisst" in data_store.BY_YEAR and "oisst" in data_store.GRIDDED
-        assert data_store._download_of("oisst", recipe["obs_path"]) == data_store.DOWNLOADS["oisst"]["file"]
+        assert data_store._download_of("oisst", recipe["obs_path"]) == data_store.DOWNLOADS["oisst"][recipe["obs_path"]]
         assert data_store._download_of("oisst", COBE2_URL) is None
+
+    def test_sea_ice_has_its_own_file_to_download_in_its_place(self):
+        """COBE2's and OISST's sea ice are files of their own beside their SST."""
+        for source in ("cobe2", "oisst"):
+            sst = find_recipe({"temperature": source})["obs_path"]
+            ice = find_recipe({"siconc": source})["obs_path"]
+            assert ice != sst
+            assert data_store._download_of(source, ice).endswith("/icec.mon.mean.nc")
+            assert data_store._download_of(source, sst).endswith("/sst.mon.mean.nc")
 
 
 CORALTEMP_URL = find_recipe({"temperature": "coraltemp"})["obs_path"]
@@ -1613,7 +1622,8 @@ class TestCheck:
         assert hosts and hosts <= set(data_store.BUILTIN_HOSTS)
         # and the ones the store falls back to
         for found in data_store.DOWNLOADS.values():
-            assert {urllib.parse.urlparse(x).hostname for x in found.values()} <= set(data_store.BUILTIN_HOSTS)
+            addresses = [*found, *found.values()]
+            assert {urllib.parse.urlparse(x).hostname for x in addresses} <= set(data_store.BUILTIN_HOSTS)
 
     def test_a_long_list_is_cut_short_and_counted(self, kept):
         for number in range(30):

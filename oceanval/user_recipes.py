@@ -40,7 +40,7 @@ WHERE_LABELS = {
 # the keys of the recipes OceanVal comes with, which cannot be used for your own
 BUILTIN_SOURCES = (
     "cobe2", "copepod", "coraltemp", "en4", "glodap", "glodapv3", "hansell", "ices", "mpisom", "nsbc", "nsbs",
-    "occci", "oisst", "ostia", "socat", "woa23",
+    "nsidc", "occci", "oisst", "ostia", "socat", "woa23",
 )
 
 # what a variable's recipes are called in the report, for the variables
@@ -73,6 +73,7 @@ VARIABLE_LABELS = {
     "microzooplankton": ("microzooplankton biomass", "microzooplankton carbon biomass", "Microzooplankton"),
     "stratification": ("stratification", "stratification of the water column", "Stratification"),
     "macrobenthos": ("macrobenthos biomass", "macrobenthos carbon biomass", "Macrobenthos"),
+    "siconc": ("sea-ice concentration", "sea-ice area fraction", "Sea-ice concentration"),
 }
 
 # what the variables are called in the window's tables of datasets (the
@@ -104,6 +105,7 @@ DISPLAY_NAMES = {
     "phosphate": "Phosphate concentration in sea water",
     "salinity": "Sea water salinity",
     "silicate": "Silicate concentration in sea water",
+    "siconc": "Sea-ice concentration",
     "stratification": "Stratification of the water column",
     "temperature": "Sea water temperature",
 }

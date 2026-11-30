@@ -7,6 +7,7 @@ import warnings
 from oceanval.session import session_info
 from oceanval.utils import loud_warning
 from oceanval import cmems, erddap, model_expr, obs_convert, user_recipes
+from oceanval.sea_ice import OISST_LAND_MASK
 
 
 def _checked_model_variable(model_variable, name):
@@ -168,6 +169,17 @@ BUILT_RECIPES = {
         "climatology": True,
         "depth_mean": (0, 200),
     },
+    "nsidc": {
+        "source": "NSIDC",
+        "source_info": (
+            "NOAA-NSIDC Climate Data Record of Passive Microwave Sea Ice Concentration, Version 6 (G02202), "
+            "National Snow and Ice Data Center, https://doi.org/10.7265/b18j-z797. Its monthly Arctic and "
+            "Antarctic fields on NSIDC's 25 km polar stereographic grids, put on a 0.25 degree grid by OceanVal."
+        ),
+        "obs_path": obs_convert.NSIDC_URL,
+        "variables": {"siconc": "siconc"},
+        "climatology": False,
+    },
 }
 
 recipe_list = [
@@ -177,6 +189,9 @@ recipe_list = [
     {"temperature": "oisst"},
     {"temperature": "coraltemp"},
     {"temperature": "ostia"},
+    {"siconc": "cobe2"},
+    {"siconc": "oisst"},
+    {"siconc": "nsidc"},
     {"salinity": "woa23"},
     {"nitrate": "woa23"},
     {"ammonium": "nsbc"},
@@ -371,6 +386,18 @@ def find_recipe(x, start=None, end=None, cwd=None):
             output["vertical"] = False
             output["obs_variable"] = "sst"
             return output
+        if name.lower() == "siconc":
+            output["obs_path"] = "https://psl.noaa.gov/thredds/dodsC/Datasets/COBE2/icec.mon.mean.nc"
+            output["source"] = "COBE2"
+            output["source_info"] = "COBE-SST 2 and Sea Ice data provided by the NOAA PSL, Boulder, Colorado, USA, from their website at https://psl.noaa.gov/data/gridded/data.cobe2.html."
+            output["name"] = name.lower()
+            output["thredds"] = True
+            output["climatology"] = False
+            output["vertical"] = False
+            output["obs_variable"] = "icec"
+            # a few of its values are above 1 (up to 1.05)
+            output["obs_max"] = 1
+            return output
 
     if value == "oisst":
         if name.lower() == "temperature":
@@ -382,6 +409,19 @@ def find_recipe(x, start=None, end=None, cwd=None):
             output["climatology"] = False
             output["vertical"] = False
             output["obs_variable"] = "sst"
+            return output
+        if name.lower() == "siconc":
+            output["obs_path"] = "https://psl.noaa.gov/thredds/dodsC/Datasets/noaa.oisst.v2.highres/icec.mon.mean.nc"
+            output["source"] = "OISST"
+            output["source_info"] = "NOAA OI SST V2.1 High Resolution data provided by the NOAA PSL, Boulder, Colorado, USA, from their website at https://psl.noaa.gov/data/gridded/data.noaa.oisst.v2.highres.html. Huang, B., C. Liu, V. Banzon, E. Freeman, G. Graham, B. Hankins, T. Smith, and H.-M. Zhang, 2021: Improvements of the Daily Optimum Interpolation Sea Surface Temperature (DOISST) Version 2.1, Journal of Climate, 34, 2923-2939, https://doi.org/10.1175/JCLI-D-20-0166.1."
+            output["name"] = name.lower()
+            output["thredds"] = True
+            output["climatology"] = False
+            output["vertical"] = False
+            output["obs_variable"] = "icec"
+            # the file leaves open water empty: it is made 0 where OISST's land
+            # mask says there is sea (oceanval.sea_ice)
+            output["obs_open_water"] = OISST_LAND_MASK
             return output
 
     if value == "coraltemp":
@@ -756,6 +796,9 @@ class Validator:
         # maybe include an averaging option: daily, monthly, annual etc.
 
         builtin = None
+        # what a built-in sea-ice recipe's observations need (see oceanval.sea_ice)
+        obs_open_water = None
+        obs_max = None
         if recipe is not None:
             recipe_info = find_recipe(recipe, start=start, end=end)
             if recipe_info["point"]:
@@ -764,6 +807,8 @@ class Validator:
             if obs_path is None:
                 builtin = recipe_info.get("builtin")
                 obs_path = recipe_info["obs_path"]
+                obs_open_water = recipe_info.get("obs_open_water")
+                obs_max = recipe_info.get("obs_max")
             if source is None:
                 source = recipe_info["source"]
             if depth_mean is None and builtin is not None:
@@ -978,6 +1023,8 @@ class Validator:
             recipe = recipe,
             builtin = builtin,
             depth_mean = depth_mean,
+            obs_open_water = obs_open_water,
+            obs_max = obs_max,
         )
         self[name].sources[source_name] = source_info
         self[name].n_levels = 1

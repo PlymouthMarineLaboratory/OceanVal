@@ -27,8 +27,11 @@ _recipes = {}
 # holds all of them
 LIVE = ("ices",)
 # the years of a dataset kept a year at a time, (first, last), last None for "to
-# the present" (the catalogue's range)
-_ranges = {e["recipe"]: e["coverage"]["range"] for e in RECIPE_CATALOGUE if e["coverage"].get("range")}
+# the present" (the catalogue's range), by (variable, recipe): COBE2's sea ice
+# ends before its sea surface temperature
+_ranges = {
+    (e["variable"], e["recipe"]): e["coverage"]["range"] for e in RECIPE_CATALOGUE if e["coverage"].get("range")
+}
 # the first year kept, where it is not the first of the range: a year without
 # all 12 months is not kept, and OISST starts in September 1981
 _FIRST_KEPT = {"oisst": 1982}
@@ -73,7 +76,7 @@ def _gridded_state(name, recipe, mine):
     years is the text the page shows when every year (decade, month) is held,
     or None; complete is whether every one of them is held whole."""
     if recipe in data_store.BY_YEAR:
-        first, last = _ranges[recipe]
+        first, last = _ranges[name, recipe]
         first = _FIRST_KEPT.get(recipe, first)
         last = _last_full_year() if last is None else last
         units = {(None, year) for year in range(first, last + 1)}

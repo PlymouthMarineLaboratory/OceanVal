@@ -27,7 +27,10 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   `/api/data_store_check` and `/data_store_check`) only reports, via `check_reply`: it never
   writes, removes, makes or locks anything (a test fails if it does).
   COBE2's and OISST's THREDDS server (PSL) rate limits (HTTP 429): `data_store.download_instead` swaps in the
-  plain file download (`DOWNLOADS`) when it turns requests away or fails, with or without a store.
+  plain file download (`DOWNLOADS`, {dataset: {thredds address: file address}}: each has an SST file and a sea-ice
+  `icec` file) when it turns requests away or fails, with or without a store. NSIDC's sea ice (`nsidc`) is built
+  into one file (`obs_convert.nsidc`) and kept whole (`store_expand.WHOLE`); OISST's land mask for its sea ice is
+  an `oisst` piece of variable `lsmask`, which no row of the store view shows.
   CoralTemp and OSTIA (`BY_YEAR`) are not read over THREDDS: `_gridded_by_year` asks the module
   `server_cut(dataset)` gives (`erddap`, or `cmems` for OSTIA's monthly means) for its years and the box (cut on
   the server, a request a year for CoralTemp, a month for OSTIA); neither has a `DOWNLOADS` fallback.

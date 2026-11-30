@@ -152,7 +152,7 @@ def test_the_recipes_window_of_a_physics_only_model_has_its_physics():
     mapping = {variable: None for variable in RECIPE_VARIABLES}
     mapping["temperature"] = "thetao"
     shown = [row["variable"] for row in recipes_gui.recipe_rows(mapping, "nwes", model_type=model_types.PHYSICS)]
-    assert sorted(shown) == ["salinity", "stratification", "temperature"]
+    assert sorted(shown) == ["salinity", "siconc", "stratification", "temperature"]
     everything = [row["variable"] for row in recipes_gui.recipe_rows(mapping, "nwes", model_type=model_types.BIOGEOCHEMISTRY)]
     assert {"oxygen", "chlorophyll", "temperature"} <= set(everything)
     assert everything == [row["variable"] for row in recipes_gui.recipe_rows(mapping, "nwes")]

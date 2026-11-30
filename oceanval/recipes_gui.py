@@ -64,6 +64,7 @@ DATASET_LABELS = {
     "mpisom": "MPI-SOM-FFN",
     "nsbc": "NSBC",
     "nsbs": "NSBS",
+    "nsidc": "NSIDC CDR",
     "occci": "OC-CCI",
     "oisst": "OISST",
     "ostia": "OSTIA",

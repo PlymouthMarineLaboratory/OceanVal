@@ -53,8 +53,9 @@
   #view-own .choice__icon svg, #view-model-type .choice__icon svg { width: 21px; height: 21px; }
   #view-own .choice__title, #view-model-type .choice__title { font-size: 24px; }
   #view-own .choice__text, #view-model-type .choice__text { font-size: 16px; }
-  /* the model type's tiles are a title only: not as tall */
-  #view-model-type .choice { min-height: 0; }
+  /* the model type's tiles are a title only: 4:3, the pair narrower so that they are not too tall, the title in the middle */
+  #view-model-type .choices.is-two { max-width: 760px; }
+  #view-model-type .choice { min-height: 0; aspect-ratio: 4 / 3; justify-content: center; }
   /* the answer given before, when the step is reached again */
   .choice.is-chosen { position: relative; border-color: var(--teal-600); background: var(--teal-50); box-shadow: 0 0 0 2px var(--teal-600), var(--shadow-lg); transform: scale(1.03); }
   .choice.is-chosen::after { content: "\2713"; position: absolute; top: 12px; right: 12px; display: grid; place-content: center; width: 30px; height: 30px; border-radius: 50%; background: var(--teal-600); color: #fff; font-size: 17px; font-weight: 800; }
@@ -1529,7 +1530,7 @@
       <div class="prefs__body">
         <fieldset class="prefs__group" id="settings-data-store-group">
           <legend class="prefs__legend">Data store</legend>
-          <p class="prefs__hint">A folder to keep the built-in observational data OceanVal downloads (WOA23, OC-CCI, NSBC, COBE2, OISST, CoralTemp, OSTIA, GLODAP and ICES), so that later matchups need not download it again. Your own data is never kept in it. Everything is kept in an <code>oceanval_datastore</code> folder inside the one you give, which must already exist. Leave it empty to keep nothing.</p>
+          <p class="prefs__hint">A folder to keep the built-in observational data OceanVal downloads (WOA23, OC-CCI, NSBC, COBE2, OISST, CoralTemp, OSTIA, NSIDC, GLODAP and ICES), so that later matchups need not download it again. Your own data is never kept in it. Everything is kept in an <code>oceanval_datastore</code> folder inside the one you give, which must already exist. Leave it empty to keep nothing.</p>
           <label class="g-label" for="settings-data-store">Folder</label>
           <input type="text" class="s-input is-mono prefs__path" id="settings-data-store" placeholder="The folder's full path, e.g. /data/me" spellcheck="false" autocomplete="oceanval-none" aria-describedby="settings-data-store-status">
           <p class="prefs__status" id="settings-data-store-status" aria-live="polite"></p>

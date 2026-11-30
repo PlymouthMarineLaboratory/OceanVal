@@ -489,6 +489,47 @@ RECIPE_CATALOGUE = (
             "vertical=False,  # set True to validate the full water column",
         ),
     },
+    {
+        "variable": "siconc",
+        "recipe": "oisst",
+        "region": "Global",
+        "example_variable": "siconc",
+        "notes": (
+            "Sea-ice concentration - NOAA OISST v2.1 sea ice (https://psl.noaa.gov/data/gridded/data.noaa.oisst.v2.highres.html)",
+            "recipe: 'oisst'",
+            "Monthly sea-ice area fraction (0 to 1) on a 0.25 degree grid from September 1981.",
+            "The file leaves open water empty: OceanVal makes it 0, using OISST's land mask.",
+        ),
+        "arguments": ("climatology=False,",),
+    },
+    {
+        "variable": "siconc",
+        "recipe": "nsidc",
+        "region": "Global",
+        "example_variable": "siconc",
+        "notes": (
+            "Sea-ice concentration - NOAA/NSIDC CDR of Passive Microwave Sea Ice Concentration v6 "
+            "(https://nsidc.org/data/g02202/versions/6)",
+            "recipe: 'nsidc'",
+            "Monthly sea-ice area fraction (0 to 1) of both polar regions from November 1978,",
+            "on NSIDC's 25 km polar grids. Each region's whole record is downloaded (about",
+            "120 MB each), its land, coast and pole hole left out, and put on a 0.25 degree grid.",
+        ),
+        "arguments": ("climatology=False,",),
+    },
+    {
+        "variable": "siconc",
+        "recipe": "cobe2",
+        "region": "Global",
+        "example_variable": "siconc",
+        "notes": (
+            "Sea-ice concentration - COBE-SST 2 sea ice (https://psl.noaa.gov/data/gridded/data.cobe2.html)",
+            "recipe: 'cobe2'",
+            "Monthly sea-ice area fraction (0 to 1) on a 1 degree grid, from 1850 to 2019.",
+            "Its few values above 1 are taken as 1.",
+        ),
+        "arguments": ("climatology=False,",),
+    },
 )
 
 _SHELF_RECIPES = (
@@ -552,6 +593,10 @@ _GRIDDED_UNITS = {
     ("temperature", "coraltemp"): "degC",
     ("temperature", "ostia"): "degC",
     ("temperature", "woa23"): "degC",
+    # an area fraction, 0 to 1 (OISST's file says "percent", but its values are fractions)
+    ("siconc", "cobe2"): "1",
+    ("siconc", "oisst"): "1",
+    ("siconc", "nsidc"): "1",
     ("ammonium", "nsbc"): "mmol/m^3",
     ("chlorophyll", "nsbc"): "mg/m^3",
     ("nitrate", "nsbc"): "mmol/m^3",
@@ -652,6 +697,19 @@ _COVERAGE = {
         "note": "A climatology of the data from these years.",
         "url": "https://www.geo.uni-hamburg.de/en/service/icdc/data/ocean/nsbc.html",
     },
+    "nsidc": {
+        "spatial": "25 km polar grids, put on a 0.25° × 0.25° grid",
+        "temporal": "Monthly",
+        "years": "1978 to the present",
+        "range": (1978, None),
+        "note": "Monthly observations, not a climatology, from November 1978, of the Arctic and the Antarctic only.",
+        "url": "https://nsidc.org/data/g02202/versions/6",
+    },
+}
+# a recipe whose coverage differs for one of its variables, by (variable,
+# recipe): COBE2's sea ice ends in 2019, its sea surface temperature does not
+_VARIABLE_COVERAGE = {
+    ("siconc", "cobe2"): dict(_COVERAGE["cobe2"], years="1850 to 2019", range=(1850, 2019)),
 }
 # the decadal periods WOA23 publishes temperature and salinity for, as
 # find_recipe() understands them
@@ -679,7 +737,11 @@ RECIPE_CATALOGUE = tuple(
     dict(
         entry,
         units=_GRIDDED_UNITS[entry["variable"], entry["recipe"]],
-        coverage=_DECADAL_COVERAGE if entry.get("decadal") else _COVERAGE[entry["recipe"]],
+        coverage=(
+            _DECADAL_COVERAGE
+            if entry.get("decadal")
+            else _VARIABLE_COVERAGE.get((entry["variable"], entry["recipe"]), _COVERAGE[entry["recipe"]])
+        ),
     )
     for entry in RECIPE_CATALOGUE
 )
@@ -1344,6 +1406,24 @@ def _candidate_long_names(variable, contents):
         # a model's total is the sum of its parts, so it stands alone
         totals = [name for name in matches if "total" in name.lower()]
         return totals if len(totals) == 1 else matches
+
+    if variable == "siconc":
+        # the share of a cell covered by sea ice ("Sea-ice area fraction", "Ice
+        # fraction", "ice concentration", CMIP's "Sea-Ice Area Percentage"), not
+        # a sea-ice model's per-category fields (on an axis that looks like
+        # levels), its masks ("Ice mask (0 if ice conc. lower than 15%...)",
+        # "Fraction of time steps with sea ice") or its melt ponds
+        excluded = (
+            "categor", "pond", "mask", "time step", "snow", "albedo", "thickness", "volume",
+            "salinity", "temperature", "flux", "shelf", "iceberg", "melt", "tendency", "velocity",
+        )
+        return [
+            name
+            for name in names
+            if re.search(r"\bice\b", name.lower().replace("-", " "))
+            and re.search(r"\b(?:fraction|concentration|percentage|cover)\b", name.lower())
+            and not any(word in name.lower() for word in excluded)
+        ]
 
     return plain(variable)
 

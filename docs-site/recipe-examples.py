@@ -339,6 +339,40 @@ oceanval.add_gridded_comparison(
     vertical=False,  # set True to validate the full water column
 )
 
+# Sea-ice concentration - NOAA OISST v2.1 sea ice (https://psl.noaa.gov/data/gridded/data.noaa.oisst.v2.highres.html)
+# recipe: 'oisst'
+# Monthly sea-ice area fraction (0 to 1) on a 0.25 degree grid from September 1981.
+# The file leaves open water empty: OceanVal makes it 0, using OISST's land mask.
+oceanval.add_gridded_comparison(
+    name="siconc",
+    model_variable="siconc",
+    recipe={"siconc": "oisst"},
+    climatology=False,
+)
+
+# Sea-ice concentration - NOAA/NSIDC CDR of Passive Microwave Sea Ice Concentration v6 (https://nsidc.org/data/g02202/versions/6)
+# recipe: 'nsidc'
+# Monthly sea-ice area fraction (0 to 1) of both polar regions from November 1978,
+# on NSIDC's 25 km polar grids. Each region's whole record is downloaded (about
+# 120 MB each), its land, coast and pole hole left out, and put on a 0.25 degree grid.
+oceanval.add_gridded_comparison(
+    name="siconc",
+    model_variable="siconc",
+    recipe={"siconc": "nsidc"},
+    climatology=False,
+)
+
+# Sea-ice concentration - COBE-SST 2 sea ice (https://psl.noaa.gov/data/gridded/data.cobe2.html)
+# recipe: 'cobe2'
+# Monthly sea-ice area fraction (0 to 1) on a 1 degree grid, from 1850 to 2019.
+# Its few values above 1 are taken as 1.
+oceanval.add_gridded_comparison(
+    name="siconc",
+    model_variable="siconc",
+    recipe={"siconc": "cobe2"},
+    climatology=False,
+)
+
 # ==========================================================================
 # Northwest European Shelf
 # ==========================================================================

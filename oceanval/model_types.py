@@ -15,9 +15,10 @@ BIOGEOCHEMISTRY = "biogeochemistry"
 KINDS = (PHYSICS, BIOGEOCHEMISTRY)
 
 # the built-in variables a physics-only model has: stratification is worked
-# out from temperature and salinity. Oxygen is not one: an ocean general
-# circulation model carries it only with a biogeochemistry module
-PHYSICS_VARIABLES = frozenset({"temperature", "salinity", "stratification"})
+# out from temperature and salinity, and sea ice is from the sea-ice model run
+# with the ocean. Oxygen is not one: an ocean general circulation model carries
+# it only with a biogeochemistry module
+PHYSICS_VARIABLES = frozenset({"temperature", "salinity", "stratification", "siconc"})
 
 # the built-in variables of biogeochemistry: those of the validation recipes,
 # and the types of plankton the model's names are known for
@@ -37,7 +38,6 @@ BIOGEOCHEMISTRY_VARIABLES = frozenset(
 ANALYSIS_PHYSICS = {
     "ssh": "Sea surface height",
     "mld": "Mixed layer depth",
-    "siconc": "Sea-ice concentration",
     "sithick": "Sea-ice thickness",
     # along the model's grid, which is not east and north everywhere
     "uo": "Zonal current",

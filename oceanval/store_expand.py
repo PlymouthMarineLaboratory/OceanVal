@@ -25,8 +25,8 @@ YEARLY = ("cobe2", "oisst", "coraltemp", "ostia", "occci", "ices")
 LEVELLED = ("woa23",)
 # a plain file, which is downloaded and kept whole, whatever the area: the
 # GLODAPv3 and Hansell bottle data are one file of every variable, kept a variable at a time,
-# and the North Sea Benthos Survey one archive
-WHOLE = ("glodap", "glodapv3", "hansell", "nsbs", "mpisom", "socat", "copepod")
+# the North Sea Benthos Survey one archive, and NSIDC's sea ice both polar regions in one file
+WHOLE = ("glodap", "glodapv3", "hansell", "nsbs", "mpisom", "socat", "copepod", "nsidc")
 
 _decadal = {(e["variable"], e["recipe"]) for e in RECIPE_CATALOGUE if e.get("decadal")}
 

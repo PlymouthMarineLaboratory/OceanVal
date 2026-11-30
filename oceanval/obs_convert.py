@@ -1,7 +1,7 @@
 """Observational products that are not a netCDF file OceanVal can open as they
 are, made into one.
 
-Four of OceanVal's gridded datasets are like that:
+Five of OceanVal's gridded datasets are like that:
 
 * **MPI-SOM-FFN** (recipes ``pco2`` and ``co2flux``, source "mpisom"): its
   monthly climatology is a netCDF file, but with its dimensions as (lon, lat,
@@ -16,6 +16,11 @@ Four of OceanVal's gridded datasets are like that:
 * **COPEPOD** (recipe ``mesozooplankton``, source "copepod"): the zooplankton
   carbon biomass fields of the 12 months are csv files of the 0.25 degree cells
   that have data, in a zip, and are made into a climatology netCDF file.
+* **NSIDC CDR** (recipe ``siconc``, source "nsidc"): the NOAA/NSIDC climate
+  data record of sea-ice concentration (G02202 version 6) is a file of every
+  month for each polar region, on NSIDC's 25 km polar stereographic grids. Its
+  flags (pole hole, lake, coast, land) are left out, and both regions are put on
+  one global 0.25 degree grid, empty where neither has data.
 
 Each is known by the address it comes from (BUILT), which is what OceanVal's
 recipes give as their obs_path, and the data store keeps the file made, whole.
@@ -25,6 +30,7 @@ open_url is nctoolkit's open_url, but builds these.
 import contextlib
 import io
 import os
+import re
 import shutil
 import tempfile
 import urllib.request
@@ -39,6 +45,14 @@ MPISOM_URL = f"{_NCEI}/0160558/MPI_SOM-FFN_v2025/SOM-FFN_v2025_CLIM_NCEI_OCADS.n
 # what is read (the file name is the same)
 SOCAT_URL = f"{_NCEI}/0315110/SOCATv2026_Gridded_Data/SOCATv2026_tracks_gridded_monthly.nc"
 COPEPOD_URL = "https://www.st.nmfs.noaa.gov/copepod/biomass/copepod-2012__biomass-fields.zip"
+# the NOAA/NSIDC sea-ice concentration CDR, version 6: each region's folder has
+# the file of its whole monthly record, named for its first and last months
+NSIDC_URL = "https://noaadata.apps.nsidc.org/NOAA/G02202_V6/"
+NSIDC_VARIABLE = "cdr_seaice_conc_monthly"
+# the regions' folders and the letters of their files' grids
+NSIDC_REGIONS = {"north": "psn", "south": "pss"}
+# the grid the regions are put on: cell centres of a global 0.25 degree grid
+NSIDC_STEP = 0.25
 TIMEOUT = 600
 # the year a climatology's twelve months are dated in, as WOA23's are all in one
 CLIMATOLOGY_YEAR = 2000
@@ -47,7 +61,7 @@ MPISOM_FILL = 1e19
 
 
 def _builders():
-    found = {MPISOM_URL: mpisom, SOCAT_URL: socat, COPEPOD_URL: copepod}
+    found = {MPISOM_URL: mpisom, SOCAT_URL: socat, COPEPOD_URL: copepod, NSIDC_URL: nsidc}
     return found
 
 
@@ -221,6 +235,78 @@ def copepod(folder):
         months = copepod_months(archive)
     path = os.path.join(folder, "COPEPOD-2012_carbon_mass.nc")
     return _write(copepod_array(months), path)
+
+
+def nsidc_file(listing, region):
+    """The name of the file of a region's whole monthly record ("north" or
+    "south") in its aggregate folder's listing (the page's html): the one
+    named for two months (the yearly files are named for two days) that ends
+    the latest."""
+    grid = NSIDC_REGIONS[region]
+    found = set(re.findall(rf"sic_{grid}25_(\d{{6}})-(\d{{6}})_v06r00\.nc", listing))
+    if not found:
+        raise ValueError(f"NSIDC's {region} folder lists no file of its monthly record")
+    first, last = max(found, key=lambda x: (x[1], x[0]))
+    return f"sic_{grid}25_{first}-{last}_v06r00.nc"
+
+
+def nsidc_region(raw):
+    """A region's file as NSIDC publishes it (path raw) as a DataSet of siconc
+    (0 to 1) on the global 0.25 degree grid, empty outside the region's grid
+    and where NSIDC's flags are (above 1 once unpacked: 2.51 pole hole, 2.52
+    lake, 2.53 coast, 2.54 land; 2.55 is its fill value).
+
+    The file's latitude and longitude are in a group CDO does not read, so CDO
+    works out the grid from its polar stereographic projection (crs). The
+    remapping is conservative, each 0.25 degree cell the mean of the 25 km
+    cells over it with a value, so that cells by the coast keep their ice
+    (a bilinear one leaves out every cell next to a flagged one)."""
+    from oceanval.quiet_nc import nc
+
+    ds = nc.open_data(raw, checks=False)
+    ds.subset(variables=NSIDC_VARIABLE)
+    ds.as_missing([1.0001, 1e9])
+    ds.rename({NSIDC_VARIABLE: "siconc"})
+    half = NSIDC_STEP / 2
+    ds.to_latlon(lon=[-180 + half, 180 - half], lat=[-90 + half, 90 - half], res=NSIDC_STEP, method="con")
+    ds.run()
+    return ds
+
+
+def nsidc(folder):
+    """The NSIDC CDR of sea-ice concentration (version 6) made one netCDF file
+    of siconc (0 to 1), monthly, on a global 0.25 degree grid with the Arctic
+    and the Antarctic in it: path of the file."""
+    from oceanval.quiet_nc import nc
+
+    regions = []
+    for region in NSIDC_REGIONS:
+        folder_url = f"{NSIDC_URL}{region}/aggregate/"
+        name = nsidc_file(_read(folder_url).decode("utf-8", "replace"), region)
+        raw = os.path.join(folder, name)
+        _fetch(folder_url + name, raw)
+        regions.append(nsidc_region(raw))
+    # the months both regions have (they are published together)
+    times = [set(str(x) for x in ds.times) for ds in regions]
+    common = sorted(times[0] & times[1])
+    if not common:
+        raise ValueError("NSIDC's Arctic and Antarctic files have no month in common")
+    paths = []
+    for ds in regions:
+        if len(common) < len(ds.times):
+            ds.cdo_command(f"seldate,{common[0][:10]},{common[-1][:10]}")
+            ds.run()
+        paths.append(ds[0])
+    # the regions do not overlap, and an ensemble's maximum leaves out the
+    # empty cells, so it is each cell's one value
+    both = nc.open_data(paths, checks=False)
+    both.ensemble_max()
+    both.set_longnames({"siconc": "sea-ice area fraction (NOAA/NSIDC CDR v6)"})
+    # as text: CDO's setattribute writes a 1 as a number
+    both.nco_command("ncatted -O -a units,siconc,o,c,1")
+    path = os.path.join(folder, "NSIDC_CDR_v6_siconc.nc")
+    both.to_nc(path, zip=True)
+    return path
 
 
 def _fetch(url, path):

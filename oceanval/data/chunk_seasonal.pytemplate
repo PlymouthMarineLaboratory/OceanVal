@@ -12,6 +12,16 @@ ds_ts = ds_cor.copy()
 ds_cor.cor_time("model", "observation")
 title = f"Seasonal temporal correlation between {variable} for model and observations"
 ds_cor.run()
+# a cell whose seasonal cycle is flat in the model or the observations (open
+# water all year, for sea ice) has no correlation, which CDO gives as -1: it is
+# left out. Added, as 0 where both vary and empty where not, never multiplied,
+# as CDO takes 0 times an empty value as 0
+ds_flat = ds_ts.copy()
+ds_flat.tstdev()
+ds_flat.cdo_command("expr,'cor=(model>1e-6&&observation>1e-6)?0:missval(model);'")
+ds_flat.run()
+ds_cor.add(ds_flat)
+ds_cor.run()
 
 # output to nc
 
@@ -26,8 +36,16 @@ with open(out_def, "wb") as f:
 # %% tags=["remove-input"]
 
 df_cor = ds_cor.to_dataframe().reset_index()
+from oceanval import polar_maps
+# for sea ice, a map of the Arctic and one of the Antarctic (oceanval.polar_maps)
+cor_poles = polar_maps.panels(ds_cor, {"": "cor"}) if wanted("seasonal_cor_map") and polar_maps.is_polar(variable) else None
 if not wanted("seasonal_cor_map"):
     pass
+elif cor_poles is not None:
+    _fig = figures.call(nc.panel_plot, cor_poles[0], var = cor_poles[1], **polar_maps.layout(cor_poles[0]), limits = [-1, 1],
+                        land = "lightgrey", grid_labels = False, legend = "Correlation between model & observation (-)")
+    land_below()
+    figures.show(i_figure)
 elif fix_grid:
     ds_cor_plot = ds_cor.copy()
     ds_cor_plot.to_latlon(lon = [lon_min , lon_max], lat = [lat_min, lat_max], res = [lon_res, lat_res])
@@ -41,7 +59,7 @@ else:
 
 # %% tags=["remove-input"]
 if wanted("seasonal_cor_map"):
-    md(f"**Figure {i_figure}**: Seasonal temporal correlation between model and observations for {layer} {vv_name}. This is the Pearson correlation coefficient between climatological monthly mean values in the model and observations.{cor_note}", gallery="Seasonal correlation of model and observations")
+    md(f"**Figure {i_figure}**: Seasonal temporal correlation between model and observations for {layer} {vv_name}. This is the Pearson correlation coefficient between climatological monthly mean values in the model and observations.{polar_maps.note(variable)}{cor_note}", gallery="Seasonal correlation of model and observations")
     i_figure += 1
 
 # %% tags=["remove-cell"]

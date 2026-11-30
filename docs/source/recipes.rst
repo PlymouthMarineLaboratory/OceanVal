@@ -63,6 +63,9 @@ Global datasets
    "Global", "Oxygen", "``woa23``", "`World Ocean Atlas 2023 <https://www.ncei.noaa.gov/products/world-ocean-atlas>`_", "Yes", "``micromoles_per_kilogram``", ":doc:`Full details <recipe_examples/oxygen_woa23>`"
    "Global", "pH", "``glodap``", "`GLODAPv2.2016b <https://www.glodap.info/>`_", "No", "``total scale``", ":doc:`Full details <recipe_examples/ph_glodap>`"
    "Global", "Phosphate", "``woa23``", "`World Ocean Atlas 2023 <https://www.ncei.noaa.gov/products/world-ocean-atlas>`_", "Yes", "``micromoles_per_kilogram``", ":doc:`Full details <recipe_examples/phosphate_woa23>`"
+   "Global", "Sea-ice concentration", "``oisst``", "`NOAA OISST v2.1 sea ice <https://psl.noaa.gov/data/gridded/data.noaa.oisst.v2.highres.html>`_", "No", "``1``", ":doc:`Full details <recipe_examples/siconc_oisst>`"
+   "Global", "Sea-ice concentration", "``nsidc``", "`NOAA/NSIDC CDR v6 <https://nsidc.org/data/g02202/versions/6>`_", "No", "``1``", ":doc:`Full details <recipe_examples/siconc_nsidc>`"
+   "Global", "Sea-ice concentration", "``cobe2``", "`COBE-SST 2 sea ice <https://psl.noaa.gov/data/gridded/data.cobe2.html>`_", "No", "``1``", ":doc:`Full details <recipe_examples/siconc_cobe2>`"
    "Global", "Salinity", "``woa23``", "`World Ocean Atlas 2023 <https://www.ncei.noaa.gov/products/world-ocean-atlas>`_", "Yes", "``1``", ":doc:`Full details <recipe_examples/salinity_woa23>`"
    "Global", "Silicate", "``woa23``", "`World Ocean Atlas 2023 <https://www.ncei.noaa.gov/products/world-ocean-atlas>`_", "Yes", "``micromoles_per_kilogram``", ":doc:`Full details <recipe_examples/silicate_woa23>`"
    "Global", "Temperature", "``cobe2``", "`COBE-SST 2 <https://psl.noaa.gov/data/gridded/data.cobe2.html>`_", "No", "``degC``", ":doc:`Full details <recipe_examples/temperature_cobe2>`"
@@ -79,6 +82,9 @@ Global datasets
    recipe_examples/temperature_oisst
    recipe_examples/temperature_coraltemp
    recipe_examples/temperature_ostia
+   recipe_examples/siconc_oisst
+   recipe_examples/siconc_nsidc
+   recipe_examples/siconc_cobe2
    recipe_examples/nitrate_woa23
    recipe_examples/phosphate_woa23
    recipe_examples/oxygen_woa23

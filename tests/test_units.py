@@ -103,6 +103,7 @@ class TestWebsiteDatasets:
         "oisst": "NOAA OISST v2.1",
         "coraltemp": "NOAA CoralTemp v3.1",
         "ostia": "Met Office OSTIA",
+        "nsidc": "NOAA/NSIDC CDR",
         "mpisom": "MPI-SOM-FFN v2025",
         "socat": "SOCATv2026",
         "copepod": "NOAA COPEPOD",

@@ -42,8 +42,19 @@ if wanted("bias_map"):
 
 # %% tags=["remove-input"]
 
+from oceanval import polar_maps
+# for sea ice, a map of the Arctic and one of the Antarctic (oceanval.polar_maps)
+bias_poles = None
+if wanted("bias_map") and polar_maps.is_polar(variable):
+    ds_bias.set_longnames({ds_bias.variables[0]: "Model bias"})
+    bias_poles = polar_maps.panels(ds_bias, {"": ds_bias.variables[0]})
 if not wanted("bias_map"):
     pass
+elif bias_poles is not None:
+    _fig = figures.call(nc.panel_plot, bias_poles[0], var = bias_poles[1], **polar_maps.layout(bias_poles[0]), robust = True,
+                        land = "lightgrey", grid_labels = False, legend = "Model bias")
+    land_below()
+    figures.show(i_figure)
 elif fix_grid:
     ds_bias_1 = ds_bias.copy()
     ds_bias_1.to_latlon(lon = [lon_min , lon_max], lat = [lat_min, lat_max], res = [lon_res, lat_res])
@@ -61,5 +72,5 @@ else:
 
 # %% tags=["remove-input"]
 if wanted("bias_map"):
-    md(f"**Figure {i_figure}**: Bias of {layer} {vv_name} from the model. A positive bias indicates that the model overestimates the observation.  For clarity, the colorbar is limited to the 2nd and 98th percentile of the data.{annual_note}", gallery="Bias: model minus observations")
+    md(f"**Figure {i_figure}**: Bias of {layer} {vv_name} from the model. A positive bias indicates that the model overestimates the observation.  For clarity, the colorbar is limited to the 2nd and 98th percentile of the data.{polar_maps.note(variable)}{annual_note}", gallery="Bias: model minus observations")
     i_figure += 1

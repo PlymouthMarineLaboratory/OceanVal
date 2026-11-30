@@ -16,7 +16,7 @@ mistake here could cost you files of your own, it keeps to four rules:
 
 What is replaced is not removed for a day, as another run may be reading it.
 
-Only OceanVal's own datasets are kept (WOA23, NSBC, OCCCI, COBE2, OISST, CoralTemp, OSTIA, GLODAP, the
+Only OceanVal's own datasets are kept (WOA23, NSBC, OCCCI, COBE2, OISST, CoralTemp, OSTIA, NSIDC, GLODAP, the
 GLODAPv3 and Hansell bottle data and ICES), never data of yours. The store is used in one of two ways:
 
 - ``"always"``: what is in the store is used, and only what is missing is
@@ -104,25 +104,29 @@ GLOBAL = [-180, 180, -90, 90]
 # its area (NSBC's 0.25 degree grid, from its thredds server)
 DOMAINS = {"nsbc": [-15, 15, 48, 65]}
 # the gridded datasets the store keeps, by their recipe key
-GRIDDED = ("woa23", "nsbc", "occci", "cobe2", "oisst", "coraltemp", "ostia", "glodap", "mpisom", "socat", "copepod")
+GRIDDED = ("woa23", "nsbc", "occci", "cobe2", "oisst", "coraltemp", "ostia", "glodap", "mpisom", "socat", "copepod",
+           "nsidc")
 # the point datasets the store keeps, each in a folder of its own
 POINT_KINDS = ("ices", "glodapv3", "hansell", "nsbs")
 # a gridded dataset kept a year at a time, as its server has every year in one
 # file (CoralTemp's ERDDAP server and Copernicus Marine, for OSTIA, are asked
 # for a year at a time)
 BY_YEAR = ("cobe2", "oisst", "coraltemp", "ostia")
-# a dataset's server address, over thredds, and where the same file can be
-# downloaded whole, for when the thredds server will not answer: PSL's limits
-# the requests an address can make (HTTP 429), and reading COBE2 over thredds
-# takes one for every month of it
+# a dataset's files' server addresses, over thredds, and where the same file
+# can be downloaded whole, for when the thredds server will not answer: PSL's
+# limits the requests an address can make (HTTP 429), and reading COBE2 over
+# thredds takes one for every month of it. {dataset: {thredds: file}}: COBE2
+# and OISST each have a file of sea surface temperature and one of sea ice
+_PSL_THREDDS = "https://psl.noaa.gov/thredds/dodsC/Datasets"
+_PSL_FILES = "https://downloads.psl.noaa.gov/Datasets"
 DOWNLOADS = {
     "cobe2": {
-        "thredds": "https://psl.noaa.gov/thredds/dodsC/Datasets/COBE2/sst.mon.mean.nc",
-        "file": "https://downloads.psl.noaa.gov/Datasets/COBE2/sst.mon.mean.nc",
+        f"{_PSL_THREDDS}/COBE2/{name}": f"{_PSL_FILES}/COBE2/{name}"
+        for name in ("sst.mon.mean.nc", "icec.mon.mean.nc")
     },
     "oisst": {
-        "thredds": "https://psl.noaa.gov/thredds/dodsC/Datasets/noaa.oisst.v2.highres/sst.mon.mean.nc",
-        "file": "https://downloads.psl.noaa.gov/Datasets/noaa.oisst.v2.highres/sst.mon.mean.nc",
+        f"{_PSL_THREDDS}/noaa.oisst.v2.highres/{name}": f"{_PSL_FILES}/noaa.oisst.v2.highres/{name}"
+        for name in ("sst.mon.mean.nc", "icec.mon.mean.nc")
     },
 }
 # where OceanVal's own datasets are downloaded from: an entry for any other
@@ -139,6 +143,7 @@ BUILTIN_HOSTS = (
     "coastwatch.pfeg.noaa.gov",
     "data.marine.copernicus.eu",
     "ipt.vliz.be",
+    "noaadata.apps.nsidc.org",
 )
 # the names OceanVal gives the pieces' files: no other file is ever used or
 # removed, whatever the index says
@@ -940,8 +945,7 @@ def _server_limits(url):
 def _download_of(dataset, url):
     """Where the file of url, a built-in dataset's thredds address, can be
     downloaded, or None."""
-    found = DOWNLOADS.get(dataset)
-    return found["file"] if found is not None and url == found["thredds"] else None
+    return DOWNLOADS.get(dataset, {}).get(url)
 
 
 def download_instead(dataset, url):
