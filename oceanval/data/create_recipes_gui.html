@@ -205,6 +205,8 @@
   .opts__help > summary::-webkit-details-marker { display: none; }
   .opts__help > summary:focus-visible { outline: none; box-shadow: var(--focus); }
   .opts__help-popover { position: absolute; top: calc(100% + 7px); left: 0; z-index: 8; width: min(250px, 70vw); padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); box-shadow: var(--shadow-lg); font-size: 12px; font-weight: 400; line-height: 1.45; }
+  .opts__help-popover.is-up { top: auto; bottom: calc(100% + 7px); }
+  .g-row.has-help .opts__help-popover.is-up { top: auto; bottom: 26px; }
   .opts__help-popover p { margin: 0 0 6px; }
   .opts__help-popover ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 12px; margin: 0 0 6px; padding-left: 16px; }
   .opts__help-popover p:last-child { margin-bottom: 0; }
@@ -1720,6 +1722,21 @@
     if (event.key !== "Escape" || event.defaultPrevented) return;
     for (const details of document.querySelectorAll(POPOVERS)) details.open = false;
   });
+  // an i pop-out that would run under the sticky action bar opens upward instead (when there is room above)
+  document.addEventListener("toggle", (event) => {
+    const details = event.target;
+    if (!(details instanceof HTMLDetailsElement) || !details.classList.contains("opts__help")) return;
+    const pop = details.querySelector(".opts__help-popover");
+    if (!pop) return;
+    pop.classList.remove("is-up");
+    if (!details.open) return;
+    const bar = document.querySelector("footer.bar");
+    const limit = bar ? bar.getBoundingClientRect().top : window.innerHeight;
+    const rect = pop.getBoundingClientRect();
+    const room = details.querySelector("summary").getBoundingClientRect().top
+      - (document.querySelector(".masthead")?.getBoundingClientRect().bottom || 0);
+    if (rect.bottom > limit - 4 && room > rect.height + 8) pop.classList.add("is-up");
+  }, true);
 
   // ---- summary and actions ----
   const writeButton = $("write");
