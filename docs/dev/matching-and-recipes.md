@@ -68,6 +68,12 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   - The grid counts as ORCA when, in 9 rows in 10, its first column equals its last but one and its second equals its last.
     Rows of land NEMO did not compute have -1 longitudes.
   - Dropping it is a CDO `selindexbox`. A regular synthetic grid does not show the gap, so the fix was checked on SE-NEMO itself.
+- **A depth mean of gridded observations** (`depth_mean`, COPEPOD's 0–200 m) is weighted by each cell's thickness within the
+  depths (`gridded.depth_weights`, used by `mean_over_depths`). The thickness is found by `_thickness_name` (2026-12-01): the
+  variable with levels and the most dimensions that is not a coordinate's cell bounds. A NEMO thickness file cut by CDO lists
+  `nav_lon_bnds` (y, x, nvertex) before `thkcello`. The first variable of 3+ dimensions, which was taken before, was those
+  bounds, and CDO could not read the weights it made, so every depth mean on XIOS-written NEMO output failed. The test NEMO
+  files have no such bounds (`tests/test_depth_weights.py` makes one).
 - **Sea-ice concentration (`siconc`, 2026-11-30)** has three recipes, all fractions (units `1`):
   - COBE2's and OISST's `icec.mon.mean.nc` are read like their SST: same THREDDS server, their own `DOWNLOADS` file.
   - Two observation fixes are asked for by the recipe (`obs_open_water`, `obs_max`, set only for OceanVal's own data) and

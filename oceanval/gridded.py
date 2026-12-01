@@ -515,6 +515,22 @@ def model_dataset(
     return ds_model, fast, small_cache
 
 
+def _thickness_name(ds):
+    """The cell thickness of ds, an xarray Dataset of a thickness file: the
+    variable with levels and the most dimensions, never a coordinate's cell
+    bounds, which NEMO's files have first (nav_lon_bnds is (y, x, nvertex),
+    and was taken for the thickness)."""
+    bounds = {str(v.attrs["bounds"]) for v in ds.variables.values() if isinstance(v.attrs.get("bounds"), str)}
+    found = [
+        x for x in ds.data_vars
+        if ds[x].ndim >= 3 and x not in bounds and not re.search(r"bnds|bounds|vertex", x)
+        and not any(re.search(r"bnds|bounds|vertex", d) for d in ds[x].dims)
+    ]
+    if not found:
+        raise ValueError("The thickness file has no variable of cell thickness through the water column")
+    return max(found, key=lambda x: ds[x].ndim)
+
+
 def depth_weights(thickness, depth_range):
     """The share of each cell of the thickness file (surface level first, one
     time step or none) between the depths depth_range, in metres, as the path of
@@ -526,8 +542,7 @@ def depth_weights(thickness, depth_range):
 
     top, bottom = depth_range
     with LOCK, xr.open_dataset(thickness, decode_times=False) as ds:
-        name = [x for x in ds.data_vars if ds[x].ndim >= 3][0]
-        cells = ds[name]
+        cells = ds[_thickness_name(ds)]
         if cells.ndim == 4:
             # the first of its times: (time, level, y, x)
             cells = cells.isel({cells.dims[0]: 0}, drop=True)
