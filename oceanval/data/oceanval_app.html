@@ -6397,9 +6397,9 @@
       // the model name was put there by a click on a name in the name box, so choosing another name replaces it; typing in the model box makes it the user's
       auto: false,
     };
-    const name = el("input", { class: "s-input", type: "text", value: item.name, placeholder: "e.g. Chlorophyll",
+    const name = el("input", { class: "s-input", type: "text", value: item.name, placeholder: state.model_type === "physics" ? "e.g. Temperature" : "e.g. Chlorophyll",
       spellcheck: "false", autocomplete: "oceanval-none", "aria-label": "Environmental variable" });
-    const model = el("input", { class: "s-input is-mono", type: "text", value: item.model_variable, placeholder: "e.g. P1_Chl+P2_Chl or P1_Chl+2*P2_Chl",
+    const model = el("input", { class: "s-input is-mono", type: "text", value: item.model_variable, placeholder: state.model_type === "physics" ? "e.g. thetao" : "e.g. P1_Chl+P2_Chl or P1_Chl+2*P2_Chl",
       spellcheck: "false", autocomplete: "oceanval-none", autocapitalize: "off", "aria-label": "Variable name in the simulation" });
     // what OceanVal filled in is red and bold until it is changed
     if (item.filled) [name, model].forEach((box) => box.classList.add("is-oceanval"));
@@ -6595,6 +6595,7 @@
     multiple.chosen = new Set();
     multiple.cells = {};
     $("multi-search").value = "";
+    $("multi-search").placeholder = "Search by name or description, e.g. " + (state.model_type === "physics" ? "thetao" : "P*_Chl");
     $("multi-grid").replaceChildren(...picked.available.map((variable) => {
       const longName = (picked.long_names[variable] || "").trim();
       const cell = el("button", { type: "button", class: "multi-cell", "aria-pressed": "false", "data-variable": variable, disabled: held.has(variable),
