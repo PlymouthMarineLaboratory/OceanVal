@@ -11,6 +11,7 @@ every month, and they are dominant in the first column only."""
 
 import ast
 import glob
+import itertools
 import os
 
 import matplotlib
@@ -22,6 +23,7 @@ import xarray as xr
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.colors import to_hex, to_rgb  # noqa: E402
 
 import figure_code_checks as checks  # noqa: E402
 import oceanval  # noqa: E402
@@ -79,6 +81,25 @@ def titles_of(fig):
     return [ax.get_title() for ax in fig.axes if ax.get_visible() and ax.get_title()]
 
 
+def check_series_layout(fig, names):
+    """The figure of stacked shares: the legend of the types (names, in the community's
+    colours) above every panel; one label of the y-axis, which the panels share, and none
+    on a panel; each panel's own months (the x-axis is not shared)."""
+    fig.canvas.draw()
+    panels = [ax for ax in fig.axes if ax.get_visible()]
+    assert len(fig.legends) == 1
+    legend = fig.legends[0]
+    assert [text.get_text() for text in legend.get_texts()] == names
+    top = max(ax.get_window_extent().y1 for ax in panels)
+    assert legend.get_window_extent().y0 >= top
+    assert fig.get_supylabel() == ap.SHARE_LEGEND
+    assert all(ax.get_ylabel() == "" for ax in panels)
+    for ax in panels:
+        assert [label.get_text() for label in ax.get_xticklabels() if label.get_visible()][::11] == ["Jan", "Dec"]
+        fills = [to_hex(collection.get_facecolor()[0]) for collection in ax.collections]
+        assert fills == [colour.lower() for colour in analysis_community.colours(names)]
+
+
 # ---- the types of ERSEM, and the checks ----
 
 
@@ -91,6 +112,49 @@ def test_ersems_four_types_are_found_by_any_of_their_names():
     # all four are needed
     assert analysis_community.ersem_types(["P1_Chl", "P2_Chl", "P3_Chl"]) is None
     assert analysis_community.ersem_types([]) is None
+
+
+# ---- the colours of the types ----
+
+# Machado, Oliveira and Fernandes (2009): protanopia and deuteranopia at severity 1, on linear RGB
+CVD = {
+    "protanopia": [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
+    "deuteranopia": [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]],
+}
+
+
+def oklab(colour, vision=None):
+    """colour in OKLab (Ottosson 2020), as seen with normal vision or with vision, one of CVD."""
+    rgb = np.array(to_rgb(colour))
+    linear = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    if vision:
+        linear = np.clip(np.array(CVD[vision]) @ linear, 0, 1)
+    lms = np.array([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566],
+                    [0.0883024619, 0.2817188376, 0.6299787005]]) @ linear
+    return np.array([[0.2104542553, 0.7936177850, -0.0040720468], [1.9779984951, -2.4285922050, 0.4505937099],
+                     [0.0259040371, 0.7827717662, -0.8086757660]]) @ np.cbrt(lms)
+
+
+def difference(first, second):
+    """The smallest difference (OKLab distance x100) of two colours seen with normal vision,
+    protanopia or deuteranopia: 8 or more is easily told apart."""
+    return min(100 * np.linalg.norm(oklab(first, vision) - oklab(second, vision)) for vision in (None, *CVD))
+
+
+def test_colour_blind_readers_can_tell_the_types_colours_apart():
+    colours = analysis_community.COLOURS
+    assert len(set(colours)) == 8
+    # ERSEM's four, on the map of the dominant type, where any two can be side by side
+    for first, second in itertools.combinations(colours[:4], 2):
+        assert difference(first, second) >= 15
+    # neighbours in the stacked series, of all eight
+    for first, second in zip(colours, colours[1:]):
+        assert difference(first, second) >= 13
+    # each apart from the land beneath the maps and the white around them
+    for colour in colours:
+        assert difference(colour, "lightgrey") >= 15 and difference(colour, "white") >= 15
+    # a ninth type starts them again
+    assert analysis_community.colours(range(10)) == list(colours) + list(colours[:2])
 
 
 @pytest.mark.parametrize(
@@ -183,8 +247,21 @@ class TestAnalyze:
         drawn = ap.community_series(results, "seasonal")
         assert "stackplot" in drawn.code
         assert titles_of(plt.gcf()) == ["Full Domain", "West", "East", "North"]
+        check_series_layout(plt.gcf(), list(TYPES))
         assert sum(drawn.found["domain"].values()) == pytest.approx(100)
         plt.close("all")
+
+    def test_results_saved_with_other_colours_are_drawn_in_the_types_colours(self, analyzed, monkeypatch):
+        # results of before 2026-12-03 saved ColorBrewer's Dark2, which colour-blind readers cannot tell apart
+        _, _, results = analyzed
+        info = ap.load(results)
+        for kind in info["community"]["types"]:
+            kind["colour"] = "#1b9e77"
+        monkeypatch.setattr(ap, "load", lambda _: info)
+        for drawn in (ap.community_dominant(results), ap.community_series(results, "seasonal")):
+            assert "#1b9e77" not in drawn.code
+            assert all(colour in drawn.code for colour in analysis_community.colours(TYPES))
+            plt.close("all")
 
     def test_the_shares_are_mapped_in_viridis_with_the_colour_bar_below(self, analyzed):
         _, _, results = analyzed
@@ -260,6 +337,7 @@ class TestCompare:
         _, results, sims = compared
         drawn = sp.community_series(results, "domain")
         assert titles_of(plt.gcf()) == list(sims)
+        check_series_layout(plt.gcf(), list(TYPES))
         assert set(drawn.found["domain"]) == set(sims)
         # the second has more flagellates
         assert drawn.found["domain"]["More"]["Flagellates"] > drawn.found["domain"]["Base"]["Flagellates"]
@@ -269,9 +347,11 @@ class TestCompare:
         _, results, sims = compared
         sp.community_series(results, "regions")
         assert titles_of(plt.gcf()) == [f"{region}\n{sim}" for region in ("West", "East") for sim in sims]
+        check_series_layout(plt.gcf(), list(TYPES))
         plt.close("all")
         sp.community_series(results, "stations")
         assert titles_of(plt.gcf()) == [f"North\n{sim}" for sim in sims]
+        check_series_layout(plt.gcf(), list(TYPES))
         plt.close("all")
 
     def test_the_seasonal_cycle_comes_before_the_monthly_maps(self, compared, tmp_path):

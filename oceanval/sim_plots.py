@@ -22,6 +22,7 @@ import pandas as pd
 from oceanval import analysis_plots as ap
 from oceanval.quiet_nc import nc
 from oceanval.analysis import PEAK_DAY, PEAK_VALUE
+from oceanval.analysis_community import colours as community_colours
 from oceanval.analysis_plots import (
     CYCLE_AXIS,
     LINE_STYLE,
@@ -1475,7 +1476,7 @@ def community_dominant(results_dir):
     saved = info["community"]
     sims = names_of(info)
     names = [kind["name"] for kind in saved["types"]]
-    colours = [kind["colour"] for kind in saved["types"]]
+    colours = community_colours(saved["types"])
     paths = [_path(folder_of(results_dir, info, sim), saved["sims"][sim]["dominant"]) for sim in sims]
     listing, bar = ap.dominant_code(names, colours)
 
@@ -1525,21 +1526,20 @@ def community_series_code(rows, names, colours, kinds, label):
         "    panels = [((kind, name), sim, f\"{name}\\n{sim}\") for kind, name in series for sim in sims]",
         "    ncol = len(sims)",
         "nrow = int(np.ceil(len(panels) / ncol))",
-        "fig, axes = plt.subplots(nrow, ncol, figsize=(0.6 + 4.2 * ncol, 0.6 + 3.1 * nrow), sharey=True, squeeze=False)",
+        "fig, axes = plt.subplots(nrow, ncol, figsize=(0.6 + 4.2 * ncol, 0.9 + 3.1 * nrow), sharey=True, squeeze=False,",
+        '                         layout="constrained")',
         "for ax, ((kind, name), sim, title) in zip(axes.flat, panels):",
         "    part = frame[(frame.kind == kind) & (frame.name == name) & (frame.simulation == sim)]",
         "    ax.stackplot(part.month, [part[type_name] for type_name in type_names], labels=type_names,",
-        "                 colors=type_colours, alpha=0.9)",
+        f"                 {ap.STACK_STYLE})",
         "    ax.set_title(title, fontsize=11)",
         "    ax.set_ylim(0, 100)",
-        f"    ax.set_ylabel({_py(ap.SHARE_LEGEND)}, fontsize=9)",
         "\n".join("    " + line for line in CYCLE_AXIS.split("\n")),
+        "    ax.set_xlim(part.month.min(), part.month.max())",
         "    ax.grid(alpha=0.3)",
         "for ax in axes.flat[len(panels):]:",
         "    ax.set_visible(False)",
-        "handles, labels = axes.flat[0].get_legend_handles_labels()",
-        'fig.legend(handles, labels, loc="lower center", ncol=len(type_names), frameon=False)',
-        "fig.tight_layout(rect=(0, 0.08 if nrow == 1 else 0.04, 1, 1))",
+        ap._series_labels_code(ap.SHARE_LEGEND),
     ]
     return "\n".join(lines) + "\n"
 
@@ -1573,7 +1573,7 @@ def community_series(results_dir, part):
     if not frame.kind.isin(kinds).any():
         return None
     names = [kind["name"] for kind in saved["types"]]
-    colours = [kind["colour"] for kind in saved["types"]]
+    colours = community_colours(saved["types"])
     code = community_series_code(rows, names, colours, kinds, label)
     done = _run(code, f"community_series_{part}")
     found = done["frame"]

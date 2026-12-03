@@ -34,6 +34,7 @@ import xarray as xr
 from matplotlib.colors import to_hex
 
 from oceanval import extent
+from oceanval.analysis_community import colours as type_colours
 from oceanval.analysis import PEAK_DAY, PEAK_VALUE, gallery_title, load  # noqa: F401 (gallery_title: the report's)
 from oceanval.figure_code import (  # noqa: F401 (the analysis report's figures use them)
     COPY_LABEL,
@@ -1953,7 +1954,7 @@ def community_dominant(results_dir):
     info = load(results_dir)
     saved = community(info)
     names = [kind["name"] for kind in saved["types"]]
-    colours = [kind["colour"] for kind in saved["types"]]
+    colours = type_colours(saved["types"])
     path = _path(results_dir, saved["dominant"])
     listing, bar = dominant_code(names, colours)
     options = {"var": "dominant", "limits": _Code("[0.5, len(type_names) + 0.5]"), "colours": _Code("dominant_colours"),
@@ -2006,23 +2007,40 @@ def community_series_code(path, names, colours, kind, title=None):
         "series = list(dict.fromkeys(zip(frame.kind, frame.name)))",
         "ncol = min(3, len(series))",
         "nrow = int(np.ceil(len(series) / ncol))",
-        "fig, axes = plt.subplots(nrow, ncol, figsize=(0.6 + 4.2 * ncol, 0.6 + 3.1 * nrow), sharey=True, squeeze=False)",
+        "fig, axes = plt.subplots(nrow, ncol, figsize=(0.6 + 4.2 * ncol, 0.9 + 3.1 * nrow), sharey=True, squeeze=False,",
+        '                         layout="constrained")',
         "for ax, (kind, name) in zip(axes.flat, series):",
         "    part = frame[(frame.kind == kind) & (frame.name == name)]",
         f"    ax.stackplot(part[{_py(x)}], [part[type_name] for type_name in type_names], labels=type_names,",
-        "                 colors=type_colours, alpha=0.9)",
+        f"                 {STACK_STYLE})",
         "    ax.set_title(name, fontsize=11)",
         "    ax.set_ylim(0, 100)",
-        f"    ax.set_ylabel({_py(SHARE_LEGEND)}, fontsize=9)",
         "\n".join("    " + line for line in axis.split("\n")),
+        f"    ax.set_xlim(part[{_py(x)}].min(), part[{_py(x)}].max())",
         "    ax.grid(alpha=0.3)",
         "for ax in axes.flat[len(series):]:",
         "    ax.set_visible(False)",
-        "handles, labels = axes.flat[0].get_legend_handles_labels()",
-        'fig.legend(handles, labels, loc="lower center", ncol=len(type_names), frameon=False)',
-        "fig.tight_layout(rect=(0, 0.08 if nrow == 1 else 0.04, 1, 1))",
+        _series_labels_code(SHARE_LEGEND),
     ]
     return "\n".join(lines) + "\n"
+
+
+# how the stacked shares are drawn: each type in its colour, not faded, and a white line between neighbours
+STACK_STYLE = 'colors=type_colours, edgecolor="white", linewidth=1'
+
+
+def _series_labels_code(label):
+    """The code of the labels of a figure of stacked shares: one label of the y-axis,
+    which its panels share, and the legend of the types above the panels."""
+    return "\n".join(
+        [
+            "# one label for the y-axis the panels share, and the legend of the types above them",
+            f"fig.supylabel({_py(label)}, fontsize=11)",
+            "handles, labels = axes.flat[0].get_legend_handles_labels()",
+            'fig.legend(handles, labels, loc="outside upper center", ncol=min(len(type_names), 4), frameon=False,',
+            "           fontsize=11)",
+        ]
+    )
 
 
 def community_series(results_dir, kind):
@@ -2037,7 +2055,7 @@ def community_series(results_dir, kind):
         return None
     path = _path(results_dir, csv)
     names = [kind_["name"] for kind_ in saved["types"]]
-    colours = [kind_["colour"] for kind_ in saved["types"]]
+    colours = type_colours(saved["types"])
     code = community_series_code(path, names, colours, kind)
     done = _run(code, "community_series")
     frame = done["frame"]
