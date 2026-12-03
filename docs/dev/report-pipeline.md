@@ -165,6 +165,14 @@ disk cannot fetch fragments). PDF and Word are made from the page before this is
 The pop-out's card is capped at `calc(100vh - 48px)` and its body (`flex:1 1 auto; min-height:0; overflow:auto`, `tabindex=0`)
 scrolls both ways, so a tall figure or wide table is all reachable while the heading and × stay put; `body.ov-dialog-open` stills the
 page behind. Not `max-height:100%`: the overlay is a grid whose `auto` row grows to the content, so a percentage capped nothing.
+**Previous and next** (2026-12-03, the user's choices): the overlay is a three-column grid (`auto minmax(0,1100px) auto`), the card
+in the middle and a round arrow (`.ov-dialog__nav--prev`/`--next`) in the margin either side, **outside the card**, so they never
+cover a figure and stay put while it scrolls; a narrower window narrows the card. They, and ←/→, step through the page's `found`
+items, the tiles' order (tables too, across groups). They **stop at the ends**, the arrow `disabled` (greyed), never wrapping; if
+the focused arrow is the one greyed, the focus moves to the other (or ×), never dropping to `<body>`. **"7 of 15"**
+(`.ov-dialog__count`) sits beside the ×. A page of one item hides both (`ov-dialog--single`, `visibility:hidden` to keep the grid).
+A wide table's body, once tabbed to, keeps ←/→ to scroll sideways. Escape returns the focus to the tile of the item last shown.
+The arrows are direct children of the overlay, so a backdrop click (`event.target === dialog`) still closes it.
 
 ## Figure code (2026-11-17)
 

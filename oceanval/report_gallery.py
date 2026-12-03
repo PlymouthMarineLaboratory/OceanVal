@@ -21,8 +21,11 @@ the group is coloured (a colour of GROUP_COLOURS each, in turn). A section's
 only figure is a plain tile, except in an analysis: there each section is an
 option the user picked, its h2 carrying an empty <span class="ov-gallery-group"
 data-title="Map climatologies"> (md(..., group=...)), and the group is named by
-it and made even for one figure, so each figure says which option it is. The
-PDF and Word exports are made from the page without this, so they are
+it and made even for one figure, so each figure says which option it is. In the
+pop-out, an arrow either side of the card (or the left and right keys) moves to
+the previous or next figure or table in the order of the tiles, stopping, the
+arrow greyed, at the first and the last; "7 of 15" beside the × says where it
+is. The PDF and Word exports are made from the page without this, so they are
 unchanged (the empty markers show nothing there).
 
 _write_offline_report_pages puts style() and script() in the pages
@@ -85,17 +88,37 @@ def style():
         )
         + ".ov-dialog__section{margin:4px 0 0;font-family:Arial,sans-serif;font-size:14px;line-height:1.4;"
         "color:#4a6670}"
-        ".ov-dialog{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:24px;"
+        # the overlay: the card in the middle, an arrow either side of it in the margin
+        ".ov-dialog{position:fixed;inset:0;z-index:50;display:grid;grid-template-columns:auto minmax(0,1100px) auto;"
+        "justify-content:center;align-items:center;column-gap:14px;padding:24px;"
         "background:rgba(14,58,69,0.55)}"
         ".ov-dialog[hidden]{display:none}"
         # the card is no taller than the window (less the overlay's padding) and its body scrolls, both ways
         "body.ov-dialog-open{overflow:hidden}"
-        ".ov-dialog__card{display:flex;flex-direction:column;width:min(1100px,100%);max-height:calc(100vh - 48px);"
-        "min-height:0;border-radius:12px;"
+        ".ov-dialog__card{grid-column:2;grid-row:1;display:flex;flex-direction:column;width:100%;"
+        "max-height:calc(100vh - 48px);min-height:0;border-radius:12px;"
         "background:#fff;box-shadow:0 20px 50px rgba(0,0,0,0.3)}"
+        # the previous and next figure: round buttons in the margin, greyed at the first and the last
+        ".ov-dialog__nav{grid-row:1;display:grid;place-items:center;width:48px;height:48px;padding:0;border:0;"
+        "border-radius:50%;background:#fff;color:" + INK + ";cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,0.25);"
+        "transition:transform 0.15s,background 0.15s,color 0.15s}"
+        ".ov-dialog__nav svg{width:26px;height:26px}"
+        ".ov-dialog__nav--prev{grid-column:1}"
+        ".ov-dialog__nav--next{grid-column:3}"
+        ".ov-dialog__nav:hover:not(:disabled){background:" + TEAL + ";color:#fff;transform:scale(1.05)}"
+        ".ov-dialog__nav:disabled{opacity:0.35;cursor:default;box-shadow:none}"
+        ".ov-dialog__nav:focus-visible{outline:3px solid #fff;outline-offset:3px}"
+        # a page of one figure has nowhere to go
+        ".ov-dialog--single .ov-dialog__nav{visibility:hidden}"
+        ".ov-dialog--single .ov-dialog__count{display:none}"
         ".ov-dialog__head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;"
         "padding:18px 22px 8px}"
+        ".ov-dialog__heading{flex:1 1 auto;min-width:0}"
         ".ov-dialog__head h2{margin:0;font-family:Arial,sans-serif;font-size:18px;color:" + INK + "}"
+        # where the figure is among the page's: "7 of 15"
+        # (on the line of the ×, whose 36px it shares)
+        ".ov-dialog__count{flex:none;line-height:36px;font-family:Arial,sans-serif;font-size:13px;font-weight:700;"
+        "white-space:nowrap;color:#4a6670}"
         ".ov-dialog__close{flex:none;width:36px;height:36px;border:0;border-radius:8px;background:transparent;"
         "color:" + INK + ";font-size:26px;line-height:1;cursor:pointer}"
         ".ov-dialog__close:hover{background:#eef5f6}"
@@ -104,7 +127,8 @@ def style():
         ".ov-dialog__body img{display:block;max-width:100%;height:auto;margin:0 auto 10px}"
         ".ov-dialog__body table{margin:0 auto 12px}"
         ".ov-dialog__caption{margin-top:8px;font-size:15px;line-height:1.5;color:" + INK + "}"
-        "@media(prefers-reduced-motion:reduce){.ov-tile{transition:none}.ov-tile:hover{transform:none}}"
+        "@media(prefers-reduced-motion:reduce){.ov-tile,.ov-dialog__nav{transition:none}"
+        ".ov-tile:hover,.ov-dialog__nav:hover:not(:disabled){transform:none}}"
         "</style>"
     )
 
@@ -118,6 +142,8 @@ _SCRIPT = r"""
   var CAPTION = /^(Figure|Table)\s+(\d+)/;
   var TABLE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
     + 'stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14.5h18M9 9v11M15 9v11"/></svg>';
+  var CHEVRON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" '
+    + 'stroke-linejoin="round" aria-hidden="true"><path d="PATH"/></svg>';
 
   // a tile's title: the caption's short gallery title, or else its first sentence
   function shortTitle(caption) {
@@ -190,42 +216,79 @@ _SCRIPT = r"""
     var heading = el("h2", { id: "ov-dialog-title" });
     var sectionLine = el("p", { class: "ov-dialog__section", hidden: "" });
     var close = el("button", { type: "button", class: "ov-dialog__close", "aria-label": "Close", text: "×" });
+    // where the figure is among the page's figures and tables
+    var count = el("span", { class: "ov-dialog__count" });
     // the body scrolls (a tall figure, a wide table): by the wheel, and by the keys once it is tabbed to
     var body = el("div", { class: "ov-dialog__body", tabindex: "0" });
-    dialog.appendChild(el("div", { class: "ov-dialog__card" }, [el("div", { class: "ov-dialog__head" }, [el("div", {}, [heading, sectionLine]), close]), body]));
+    // the previous and the next figure or table, in the order of the tiles, either side of the card
+    var prev = el("button", { type: "button", class: "ov-dialog__nav ov-dialog__nav--prev", "aria-label": "Previous figure",
+      title: "Previous (←)", html: CHEVRON.replace("PATH", "M15 5l-7 7 7 7") });
+    var next = el("button", { type: "button", class: "ov-dialog__nav ov-dialog__nav--next", "aria-label": "Next figure",
+      title: "Next (→)", html: CHEVRON.replace("PATH", "M9 5l7 7-7 7") });
+    dialog.appendChild(prev);
+    dialog.appendChild(el("div", { class: "ov-dialog__card" }, [
+      el("div", { class: "ov-dialog__head" }, [el("div", { class: "ov-dialog__heading" }, [heading, sectionLine]), count, close]), body]));
+    dialog.appendChild(next);
     document.body.appendChild(dialog);
-    var opener = null;
-    function open(item, tile) {
-      opener = tile;
+    dialog.classList.toggle("ov-dialog--single", found.length < 2);
+    var current = -1;
+    function open(index) {
+      var item = found[index];
+      current = index;
       heading.textContent = item.label + (item.title ? ": " + item.title : "");
       // the section's question, as context
       sectionLine.textContent = item.heading;
       sectionLine.hidden = !item.heading;
+      count.textContent = (index + 1) + " of " + found.length;
+      prev.disabled = index === 0;
+      next.disabled = index === found.length - 1;
       body.replaceChildren();
       item.nodes.forEach(function (node) { body.appendChild(node.cloneNode(true)); });
       var caption = item.caption.cloneNode(true);
       caption.classList.add("ov-dialog__caption");
       body.appendChild(caption);
-      dialog.hidden = false;
-      // the page behind stays still, so the wheel moves the figure
-      document.body.classList.add("ov-dialog-open");
       body.scrollTop = 0;
       body.scrollLeft = 0;
-      close.focus();
+      if (dialog.hidden) {
+        dialog.hidden = false;
+        // the page behind stays still, so the wheel moves the figure
+        document.body.classList.add("ov-dialog-open");
+        close.focus();
+      } else if (document.activeElement && document.activeElement.disabled) {
+        // the arrow pressed is greyed at the first or the last: the focus stays in the pop-out
+        (prev.disabled ? (next.disabled ? close : next) : prev).focus();
+      }
+    }
+    function step(by) {
+      if (dialog.hidden) return;
+      var to = current + by;
+      if (to >= 0 && to < found.length) open(to);
     }
     function shut() {
       if (dialog.hidden) return;
       dialog.hidden = true;
       document.body.classList.remove("ov-dialog-open");
-      if (opener) opener.focus();
+      // back to the tile of the figure last shown
+      if (found[current] && found[current].tile) found[current].tile.focus();
     }
     close.addEventListener("click", shut);
+    prev.addEventListener("click", function () { step(-1); });
+    next.addEventListener("click", function () { step(1); });
     dialog.addEventListener("click", function (event) { if (event.target === dialog) shut(); });
-    document.addEventListener("keydown", function (event) { if (event.key === "Escape") shut(); });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") { shut(); return; }
+      if (dialog.hidden || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      // a wide table, its body tabbed to, keeps the keys to scroll sideways
+      if (document.activeElement === body && body.scrollWidth > body.clientWidth + 1) return;
+      event.preventDefault();
+      step(event.key === "ArrowLeft" ? -1 : 1);
+    });
 
     // a tile for each: a thumbnail of the figure (a table's icon), its number and its short title
     var gallery = el("section", { id: "ov-gallery", hidden: "", "aria-label": "Gallery of the figures and tables" });
     function tileOf(item) {
+      var index = found.indexOf(item);
       var image = item.kind === "Figure" ? item.nodes[0].querySelector("img") : null;
       var thumb = el("span", { class: "ov-tile__thumb" });
       if (image) thumb.appendChild(el("img", { src: image.getAttribute("src"), alt: "" }));
@@ -233,7 +296,8 @@ _SCRIPT = r"""
       var tile = el("button", { type: "button", class: "ov-tile", "aria-haspopup": "dialog" }, [
         thumb, el("span", { class: "ov-tile__label", text: item.label }), el("span", { class: "ov-tile__title", text: item.title || item.heading || item.label }),
       ]);
-      tile.addEventListener("click", function () { open(item, tile); });
+      item.tile = tile;
+      tile.addEventListener("click", function () { open(index); });
       return tile;
     }
     // a section with two or more is a group, its question once before its tiles, in a colour of its own;

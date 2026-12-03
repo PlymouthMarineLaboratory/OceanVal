@@ -173,6 +173,121 @@ def test_a_tall_figure_scrolls_in_the_pop_out(browser, tmp_path):
         page.close()
 
 
+def _arrows_beside_the_card(page):
+    # the previous arrow left of the card, the next right of it, both in the window and level with the card's middle
+    card = page.locator(".ov-dialog__card").bounding_box()
+    prev = page.locator(".ov-dialog__nav--prev").bounding_box()
+    nxt = page.locator(".ov-dialog__nav--next").bounding_box()
+    width = page.viewport_size["width"]
+    assert 0 <= prev["x"] and prev["x"] + prev["width"] <= card["x"], (prev, card)
+    assert card["x"] + card["width"] <= nxt["x"] and nxt["x"] + nxt["width"] <= width, (nxt, card)
+    middle = card["y"] + card["height"] / 2
+    for arrow in (prev, nxt):
+        assert abs(arrow["y"] + arrow["height"] / 2 - middle) < 2, (arrow, card)
+
+
+def test_the_pop_out_steps_through_the_figures(browser, pages):
+    # an arrow either side of the pop-out, and the left and right keys, go through the figures and tables in the
+    # order of the tiles, stopping (the arrow greyed) at the first and the last; "N of M" says where it is
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    prev, nxt = page.locator(".ov-dialog__nav--prev"), page.locator(".ov-dialog__nav--next")
+
+    def shown():
+        return page.text_content("#ov-dialog-title"), page.text_content(".ov-dialog__count")
+
+    try:
+        page.goto(f"file://{pages / 'one.html'}")
+        tiles = page.locator(".ov-tile")
+        tiles.nth(0).click()
+        assert shown() == ("Figure 1: Annual maps", "1 of 3")
+        assert prev.is_disabled() and nxt.is_enabled()
+        _arrows_beside_the_card(page)
+        nxt.click()
+        assert shown() == ("Figure 2: Bias of the model", "2 of 3")
+        assert page.text_content(".ov-dialog__section") == "Maps"
+        assert prev.is_enabled() and nxt.is_enabled()
+        # the last: the next arrow greyed, and the focus, which was on it, moves to the previous arrow
+        nxt.click()
+        assert shown() == ("Table 1: Statistics & more", "3 of 3")
+        assert page.text_content(".ov-dialog__body td") == "0.5"
+        assert nxt.is_disabled()
+        assert page.evaluate("document.activeElement.classList.contains('ov-dialog__nav--prev')")
+        page.keyboard.press("ArrowRight")
+        assert shown() == ("Table 1: Statistics & more", "3 of 3")
+        page.keyboard.press("ArrowLeft")
+        assert shown() == ("Figure 2: Bias of the model", "2 of 3")
+        prev.click()
+        assert shown() == ("Figure 1: Annual maps", "1 of 3")
+        assert prev.is_disabled()
+        assert page.evaluate("document.activeElement.classList.contains('ov-dialog__nav--next')")
+        # a narrower window: the card makes room for the arrows
+        page.set_viewport_size({"width": 800, "height": 900})
+        _arrows_beside_the_card(page)
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("ArrowRight")
+        assert shown() == ("Table 1: Statistics & more", "3 of 3")
+        # closed, the focus is on the tile of the one last shown
+        page.keyboard.press("Escape")
+        assert page.locator(".ov-dialog").is_hidden()
+        assert page.evaluate("document.activeElement.querySelector('.ov-tile__label').textContent") == "Table 1"
+        # a backdrop click still closes it
+        tiles.nth(1).click()
+        page.mouse.click(5, 5)
+        assert page.locator(".ov-dialog").is_hidden()
+        assert errors == []
+    finally:
+        page.close()
+
+
+def test_a_wide_table_keeps_the_arrow_keys_to_scroll(browser, tmp_path):
+    # the body of a wide table, once tabbed to, scrolls sideways by the keys instead of going to another figure
+    (tmp_path / "wide.html").write_text(
+        PAGE.format(head=report_gallery.style() + report_gallery.script(), pixel=PIXEL).replace(
+            "<table>", '<table style="width:3000px">'
+        )
+    )
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    try:
+        page.goto(f"file://{tmp_path / 'wide.html'}")
+        page.locator(".ov-tile").nth(2).click()
+        body = page.locator(".ov-dialog__body")
+        body.focus()
+        page.keyboard.press("ArrowRight")
+        page.wait_for_function("document.querySelector('.ov-dialog__body').scrollLeft > 0")
+        assert page.text_content("#ov-dialog-title") == "Table 1: Statistics & more"
+        # the arrow buttons still step
+        page.locator(".ov-dialog__nav--prev").click()
+        assert page.text_content("#ov-dialog-title") == "Figure 2: Bias of the model"
+    finally:
+        page.close()
+
+
+def test_a_page_of_one_figure_has_no_arrows(browser, tmp_path):
+    (tmp_path / "single.html").write_text(
+        """<!doctype html><html><head><title>t</title>{head}</head>
+<body class="jp-Notebook"><aside class="oceanval-sidebar"></aside><main>
+<div class="jp-Cell"><div class="jp-OutputArea-child"><h1>Nitrate validation</h1></div></div>
+<div class="jp-Cell"><div class="jp-OutputArea-child"><img src="data:image/png;base64,{pixel}"></div>
+<div class="jp-OutputArea-child"><div class="jp-RenderedMarkdown"><p><strong>Figure 1</strong>: The map.</p></div></div></div>
+</main></body></html>""".format(head=report_gallery.style() + report_gallery.script(), pixel=PIXEL)
+    )
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    try:
+        page.goto(f"file://{tmp_path / 'single.html'}")
+        page.locator(".ov-view-switch button").nth(1).click()
+        page.locator(".ov-tile").nth(0).click()
+        assert page.text_content("#ov-dialog-title") == "Figure 1: The map"
+        assert not page.locator(".ov-dialog__nav--prev").is_visible()
+        assert not page.locator(".ov-dialog__nav--next").is_visible()
+        assert page.locator(".ov-dialog__count").is_hidden()
+        page.keyboard.press("ArrowRight")
+        assert page.text_content("#ov-dialog-title") == "Figure 1: The map"
+    finally:
+        page.close()
+
+
 # an analysis's page: each section is an option the user picked, its heading marked with the option's name as
 # the oceanval window gives it (md(..., group=...)); an option of one figure, one of two, and a section of one
 # figure that is not an option (as the community page's are)
