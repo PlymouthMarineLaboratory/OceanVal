@@ -25,6 +25,13 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   `analysis_template.ipynb`, `chunk_climatology`/`chunk_phenology` (blanked when not
   chosen); figures come from `oceanval/analysis_plots.py` (nctoolkit `pub_plot`/
   `panel_plot`, regridded to lon-lat when a grid cannot be drawn).
+- **A grid of maps is laid out "compressed"** (2026-12-03): `_panel_draw` follows `nc.panel_plot` with
+  `plt.gcf().set_layout_engine("compressed")` (`COMPRESSED_CODE`, in the copied code too). panel_plot's constrained layout
+  makes no room for a map's title when the map fills its cell, so on a grid whose maps matched their cells (the community's
+  monthly shares on AMM7, the bar below) each month's title sat on the map above it and the top row's was cut off; whether
+  it happened hung on `_panel_size`'s guess of the map's shape. A bar below also needs its row in the size:
+  `_panel_size(..., bar_rows=_bar_rows(legend_position))` (one row for the shared bar, the maps as wide as the figure).
+  `tests/test_community.py`'s `check_map_titles_clear` checks no title is over a map or out of the figure.
 - **The report is built a variable at a time**: `oceanval/analysis_report.py`'s `InterimBook`, a
   thread of the run, gets each variable once `_work_out` is done and `analysis.json` is rewritten
   (`analysis.save_info`, atomically, the variables so far), runs its page and the overview with nbconvert

@@ -351,6 +351,23 @@ def _panel_size(path, panels, ncol=None, bar_rows=0):
     return [PANEL_WIDTH, round(nrow * (map_width / aspect + 0.55) + 0.9 * bar_rows + 0.3, 1)]
 
 
+# panel_plot lays its maps out "constrained", which makes no room for a map's title when the
+# map fills its cell (its shape matching the cell's), so each title went over the map above it:
+# "compressed" layout, made for grids of maps that keep their shape, always leaves the room
+COMPRESSED_CODE = (
+    "# the maps keep their shape: laid out compressed, each map's title has room above it\n"
+    'plt.gcf().set_layout_engine("compressed")'
+)
+
+
+def _bar_rows(legend_position):
+    """The rows of colour bars below the maps for _panel_size: the one bar all the
+    maps share, below them, takes one, with the maps as wide as the figure; at the
+    right, none. Sized for a bar at the right, a figure with its bar below was too
+    short for its wider maps, whose titles then overlapped the row above."""
+    return 1 if legend_position == "bottom" else 0
+
+
 def _panel_draw(key, label, font, colours=None, with_calendar=False, legend_position=None):
     """The imports, the font code and the code that draws the `panels` (a
     dict of titles and one-time datasets, in `ncol` columns, `size` and
@@ -368,7 +385,11 @@ def _panel_draw(key, label, font, colours=None, with_calendar=False, legend_posi
             options["legend_position"] = legend_position
         options.update({"grid_labels": False, "size": _Code("size")})
         call = _call("nc.panel_plot", options, args=(_Code("panels"),))
-        draw = 'with plt.rc_context({"font.size": font_size}):\n' + "\n".join("    " + line for line in call.split("\n"))
+        draw = (
+            'with plt.rc_context({"font.size": font_size}):\n'
+            + "\n".join("    " + line for line in call.split("\n"))
+            + "\n" + COMPRESSED_CODE
+        )
     else:
         # nctoolkit before 1.3.2 has no panel_plot: a grid of pub_plots
         imports = lead + "import matplotlib.pyplot as plt\n" + NC_IMPORT + "import numpy as np\n"
@@ -430,7 +451,7 @@ def _monthly_figure(info, path, key, label, comment, scale, months, name, colour
             "ncol = 4 if len(panels) > 3 else len(panels)",
         ]
     )
-    size = _panel_size(path, months)
+    size = _panel_size(path, months, bar_rows=_bar_rows(legend_position))
     font = (
         "# the figure's size, in inches, and its font size: the report shows it at about the width of its page\n"
         f"size = {_py(size)}\n"
@@ -555,7 +576,7 @@ def _mesh_monthly_maps(path, key, variable, saved, info, limits, label, scale=No
             "# the colour scale all the months share: the 2nd to the 98th percentile of all of them\n"
             f"limits = {_py(limits)}"
         )
-    size = _panel_size(path, int(saved["months"]))
+    size = _panel_size(path, int(saved["months"]), bar_rows=_bar_rows(legend_position))
     font = (
         "# the figure's size, in inches, and its font size: the report shows it at about the width of its page\n"
         f"size = {_py(size)}\n"
@@ -1754,7 +1775,7 @@ def files_panels_code(titles, paths, key, label, comment, limits, scale_comment,
     (which must each be different), and each row of maps named at its right by
     names."""
     columns = min(ncol, len(paths))
-    size = _panel_size(paths[0], len(paths), columns)
+    size = _panel_size(paths[0], len(paths), columns, bar_rows=_bar_rows(legend_position))
     # four or more maps across leave little room for their titles, unless each is titled by a short name (rows)
     font_size = PANEL_FONT if columns < 4 or rows else 10
     if is_mesh_file(paths[0]):

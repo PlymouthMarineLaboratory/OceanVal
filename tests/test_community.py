@@ -100,6 +100,21 @@ def check_series_layout(fig, names):
         assert fills == [colour.lower() for colour in analysis_community.colours(names)]
 
 
+def check_map_titles_clear(fig):
+    """Each map's title is within the figure and clear of every other map: a figure of
+    maps sized for a colour bar at the right, with its bar below, had maps too tall for
+    their rows, each title over the map above and the top row's cut off."""
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    maps = [ax for ax in fig.axes if ax.get_visible() and ax.get_title()]
+    assert maps
+    for ax in maps:
+        title = ax.title.get_window_extent(renderer)
+        assert title.y1 <= fig.bbox.y1 + 0.5, (ax.get_title(), title.y1, fig.bbox.y1)
+        over = [other.get_title() for other in maps if other is not ax and title.overlaps(other.get_window_extent(renderer))]
+        assert over == [], (ax.get_title(), over)
+
+
 # ---- the types of ERSEM, and the checks ----
 
 
@@ -268,6 +283,22 @@ class TestAnalyze:
         drawn = ap.community_annual(results)
         assert '"viridis"' in drawn.code and 'legend_position="bottom"' in drawn.code
         assert titles_of(plt.gcf())[:2] == ["Diatoms", "Flagellates"]
+        check_map_titles_clear(plt.gcf())
+        plt.close("all")
+
+    def test_the_monthly_shares_leave_room_for_each_months_title_and_the_bar_below(self, analyzed):
+        _, _, results = analyzed
+        saved = ap.community(ap.load(results))
+        kind = saved["types"][0]
+        drawn = ap.community_monthly(results, kind["key"])
+        assert 'legend_position="bottom"' in drawn.code and 'set_layout_engine("compressed")' in drawn.code
+        assert titles_of(plt.gcf())[:3] == ["Jan", "Feb", "Mar"]
+        check_map_titles_clear(plt.gcf())
+        # sized with a row for the bar below, the maps as wide as the figure
+        path = os.path.join(results, saved["monthly"][kind["key"]])
+        size = ap._panel_size(path, int(saved["months"]), bar_rows=1)
+        assert f"size = {size}" in drawn.code
+        assert list(plt.gcf().get_size_inches()) == pytest.approx(size)
         plt.close("all")
 
     def test_the_report_has_a_page_and_each_figure_is_drawn_by_its_code(self, analyzed, tmp_path):
@@ -331,6 +362,7 @@ class TestCompare:
         bars = [ax for ax in fig.axes if ax.get_xlabel() == ap.SHARE_LEGEND]
         assert len(bars) == 1 and bars[0].get_position().y1 < min(ax.get_position().y0 for ax in maps)
         assert '"viridis"' in drawn.code
+        check_map_titles_clear(fig)
         plt.close("all")
 
     def test_the_domains_seasonal_cycle_has_a_panel_for_each_simulation(self, compared):
