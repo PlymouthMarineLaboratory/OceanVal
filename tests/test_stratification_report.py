@@ -63,6 +63,9 @@ def test_the_stratification_page_has_its_sections_numbered_without_a_gap(report)
                     "Data Sources for validation of stratification of the water column"):
         assert heading in text
     assert "5 casts of ICES observations (2012)" in text
+    # the mixed layer depth's definition, GLORYS12's by default
+    assert "0.01 kg m⁻³ above that at the surface, and never less than 10 m, as Copernicus Marine" in text
+    assert "It needs the salinity: casts without it have none." in text
     stats_measures = pd.read_csv(out_dir / "oceanval_results" / "stratification_ICES_statistics.csv").Measure
     assert not stats_measures.str.contains("<").any()
     # none of a point page's figures of values

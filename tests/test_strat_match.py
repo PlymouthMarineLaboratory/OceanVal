@@ -6,7 +6,9 @@ The matchups are of a small model (strat_model) whose temperature and salinity
 are linear in depth, so casts sampled from it give the model back.
 """
 
+import os
 import pickle
+import shutil
 
 import numpy as np
 import pandas as pd
@@ -17,6 +19,7 @@ from oceanval import ices, strat_match, stratification
 
 from strat_model import (CASTS, DAYS, DEPTHS, LATS, LONS, WET_LEVELS, _casts, _expected, _s_levels, _z_levels,
                          salinity, temperature)
+from test_stratification import _eos80_sigma_t
 
 
 def _run(sim_dir, out_dir, observations, monkeypatch, thickness, temperature_too=False):
@@ -39,6 +42,21 @@ def _run(sim_dir, out_dir, observations, monkeypatch, thickness, temperature_too
     finally:
         oceanval.reset()
     return out_dir / "oceanval_matchups" / "point" / "all"
+
+
+def _eos80_glorys12_mld(i, j, day, top):
+    """GLORYS12's mixed layer depth of strat_model's profile on day in cell
+    (i, j): where its EOS-80 density (not gsw's) is first 0.01 kg m-3 above
+    that at the top cell's centre, by bisection, and never less than 10 m."""
+    surface = top(i, j)
+    rise = lambda z: _eos80_sigma_t(temperature(z, day), salinity(z)) - _eos80_sigma_t(
+        temperature(surface, day), salinity(surface)
+    ) - 0.01
+    low, high = surface, surface + 30.0
+    for _ in range(100):
+        middle = (low + high) / 2
+        low, high = (middle, high) if rise(middle) < 0 else (low, middle)
+    return max(10.0, (low + high) / 2)
 
 
 def _close(found, expected, keys):
@@ -191,8 +209,55 @@ class TestAnSLevelMatchup:
         assert np.abs(merged.model - merged.expected).max() < 1e-3
         dt = merged.loc[merged.measure == "dt"]
         assert (dt.model > 2).all()
-        # 0.2 degrees C below the 10 m reference, cooling by 0.1 degrees C a metre
-        assert merged.loc[merged.measure == "mld"].model.tolist() == pytest.approx([12.0] * len(CASTS), abs=1e-3)
+        # GLORYS12's, the default: cooling 0.1 degrees C and getting 0.01
+        # saltier a metre, the density is 0.01 kg m-3 above the surface's a
+        # third of a metre below it, so it is 10 m, the least it can be, but
+        # where the top cell's centre is 10 m down (a 100 m column of five)
+        expected = (
+            pd.DataFrame([(LONS[i], LATS[j], day, _eos80_glorys12_mld(i, j, day, top)) for i, j, day in CASTS],
+                         columns=["lon", "lat", "day", "eos80"])
+        )
+        mld = _close(merged.loc[merged.measure == "mld"], expected, ["lon", "lat", "day"])
+        assert (mld.eos80 > 10.2).sum() == 1
+        assert mld.model.tolist() == pytest.approx(mld.eos80.tolist(), abs=0.05)
+        assert mld.observation.tolist() == pytest.approx(mld.eos80.tolist(), abs=0.05)
+        with open(folder / "stratification" / "ICES" / "matchup_dict.pkl", "rb") as f:
+            assert pickle.load(f)["mld"] == "glorys12"
+
+    def test_another_mixed_layer_depth_is_worked_out_again_without_matching(self, s_level_run, tmp_path):
+        from oceanval import matchall
+
+        folder, _, _, _, _ = s_level_run
+        made = tmp_path / "ICES"
+        shutil.copytree(folder / "stratification" / "ICES", made)
+        out = str(made / "ICES_all_stratification.csv")
+        before = pd.read_csv(out)
+        oceanval.reset()
+        try:
+            oceanval.add_point_comparison(name="stratification", model_variable="votemper",
+                                          salinity_variable="vosaline", recipe={"stratification": "ices"},
+                                          mld="temperature")
+            assert matchall._stratification_mld_kept(out, "ICES") is True
+            after = pd.read_csv(out)
+            # 0.2 degrees C below the 10 m temperature, cooling 0.1 degrees C a metre
+            mld = after.loc[after.measure == "mld"]
+            assert mld.observation.tolist() == pytest.approx([12.0] * len(CASTS), abs=1e-3)
+            assert mld.model.tolist() == pytest.approx([12.0] * len(CASTS), abs=1e-3)
+            # the rest as it was
+            others = lambda frame: frame.loc[frame.measure != "mld"].reset_index(drop=True)
+            pd.testing.assert_frame_equal(others(after), others(before))
+            with open(made / "matchup_dict.pkl", "rb") as f:
+                assert pickle.load(f)["mld"] == "temperature"
+            # the same again: nothing to do
+            assert matchall._stratification_mld_kept(out, "ICES") is True
+            # without its profiles, it must be matched again
+            oceanval.reset()
+            oceanval.add_point_comparison(name="stratification", model_variable="votemper",
+                                          salinity_variable="vosaline", recipe={"stratification": "ices"})
+            os.remove(strat_match.profile_path(out))
+            assert matchall._stratification_mld_kept(out, "ICES") is False
+        finally:
+            oceanval.reset()
 
     def test_the_bottom_is_the_deepest_wet_cell_not_the_level_under_the_sea_bed(self, s_level_run):
         folder, _, (top, bottom, water), _, _ = s_level_run
@@ -218,6 +283,8 @@ class TestAnSLevelMatchup:
             assert settings["model_variable"] == ("votemper" if name == "temperature" else "vosaline")
         # the temperature matchup asked for, matched the same way, was not matched again
         assert any("temperature (ICES) matchup was made with the stratification matchup" in x for x in printed)
+        # every cast has a salinity, so each has a mixed layer depth
+        assert not any("have no salinity" in x for x in printed)
         assert not any("all-depths sea water temperature with ICES" in x.lower() for x in printed)
         assert not any("Matching up model output of all sea water temperature" in x for x in printed)
 

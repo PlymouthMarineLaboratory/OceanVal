@@ -49,7 +49,9 @@ from oceanval.create_recipes import (
     recipe_variables,
     validate_defaults,
 )
-from oceanval import en4, model_expr, model_types, netcdf_lock, own_data, regions, time_res, user_recipes, variable_identify
+from oceanval import (
+    en4, model_expr, model_types, netcdf_lock, own_data, regions, stratification, time_res, user_recipes, variable_identify,
+)
 
 # how each recipe's dataset is named in the window
 DATASET_LABELS = {
@@ -1041,6 +1043,21 @@ class RecipePage:
                 for value, label, hint in POINT_TIME_RES_OPTIONS
             ],
             "woa23_periods": _WOA23_PERIODS,
+            # the definitions of the mixed layer depth the stratification row offers, the default first,
+            # each with a line and its reference for the i beside them
+            "mld_options": [
+                {
+                    "value": key,
+                    "label": definition["label"],
+                    "salinity": definition["salinity"],
+                    "about": definition["about"],
+                    "reference": definition["reference"],
+                }
+                for key, definition in sorted(
+                    stratification.MLD_DEFINITIONS.items(), key=lambda x: x[0] != stratification.DEFAULT_MLD
+                )
+            ],
+            "mld_default": stratification.DEFAULT_MLD,
             # the size of each year of EN4's profiles, in MB, for the line under its years
             "en4_sizes": en4.sizes(),
             "cpu_count": os.cpu_count(),
@@ -1122,6 +1139,15 @@ class RecipePage:
                         "not have.",
                     }
                 selection.update((variable, recipe) for recipe in chosen)
+                # stratification's mixed layer depth, one definition for all its datasets
+                mld = None
+                if variable == STRATIFICATION:
+                    mld = str(item.get("mld") or stratification.DEFAULT_MLD)
+                    if mld not in stratification.MLD_DEFINITIONS:
+                        return 400, {
+                            "ok": False,
+                            "error": "The request chose a mixed layer depth OceanVal does not know.",
+                        }
 
                 # only ticked datasets show their options in the page
                 for kind, chosen_options, kind_errors in (
@@ -1141,6 +1167,8 @@ class RecipePage:
                             options, problems = check_point_options(
                                 form, years, dataset.get("year_range"), dataset["label"]
                             )
+                            if mld is not None:
+                                options["mld"] = mld
                         else:
                             options, problems = check_gridded_options(
                                 forms[recipe],

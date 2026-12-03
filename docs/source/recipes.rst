@@ -177,16 +177,39 @@ of ICES or EN4 casts: the surface minus bottom temperature, the potential energy
 anomaly (from temperature and salinity, and from temperature alone) and the mixed
 layer depth, each from the observed cast and from the model's water column nearest
 it, whose surface and bottom are the centres of its top and bottom cells. Its model
-variable is the temperature and ``salinity_variable`` the salinity. It is always
+variable is the temperature and ``salinity_variable`` the salinity, and ``mld`` picks
+how the mixed layer depth is defined. It is always
 matched through the water column by year, month and day, needs the model's cell
 thickness, and also gives the temperature and salinity matchups through the water
-column of its dataset, which are not matched again.
+column of its dataset, which are not matched again. The mixed layer depth
+is the first depth below 10 m where the water column crosses a threshold, or the
+water depth if it never does, by one of three definitions (``mld``):
+
+- ``"glorys12"`` (the default): the potential density is more than 0.01 kg/m³ above
+  that at the surface, and never less than 10 m, as Copernicus Marine's GLORYS12
+  reanalysis works it out (``mlotst`` of GLOBAL_MULTIYEAR_PHY_001_030; NEMO's
+  ``mldr0_1``). GLORYS12's manual describes another rule (the potential density
+  exceeding that at 10 m by as much as a 0.2 °C cooling would raise it there, NEMO's
+  ``pycndep``), but its files follow this one. Reference: `Lellouche et al. (2021)
+  <https://doi.org/10.3389/feart.2021.698876>`__, the GLORYS12 reanalysis.
+- ``"temperature"``: the temperature differs from that at 10 m by more than 0.2 °C,
+  OceanVal's first definition; it needs no salinity. Reference: `de Boyer Montégut
+  et al. (2004) <https://doi.org/10.1029/2004JC002378>`__.
+- ``"density_0.03"``: the potential density is more than 0.03 kg/m³ above that at 10 m.
+  Reference: `de Boyer Montégut et al. (2004) <https://doi.org/10.1029/2004JC002378>`__.
+
+The crossing is interpolated between samples. It is worked out for the observed
+cast and the model at the same depths, those with what the definition needs, so
+by a density a cast without salinity has none. A matchup already made with
+another definition has its mixed layer depths worked out again from the casts
+it saved, without matching again.
 
 .. code-block:: text
 
    oceanval.add_point_comparison(
        model_variable="votemper",               # <--- the model's temperature
        salinity_variable="vosaline",            # <--- the model's salinity
+       mld="glorys12",                          # <--- how the mixed layer depth is defined
        recipe={"stratification": "en4"},        # <--- or "ices"
        start=2012, end=2014,                    # <--- EN4: a few years
    )

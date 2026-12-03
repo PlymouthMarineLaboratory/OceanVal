@@ -1,7 +1,7 @@
 """The stratification measures of casts (oceanval.stratification), checked
 against values worked out by hand: a two-layer cast's dt, the potential energy
 anomaly of a linear density profile (g H drho / 12), EOS-80 density, and the
-mixed layer depth's crossing."""
+mixed layer depth's crossing of its density threshold (GLORYS12's rule)."""
 
 import numpy as np
 import pandas as pd
@@ -114,21 +114,197 @@ def test_cast_with_too_few_samples_or_no_surface_sample_is_left_out():
     assert len(deep) == 0
 
 
-def test_mld_is_where_the_temperature_first_leaves_its_10_m_value_by_0_2():
-    # 14 degrees down to 20 m, then 0.1 degrees colder each metre: the
-    # threshold of 0.2 is crossed 2 m below 20 m
-    depths = np.array([0.0, 5.0, 10.0, 20.0, 21.0, 22.0, 23.0, 40.0])
-    temperature = np.array([14.0, 14.0, 14.0, 14.0, 13.9, 13.8, 13.7, 12.0])
-    out = st.profile_measures(depths, temperature, None, 1.0, 39.5, 40.0, -5.0, 50.0)
-    assert out["mld"] == pytest.approx(22.0)
+def _eos80_mld(t_of, s_of, reference, low=10.0, high=100.0, step=0.01):
+    """The depth in (low, high) at which the EOS-80 density of the profile
+    t_of(depth), s_of(depth), rising with depth, is first step above that at
+    the reference depth, by bisection."""
+    top = _eos80_sigma_t(t_of(reference), s_of(reference))
+    rise = lambda z: _eos80_sigma_t(t_of(z), s_of(z)) - top - step
+    assert rise(low) < 0 < rise(high)
+    for _ in range(100):
+        middle = (low + high) / 2
+        low, high = (middle, high) if rise(middle) < 0 else (low, middle)
+    return (low + high) / 2
+
+
+def test_mld_is_where_the_density_is_0_01_above_the_surfaces():
+    # 14 degrees down to 20 m, then 0.1 degrees colder each metre: the density
+    # passes 0.01 kg m-3 above the surface's about half a metre below 20 m
+    depths = np.concatenate([[0.0, 5.0, 10.0], np.arange(20.0, 41.0)])
+    t_of = lambda z: 14.0 - 0.1 * np.clip(z - 20.0, 0.0, None)
+    s_of = lambda z: 35.0 + 0.0 * z
+    out = st.profile_measures(depths, t_of(depths), s_of(depths), 1.0, 39.5, 40.0, -5.0, 50.0)
+    expected = _eos80_mld(t_of, s_of, 1.0, low=20.0, high=21.0)
+    assert out["mld"] == pytest.approx(expected, abs=0.02)
+
+
+def test_mld_of_a_halocline():
+    # 12 degrees all the way down, the salinity rising 0.1 a metre below 20 m:
+    # a temperature criterion would find no mixed layer at all
+    depths = np.concatenate([[0.0, 5.0, 10.0], np.arange(20.0, 41.0)])
+    t_of = lambda z: 12.0 + 0.0 * z
+    s_of = lambda z: 34.0 + 0.1 * np.clip(z - 20.0, 0.0, None)
+    out = st.profile_measures(depths, t_of(depths), s_of(depths), 1.0, 39.5, 40.0, -5.0, 50.0)
+    expected = _eos80_mld(t_of, s_of, 1.0, low=20.0, high=21.0)
+    assert out["mld"] == pytest.approx(expected, abs=0.02)
+
+
+def test_mld_is_measured_from_the_surface_not_from_10_m():
+    # the salinity rises slowly from the top: 0.01 kg m-3 above the surface's
+    # is reached near 20 m, whereas 0.01 above the density at 10 m would be
+    # nearer 30 m (the rule of GLORYS12's files, not of its manual)
+    depths = np.arange(0.0, 60.0, 2.5)
+    t_of = lambda z: 12.0 + 0.0 * z
+    s_of = lambda z: 35.0 + 6.8e-4 * z
+    out = st.profile_measures(depths, t_of(depths), s_of(depths), 1.0, 59.0, 60.0, -5.0, 50.0)
+    expected = _eos80_mld(t_of, s_of, 1.0)
+    from_10_m = _eos80_mld(t_of, s_of, 10.0, low=11.0)
+    assert 17.0 < expected < 23.0 and from_10_m > expected + 7.0
+    assert out["mld"] == pytest.approx(expected, abs=0.05)
+
+
+def test_mld_is_never_less_than_10_m():
+    # a warm layer at the top: the density is far above the surface's at 6 m
+    depths = np.array([0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 20.0, 40.0, 59.0])
+    temperature = np.array([18.0, 18.0, 18.0, 14.0, 14.0, 14.0, 14.0, 14.0, 14.0])
+    out = st.profile_measures(depths, temperature, np.full(9, 35.0), 1.0, 59.0, 60.0, -5.0, 50.0)
+    assert out["mld"] == pytest.approx(10.0)
+
+
+def test_mld_counts_only_a_rise_in_density():
+    # warmer, so lighter, all the way down: no rise in density, so the column
+    # is mixed to the bed
+    depths = np.array([0.0, 5.0, 10.0, 20.0, 30.0, 40.0, 59.0])
+    temperature = np.array([12.0, 12.0, 12.0, 12.5, 13.0, 13.5, 14.0])
+    out = st.profile_measures(depths, temperature, np.full(7, 35.0), 1.0, 59.0, 60.0, -5.0, 50.0)
+    assert out["mld"] == pytest.approx(60.0)
 
 
 def test_mld_of_a_column_mixed_to_the_bed_is_the_water_depth():
     depths = np.array([0.0, 10.0, 30.0, 59.0])
-    out = st.profile_measures(depths, np.full(4, 11.0), None, 1.0, 59.0, 60.0, -5.0, 50.0)
+    out = st.profile_measures(depths, np.full(4, 11.0), np.full(4, 35.0), 1.0, 59.0, 60.0, -5.0, 50.0)
     assert out["mld"] == pytest.approx(60.0)
     assert out["dt"] == pytest.approx(0.0)
     assert out["pea_t"] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_mld_of_a_cast_short_of_the_bed_that_never_crosses_is_not_known():
+    depths = np.array([0.0, 10.0, 20.0, 30.0])
+    out = st.profile_measures(depths, np.full(4, 11.0), np.full(4, 35.0), 1.0, 59.0, 60.0, -5.0, 50.0)
+    assert np.isnan(out["mld"])
+
+
+def test_the_definitions_of_the_mld_and_the_default():
+    assert set(st.MLD_DEFINITIONS) == {"glorys12", "temperature", "density_0.03"}
+    assert st.mld_definition(None) == st.DEFAULT_MLD == "glorys12"
+    assert st.mld_definition("density_0.03") == "density_0.03"
+    with pytest.raises(ValueError, match="mld must be one of"):
+        st.mld_definition("somxl010")
+    # only the temperature needs no salinity
+    assert [k for k, v in st.MLD_DEFINITIONS.items() if not v["salinity"]] == ["temperature"]
+
+
+def test_each_definition_of_the_mld_has_a_label_and_a_reference():
+    for key, definition in st.MLD_DEFINITIONS.items():
+        assert definition["label"] and definition["text"], key
+        assert isinstance(definition["about"], str), key
+        assert definition["reference"]["text"], key
+        assert definition["reference"]["url"].startswith("https://"), key
+    # the window's labels say what is measured, not whose it is
+    assert st.MLD_DEFINITIONS["glorys12"]["label"] == "Density: 0.01 kg m⁻³ above the surface"
+    assert not any("GLORYS12" in v["label"] for v in st.MLD_DEFINITIONS.values())
+    # each comes from its own source: GLORYS12's paper, and de Boyer Montégut et al. (2004) for the 0.2 °C and the 0.03
+    urls = {k: v["reference"]["url"] for k, v in st.MLD_DEFINITIONS.items()}
+    assert urls["glorys12"] == "https://doi.org/10.3389/feart.2021.698876"
+    assert urls["temperature"] == urls["density_0.03"] == "https://doi.org/10.1029/2004JC002378"
+
+
+def test_temperature_mld_is_where_the_temperature_leaves_its_10_m_value_by_0_2():
+    # OceanVal's first definition: 14 degrees down to 20 m, then 0.1 degrees
+    # colder each metre, 0.2 colder at 22 m; it needs no salinity
+    depths = np.array([0.0, 5.0, 10.0, 20.0, 21.0, 22.0, 23.0, 40.0])
+    temperature = np.array([14.0, 14.0, 14.0, 14.0, 13.9, 13.8, 13.7, 12.0])
+    out = st.profile_measures(depths, temperature, None, 1.0, 39.5, 40.0, -5.0, 50.0, "temperature")
+    assert out["mld"] == pytest.approx(22.0, abs=1e-6)
+    # warmer counts as much as colder
+    out = st.profile_measures(depths, 28.0 - temperature, None, 1.0, 39.5, 40.0, -5.0, 50.0, "temperature")
+    assert out["mld"] == pytest.approx(22.0, abs=1e-6)
+
+
+def test_density_0_03_mld_from_10_m_of_a_halocline():
+    # 12 degrees all the way down, the salinity rising 0.1 a metre below 20 m
+    depths = np.concatenate([[0.0, 5.0, 10.0], np.arange(20.0, 41.0)])
+    t_of = lambda z: 12.0 + 0.0 * z
+    s_of = lambda z: 34.0 + 0.1 * np.clip(z - 20.0, 0.0, None)
+    out = st.profile_measures(depths, t_of(depths), s_of(depths), 1.0, 39.5, 40.0, -5.0, 50.0, "density_0.03")
+    # 0.03 kg m-3 above that at 10 m
+    expected = _eos80_mld(t_of, s_of, 10.0, low=20.0, high=21.0, step=0.03)
+    assert out["mld"] == pytest.approx(expected, abs=0.02)
+
+
+def test_the_three_definitions_differ_where_the_density_rises_slowly_from_the_top():
+    # the salinity rising 6.8e-4 a metre from the top of a 150 m column: 0.01
+    # kg m-3 above the surface's near 20 m; measured from 10 m, 0.03 kg m-3
+    # near 67 m; one temperature, so mixed to the bed by the temperature
+    depths = np.arange(0.0, 150.0, 2.5)
+    t_of = lambda z: 12.0 + 0.0 * z
+    s_of = lambda z: 35.0 + 6.8e-4 * z
+    found = {
+        mld: st.profile_measures(depths, t_of(depths), s_of(depths), 1.0, 149.0, 150.0, -5.0, 50.0, mld)["mld"]
+        for mld in st.MLD_DEFINITIONS
+    }
+    assert found["glorys12"] == pytest.approx(_eos80_mld(t_of, s_of, 1.0), abs=0.05)
+    assert found["density_0.03"] == pytest.approx(_eos80_mld(t_of, s_of, 10.0, low=11.0, step=0.03), abs=0.05)
+    assert found["temperature"] == pytest.approx(150.0)
+    assert found["glorys12"] < found["density_0.03"] < found["temperature"]
+
+
+def test_without_salinity_only_the_temperature_mld_is_worked_out():
+    depths = np.array([0.0, 10.0, 20.0, 21.0, 22.0, 23.0, 40.0])
+    temperature = np.array([14.0, 14.0, 14.0, 13.9, 13.8, 13.7, 12.0])
+    for mld in st.MLD_DEFINITIONS:
+        table = st.measures(_cast(depths, temperature), _info(1.0, 39.5, 40.0, 14.0, 12.0), mld)
+        assert ("mld" in set(table.measure)) == (mld == "temperature")
+
+
+def test_no_salinity_no_mld():
+    depths = np.array([0.0, 10.0, 20.0, 21.0, 22.0, 23.0, 40.0])
+    temperature = np.array([14.0, 14.0, 14.0, 13.9, 13.8, 13.7, 12.0])
+    out = st.profile_measures(depths, temperature, None, 1.0, 39.5, 40.0, -5.0, 50.0)
+    assert np.isnan(out["mld"])
+    assert np.isfinite(out["dt"]) and np.isfinite(out["pea_t"])
+    table = st.measures(_cast(depths, temperature), _info(1.0, 39.5, 40.0, 14.0, 12.0))
+    assert set(table.measure) == {"dt", "pea_t"}
+    salted = _cast(depths, temperature, np.full(len(depths), 35.0))
+    unsalted = _cast(depths, temperature, np.full(len(depths), np.nan)).assign(day=16)
+    assert st.casts_without_salinity(_cast(depths, temperature)) == 1
+    assert st.casts_without_salinity(pd.concat([salted, unsalted])) == 1
+    assert st.casts_without_salinity(salted) == 0
+
+
+def test_the_model_mld_is_of_the_casts_depths_not_its_bottom_cell():
+    # mixed to the bed at the cast's depths; the model's bottom cell centre (59
+    # m, 4 m below the deepest sample) is colder, which would cross the threshold
+    depths = np.array([0.0, 10.0, 20.0, 40.0, 55.0])
+    cast = _cast(depths, np.full(5, 12.0), np.full(5, 35.0))
+    table = st.measures(cast, _info(1.0, 59.0, 60.0, 12.0, 8.0, 35.0, 35.0))
+    mld = table.query("measure == 'mld'").iloc[0]
+    assert mld.observation == pytest.approx(60.0)
+    assert mld.model == pytest.approx(60.0)
+    # the model's bottom cell is still its bottom for dt
+    assert table.query("measure == 'dt'").model.iloc[0] == pytest.approx(4.0)
+
+
+def test_the_model_mld_leaves_out_the_depths_the_cast_has_no_salinity_at():
+    # the model is cold at 20 m, where the cast has no salinity: the model's
+    # mixed layer depth is of the other depths, as the cast's is
+    depths = np.array([0.0, 10.0, 20.0, 30.0, 55.0])
+    cast = _cast(depths, np.full(5, 12.0), np.array([35.0, 35.0, np.nan, 35.0, 35.0]))
+    cast = cast.assign(model=[12.0, 12.0, 10.0, 12.0, 12.0], model_salinity=35.0)
+    table = st.measures(cast, _info(1.0, 59.0, 60.0, 12.0, 12.0, 35.0, 35.0))
+    mld = table.query("measure == 'mld'").iloc[0]
+    assert mld.observation == pytest.approx(60.0)
+    assert mld.model == pytest.approx(60.0)
 
 
 def test_thermal_pea_matches_the_linear_case_with_fixed_salinity():
@@ -162,12 +338,13 @@ def test_pea_goes_to_200_m_at_most():
 
 
 def test_measures_are_one_row_per_cast_and_measure():
-    a = _cast(np.array([0.0, 20.0, 40.0, 59.0]), np.array([15.0, 14.0, 10.0, 10.0]))
-    b = _cast(np.array([0.0, 20.0, 40.0, 59.0]), np.array([12.0, 12.0, 12.0, 12.0])).assign(day=16)
-    casts = pd.concat([_info(1.0, 59.0, 60.0, 15.0, 10.0), _info(1.0, 59.0, 60.0, 12.0, 12.0).assign(day=16)])
+    salinity = np.full(4, 35.0)
+    a = _cast(np.array([0.0, 20.0, 40.0, 59.0]), np.array([15.0, 14.0, 10.0, 10.0]), salinity)
+    b = _cast(np.array([0.0, 20.0, 40.0, 59.0]), np.array([12.0, 12.0, 12.0, 12.0]), salinity).assign(day=16)
+    casts = pd.concat([_info(1.0, 59.0, 60.0, 15.0, 10.0, 35.0, 35.0), _info(1.0, 59.0, 60.0, 12.0, 12.0, 35.0, 35.0).assign(day=16)])
     table = st.measures(pd.concat([a, b]), casts)
     assert sorted(set(table.day)) == [15, 16]
-    assert set(table.measure) == {"dt", "pea_t", "mld"}
+    assert set(table.measure) == {"dt", "pea_t", "pea", "mld"}
     assert list(table.columns[:5]) == ["lon", "lat", "year", "month", "day"]
 
 

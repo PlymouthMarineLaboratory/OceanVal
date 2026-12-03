@@ -176,3 +176,106 @@ def test_a_script_without_a_thickness_has_stratification_commented_out_saying_wh
 @pytest.mark.parametrize("kwargs", [{"settings": {"thickness": "e3t"}}, {"fvcom": True}])
 def test_with_a_thickness_or_fvcom_stratification_is_live(kwargs):
     assert LIVE in _script(**kwargs)
+
+
+# the definition of the mixed layer depth (oceanval.stratification.MLD_DEFINITIONS)
+
+def test_the_mixed_layer_depth_is_glorys12s_unless_another_is_chosen(fresh):
+    oceanval.add_point_comparison(name="stratification", model_variable="votemper", recipe={"stratification": "ices"})
+    assert oceanval.definitions["stratification"].mld == "glorys12"
+    oceanval.reset()
+    oceanval.add_point_comparison(name="stratification", model_variable="votemper", recipe={"stratification": "ices"},
+                                  mld="temperature")
+    assert oceanval.definitions["stratification"].mld == "temperature"
+
+
+def test_the_mixed_layer_depth_is_one_oceanval_knows_and_only_for_stratification(fresh):
+    with pytest.raises(ValueError, match="mld must be one of 'glorys12', 'temperature'"):
+        oceanval.add_point_comparison(name="stratification", model_variable="votemper",
+                                      recipe={"stratification": "ices"}, mld="somxl010")
+    with pytest.raises(ValueError, match="mld is only for stratification"):
+        oceanval.add_point_comparison(name="temperature", model_variable="votemper", recipe={"temperature": "en4"},
+                                      mld="temperature")
+
+
+def test_ices_and_en4_share_one_mixed_layer_depth(fresh):
+    oceanval.add_point_comparison(name="stratification", model_variable="votemper", recipe={"stratification": "ices"},
+                                  mld="density_0.03")
+    oceanval.add_point_comparison(name="stratification", model_variable="votemper", recipe={"stratification": "en4"},
+                                  mld="density_0.03")
+    with pytest.raises(ValueError, match="already defined as 'density_0.03', cannot change to 'glorys12'"):
+        oceanval.add_point_comparison(name="stratification", model_variable="votemper",
+                                      recipe={"stratification": "en4"})
+
+
+def test_the_script_block_writes_the_mixed_layer_depth():
+    entry = [e for e in create_recipes.POINT_RECIPE_CATALOGUE if (e["variable"], e["recipe"]) == ("stratification", "en4")][0]
+    lines = create_recipes._point_recipe_block(entry, "votemper", True, {"mld": "density_0.03"}, False, "vosaline")
+    assert '    mld="density_0.03",' in lines
+
+
+@pytest.mark.parametrize("chosen", [None, "temperature", "density_0.03"])
+def test_the_window_sends_the_mixed_layer_depth_chosen_with_each_dataset(chosen):
+    page = _app_page()
+    row = dict(STRATIFICATION_ROW[0], selected=["ices", "en4"],
+               point={recipe: {"start": "2012", "end": "2012", "point_time_res": ""} for recipe in ["ices", "en4"]})
+    if chosen is not None:
+        row["mld"] = chosen
+    status, _ = page.submit({"rows": [row], "settings": dict(page.form, thickness="e3t")})
+    assert status == 200
+    point_options = page.written[0][3]
+    for recipe in ["ices", "en4"]:
+        assert point_options[("stratification", recipe)]["mld"] == (chosen or "glorys12")
+
+
+def test_the_window_refuses_a_mixed_layer_depth_it_does_not_offer():
+    page = _app_page()
+    row = dict(STRATIFICATION_ROW[0], mld="somxl010")
+    status, reply = page.submit({"rows": [row], "settings": dict(page.form, thickness="e3t")})
+    assert status == 400 and "mixed layer depth" in reply["error"]
+    assert page.written == []
+
+
+def test_the_window_offers_the_definitions_the_default_first():
+    from oceanval import recipes_gui, stratification
+
+    page = _app_page()
+    state = {}
+    real = recipes_gui.render_page
+    try:
+        recipes_gui.render_page = lambda name, given: state.update(given) or ""
+        page.html()
+    finally:
+        recipes_gui.render_page = real
+    assert [option["value"] for option in state["mld_options"]][0] == "glorys12" == state["mld_default"]
+    assert {option["value"] for option in state["mld_options"]} == set(stratification.MLD_DEFINITIONS)
+    labels = {option["value"]: option["label"] for option in state["mld_options"]}
+    assert labels["temperature"] == "Temperature: 0.2 °C from 10 m"
+    assert labels["glorys12"] == "Density: 0.01 kg m⁻³ above the surface"
+    # the 0.2 °C of cooling, from 10 m, is no longer offered (the user's choice, 2026-12-03)
+    assert "density_equivalent" not in labels
+    # the i beside the drop-down: each definition's line and its reference
+    for option in state["mld_options"]:
+        definition = stratification.MLD_DEFINITIONS[option["value"]]
+        assert option["about"] == definition["about"]
+        assert option["reference"] == definition["reference"]
+        assert option["reference"]["url"].startswith("https://")
+
+
+def test_back_keeps_the_mixed_layer_depth_chosen():
+    from oceanval import app as app_module, recipes_gui
+
+    mapping = create_recipes.with_derived({"temperature": "votemper", "salinity": "vosaline"})
+    rows = recipes_gui.recipe_rows(mapping, "nwes")
+    strat = next(row for row in rows if row["variable"] == "stratification")
+    ticked = [dataset["recipe"] for dataset in strat["point"] if dataset["ticked"]]
+    sent = {"rows": [{"variable": "stratification", "model_variable": "votemper", "selected": ticked,
+                      "point": {}, "mld": "density_0.03"}]}
+    choices = app_module.recipes_choices(sent, rows, "nwes")
+    # another definition than the default is a change of the user's, so it is kept
+    assert choices["rows"]["stratification"]["edited"] is True
+    restore = app_module.recipes_restore(choices, rows, {"votemper", "vosaline"}, "nwes", same=True)
+    assert restore["rows"]["stratification"]["mld"] == "density_0.03"
+    # the default, as left, is no change
+    sent["rows"][0]["mld"] = "glorys12"
+    assert app_module.recipes_choices(sent, rows, "nwes")["rows"]["stratification"]["edited"] is False

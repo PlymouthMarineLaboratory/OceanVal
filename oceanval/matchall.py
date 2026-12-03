@@ -818,8 +818,60 @@ def _save_point_matchup(out, variable, model_variable, comparison, point_time_re
         "model_variable": model_variable,
         "time_shift": session_info["time_shift"],
     }
+    if variable == strat_match.STRATIFICATION:
+        the_dict["mld"] = _stratification_mld()
     with open(out.replace(os.path.basename(out), "matchup_dict.pkl"), "wb") as f:
         pickle.dump(the_dict, f)
+
+
+def _stratification_mld():
+    """The mixed layer depth definition of the stratification comparison
+    (oceanval.stratification.MLD_DEFINITIONS)."""
+    return getattr(definitions[strat_match.STRATIFICATION], "mld", None) or stratification.DEFAULT_MLD
+
+
+def _stratification_mld_kept(out, source):
+    """Whether the stratification matchup out (its csv), made already, has
+    the mixed layer depth by the definition now chosen: if it was made by
+    another, its mixed layer depths are worked out again from the profiles
+    and casts saved beside it, with no matching. False, saying so, if those
+    are not there, so it must be matched again."""
+    import dill
+
+    mld = _stratification_mld()
+    folder = os.path.dirname(out)
+    try:
+        with open(os.path.join(folder, "matchup_dict.pkl"), "rb") as f:
+            the_dict = pickle.load(f)
+    except (OSError, EOFError, pickle.UnpicklingError):
+        the_dict = {}
+    # a matchup made before there was a choice has the first definition
+    made_by = the_dict.get("mld", stratification.EARLIER_MLD)
+    if made_by == mld:
+        return True
+    label = stratification.MLD_DEFINITIONS[mld]["label"]
+    profile_path, casts_path = strat_match.profile_path(out), strat_match.casts_path(out)
+    if not (os.path.exists(profile_path) and os.path.exists(casts_path)):
+        print(f"The stratification ({source}) matchup has another mixed layer depth, so it is made again")
+        return False
+    old = pd.read_csv(out)
+    measures = stratification.measures(pd.read_csv(profile_path), pd.read_csv(casts_path), mld)
+    # the other measures do not depend on it: only the mixed layer depths change
+    kept = old.loc[old.measure != "mld"]
+    found = measures.loc[measures.measure == "mld", old.columns]
+    pd.concat([kept, found], ignore_index=True).to_csv(out, index=False)
+    the_dict["mld"] = mld
+    with open(os.path.join(folder, "matchup_dict.pkl"), "wb") as f:
+        pickle.dump(the_dict, f)
+    saved_path = out.replace(".csv", "_definitions.pkl")
+    if os.path.exists(saved_path):
+        with open(saved_path, "rb") as f:
+            saved = dill.load(f)
+        saved[strat_match.STRATIFICATION].mld = mld
+        with open(saved_path, "wb") as f:
+            dill.dump(saved, file=f)
+    print(f"The stratification ({source}) matchup's mixed layer depths were worked out again: {label}")
+    return True
 
 
 def _stratification_salinity(path):
@@ -827,7 +879,7 @@ def _stratification_salinity(path):
     in path (the files of its temperature), else None, saying so."""
     salinity_variable = getattr(definitions[strat_match.STRATIFICATION], "salinity_variable", None)
     if salinity_variable is None:
-        print("No salinity was given for stratification, so the potential energy anomaly of temperature and salinity is left out")
+        print("No salinity was given for stratification, so the potential energy anomaly of temperature and salinity and the mixed layer depth are left out")
         return None
     if session_info.get("fvcom", False):
         variables = list(fvcom_mod.fvcom_contents(path).variable)
@@ -837,7 +889,7 @@ def _stratification_salinity(path):
     if missing:
         print(
             f"The salinity for stratification ({', '.join(missing)}) is not in the files of its temperature, "
-            "so the potential energy anomaly of temperature and salinity is left out"
+            "so the potential energy anomaly of temperature and salinity and the mixed layer depth are left out"
         )
         return None
     return salinity_variable
@@ -862,7 +914,8 @@ def _stratification_matchup(matched, rows, places, out, source, model_variable, 
         return domain_mask_mod.mask_points(frame, session_info["domain_mask"]).reset_index(drop=True)
 
     profiles, casts = keep(profiles), keep(casts)
-    measures = stratification.measures(profiles, casts)
+    mld = _stratification_mld()
+    measures = stratification.measures(profiles, casts, mld)
     if len(measures) == 0:
         print(f"No casts of {source} could be compared with the model for stratification")
         return None
@@ -871,6 +924,15 @@ def _stratification_matchup(matched, rows, places, out, source, model_variable, 
     profiles.to_csv(strat_match.profile_path(out), index=False)
     casts.to_csv(strat_match.casts_path(out), index=False)
     print(f"Stratification: {measures.groupby(stratification.cast_keys(measures)).ngroups} casts of {source} compared with the model")
+    print(f"Stratification: the mixed layer depth is {stratification.MLD_DEFINITIONS[mld]['label']}")
+    # the casts observed without salinity (with no model salinity, none has a
+    # mixed layer depth by density, which _stratification_salinity has said)
+    if stratification.MLD_DEFINITIONS[mld]["salinity"] and "model_salinity" in profiles.columns:
+        keys = stratification.cast_keys(measures)
+        compared = profiles.merge(measures.loc[:, keys].drop_duplicates(), on=keys)
+        no_salinity = stratification.casts_without_salinity(compared)
+        if no_salinity > 0:
+            print(f"Stratification: {no_salinity} casts of {source} have no salinity, so no mixed layer depth")
     unit = _model_unit(path, model_variable)
     _save_point_matchup(out, strat_match.STRATIFICATION, model_variable, comparison, point_time_res, path, model_unit=unit)
 
@@ -2591,14 +2653,15 @@ def matchup(
             if os.path.exists(out) and not selection.picks(overwrite, variable, source, layer):
                 if time_stamps.stored_time_shift(
                     os.path.join(os.path.dirname(out), "matchup_dict.pkl")
-                ) == session_info["time_shift"]:
+                ) != session_info["time_shift"]:
+                    print(
+                        f"The {layer} {vv} ({source}) matchup was made with the model's times "
+                        "shifted differently, so it is made again"
+                    )
+                elif variable != strat_match.STRATIFICATION or _stratification_mld_kept(out, source):
                     # made already, and still in the report
                     told.made("point", vv, source, layer)
                     continue
-                print(
-                    f"The {layer} {vv} ({source}) matchup was made with the model's times "
-                    "shifted differently, so it is made again"
-                )
             told.matching("point", vv, source, layer)
 
             all_df = df_mapping

@@ -138,6 +138,13 @@
   .strat__name { font: 500 13.5px/20px var(--font-mono); color: var(--ink); }
   .strat__none { color: var(--muted); font-style: italic; }
   .strat__dot { color: var(--muted-light); }
+  /* its definition of the mixed layer depth, for all its datasets */
+  .strat__mld { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 14px; }
+  .strat__mld .opts__label { white-space: nowrap; }
+  .strat__mld .s-select { width: auto; max-width: 100%; }
+  .strat__mld-pick { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+  .strat__mld-help { margin-left: 0; }
+  .strat__mld-help .opts__help-popover { left: auto; right: 0; width: min(360px, 80vw); }
   /* how much EN4 downloads for the years given */
   .opts__size { margin: 4px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
 
@@ -1569,7 +1576,16 @@
     const msg = el("p", { class: "field__msg", id: `message-${kind}-${row.variable}` });
     const datasets = datasetsCell(DATASET_HEADS[kind],
       row.dom.chips.filter((chip) => chip.dataset.kind === kind), `No ${kind} dataset for ${row.title}`);
-    datasets.append(el("p", { class: "dataset-note", text: STRATIFICATION_NOTE }));
+    if (!row.mld) row.mld = state.mld_default;
+    const mld = el("select", { class: "s-select is-small", id: `mld-${kind}`, "aria-label": "How the mixed layer depth is defined" },
+      ...state.mld_options.map((option) => el("option", { value: option.value, text: option.label })));
+    mld.value = row.mld;
+    mld.addEventListener("change", () => { row.mld = mld.value; });
+    datasets.append(
+      el("div", { class: "strat__mld" },
+        el("label", { class: "opts__label", for: `mld-${kind}`, text: "Mixed layer depth" }),
+        el("span", { class: "strat__mld-pick" }, mld, mldInfo())),
+      el("p", { class: "dataset-note", text: STRATIFICATION_NOTE }));
     const cells = [
       stratificationTitleCell(row),
       el("td", { "data-label": "What is the simulation variable name?" }, names, msg),
@@ -1581,6 +1597,18 @@
     return tr;
   }
   const STRATIFICATION_NOTE = "Also gives the temperature and salinity (all depths) matchups of the datasets ticked.";
+  // the i beside the mixed layer depth drop-down: each definition and the reference it comes from
+  function mldInfo() {
+    const entries = state.mld_options.flatMap((option) => [
+      el("dt", { text: option.value === state.mld_default ? `${option.label} (default)` : option.label }),
+      el("dd", {},
+        option.about ? `${option.about} ` : null,
+        el("a", { href: option.reference.url, target: "_blank", rel: "noopener noreferrer", text: option.reference.text })),
+    ]);
+    return el("details", { class: "opts__help strat__mld-help" },
+      el("summary", { "aria-label": "The mixed layer depth definitions and their references", title: "About the definitions" }, "i"),
+      el("div", { class: "opts__help-popover", role: "note" }, el("dl", {}, ...entries)));
+  }
   function stratificationTitleCell(row) {
     const help = el("details", { class: "opts__help" },
       el("summary", { "aria-label": "What stratification is validated with", title: "What is validated" }, "i"),
@@ -1592,7 +1620,7 @@
           el("dt", { text: "Potential energy anomaly" }),
           el("dd", { text: "The energy needed to mix the water column (top 200 m), from temperature alone and from temperature and salinity. Stratified above 10 J m⁻³." }),
           el("dt", { text: "Mixed layer depth" }),
-          el("dd", { text: "Where the temperature first differs from its value at 10 m by 0.2 °C." }))));
+          el("dd", { text: "By the definition chosen under the datasets: by default, as in Copernicus Marine's GLORYS12, the first depth below 10 m where the density is 0.01 kg m⁻³ above the surface's." }))));
     return el("td", {}, el("span", { class: "g-label-row" }, el("span", { class: "obs__title", text: row.display || row.title }), help));
   }
 
@@ -1649,6 +1677,7 @@
   // changed since, which datasets were ticked, with their options
   function keepRow(row, kept) {
     row.value = kept.model_variable;
+    if (kept.mld) row.mld = kept.mld;
     if (!row.value.trim()) {
       row.datasets.forEach((dataset) => { dataset.checked = false; });
       row.needsDefaults = { gridded: true, point: true };
@@ -1944,6 +1973,8 @@
           model_variable: row.value.trim(),
           selected: row.datasets.filter((dataset) => dataset.checked).map((dataset) => dataset.recipe),
           ...options,
+          // stratification's definition of the mixed layer depth
+          ...(row.variable === STRATIFICATION ? { mld: row.mld || state.mld_default } : {}),
         };
       }),
       // the user's own data's options, by where it is in its list

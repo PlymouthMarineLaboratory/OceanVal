@@ -73,11 +73,12 @@ from oceanval import viewer_app, viewer_catalogue
 from oceanval import sim_compare
 from oceanval import analysis
 from oceanval import analysis_report
-from oceanval import data_store, store_view
+from oceanval import data_store, store_view, stratification
 from oceanval import cdo_check, depths, file_workers, model_check, option_profiles, output_years, own_data, pattern_checks, recipe_checks, recipe_forms, release_figures, report_examples, report_items, selection, time_res, time_stamps, transects, units, user_cache, user_recipes, user_settings
 from oceanval.create_recipes import (
     POINT_RECIPE_CATALOGUE,
     RECIPE_CATALOGUE,
+    STRATIFICATION,
     _create_recipes,
     _literal,
     _unknown_variables,
@@ -1218,6 +1219,11 @@ def recipes_choices(sent, rows, domain):
             for dataset in row["gridded"] + row["point"]
             if dataset["ticked"]
         }
+        # stratification's definition of the mixed layer depth (its row only)
+        mld = None
+        if item["variable"] == STRATIFICATION:
+            mld = item.get("mld")
+            mld = mld if mld in stratification.MLD_DEFINITIONS else stratification.DEFAULT_MLD
         edited = (
             value != row["model_variable"]
             or set(selected) != ticked
@@ -1226,10 +1232,13 @@ def recipes_choices(sent, rows, domain):
                 opts.get("typed") or opts.get("vertical")
                 for kind in options.values() for opts in kind.values()
             )
+            or mld not in (None, stratification.DEFAULT_MLD)
         )
         choices["rows"][item["variable"]] = dict(
             model_variable=value, selected=selected, edited=edited, **options
         )
+        if mld is not None:
+            choices["rows"][item["variable"]]["mld"] = mld
     return choices
 
 
@@ -1266,6 +1275,8 @@ def recipes_restore(choices, rows, available, domain, same=False):
             "gridded": row["gridded"] if ticks else {},
             "point": row["point"] if ticks else {},
         }
+        if "mld" in row:
+            kept[variable]["mld"] = row["mld"]
     return {
         "settings": dict(choices["settings"]),
         "rows": kept,

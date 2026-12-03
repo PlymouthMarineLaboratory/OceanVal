@@ -2285,3 +2285,39 @@ def test_the_stratification_row_in_the_browser(browser, tmp_path, monkeypatch):
     en4.locator('input[aria-label^="Last year of"]').fill("2014")
     assert "EN4 is downloaded a year at a time for the whole ocean: about" in en4.text_content()
     assert "for 2012–2014" in en4.text_content()
+
+
+def test_the_mixed_layer_depth_drop_down_and_its_references(browser, tmp_path, monkeypatch):
+    """The stratification row's mixed layer depth drop-down offers the
+    definitions, the default first; the i beside it lists each with a
+    reference that opens in a new tab, and closes with Escape."""
+    from oceanval import stratification
+
+    page, _, _ = _open_window(browser, tmp_path, monkeypatch)
+    _continue(page)
+    strat = page.locator("#rows-point tr.is-stratification")
+    select = strat.locator("#mld-point")
+    labels = [d["label"] for d in stratification.MLD_DEFINITIONS.values()]
+    assert select.locator("option").all_text_contents()[0] == "Density: 0.01 kg m⁻³ above the surface"
+    assert sorted(select.locator("option").all_text_contents()) == sorted(labels)
+    assert select.input_value() == stratification.DEFAULT_MLD
+
+    info = strat.locator("details.strat__mld-help")
+    pop = info.locator(".opts__help-popover")
+    assert not pop.is_visible()
+    info.locator("summary").click()
+    assert pop.is_visible()
+    assert "Density: 0.01 kg m⁻³ above the surface (default)" in pop.locator("dt").all_text_contents()
+    links = pop.locator("a")
+    assert links.count() == len(stratification.MLD_DEFINITIONS)
+    expected = [d["reference"]["url"] for d in stratification.MLD_DEFINITIONS.values()]
+    assert sorted(links.nth(i).get_attribute("href") for i in range(links.count())) == sorted(expected)
+    for i in range(links.count()):
+        assert links.nth(i).get_attribute("target") == "_blank"
+        assert "noopener" in links.nth(i).get_attribute("rel")
+    page.keyboard.press("Escape")
+    assert not pop.is_visible()
+
+    # the choice is kept on the row
+    select.select_option("density_0.03")
+    assert select.input_value() == "density_0.03"

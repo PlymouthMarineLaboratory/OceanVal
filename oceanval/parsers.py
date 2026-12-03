@@ -7,6 +7,7 @@ import warnings
 from oceanval.session import session_info
 from oceanval.utils import loud_warning
 from oceanval import cmems, erddap, model_expr, obs_convert, user_recipes
+from oceanval.stratification import mld_definition
 from oceanval.sea_ice import OISST_LAND_MASK
 
 
@@ -1064,7 +1065,8 @@ class Validator:
                              binning = None,
                              recipe = None,
                              point_time_res = None,
-                             salinity_variable = None  ):
+                             salinity_variable = None,
+                             mld = None  ):
         """
 
         Add a point comparison variable to the Validator
@@ -1110,7 +1112,16 @@ class Validator:
         salinity_variable (str): For stratification only: the model's
         salinity, as model_variable is its temperature. Without it, the
         stratification from temperature alone is validated (the potential
-        energy anomaly of temperature and salinity is left out).
+        energy anomaly of temperature and salinity, and a mixed layer depth
+        from density, are left out).
+
+        mld (str): For stratification only: how the mixed layer depth is
+        defined, each as the first depth below 10 m where: "glorys12" (the
+        default), the potential density is more than 0.01 kg m-3 above that
+        at the surface, as Copernicus Marine's GLORYS12 reanalysis works it
+        out; "temperature", the temperature differs from that at 10 m by more
+        than 0.2 C; "density_0.03", the density is more than 0.03 kg m-3
+        above that at 10 m. All but "temperature" need the salinity.
 
         """
         if recipe is not None:
@@ -1182,6 +1193,10 @@ class Validator:
             )
         if salinity_variable is not None and name != STRATIFICATION:
             raise ValueError("salinity_variable is only for stratification")
+        if mld is not None and name != STRATIFICATION:
+            raise ValueError("mld is only for stratification")
+        if name == STRATIFICATION:
+            mld = mld_definition(mld)
 
         # check what is supplied is valid
         # name can only have str or numbers
@@ -1305,6 +1320,8 @@ class Validator:
             setattr(self, name, var)
             self[name].model_variable = model_variable
             self[name].salinity_variable = salinity_variable
+            if name == STRATIFICATION:
+                self[name].mld = mld
             self[name].sources = dict()
             self[name].gridded_comparisons = dict()
             self[name].point_comparisons = dict()
@@ -1320,6 +1337,11 @@ class Validator:
                 raise ValueError(
                     f"The salinity variable for {name} already exists as "
                     f"{getattr(self[name], 'salinity_variable', None)}, cannot change to {salinity_variable}"
+                )
+            if name == STRATIFICATION and getattr(self[name], "mld", mld) != mld:
+                raise ValueError(
+                    f"The mixed layer depth of {name} is already defined as {self[name].mld!r}, "
+                    f"cannot change to {mld!r}"
                 )
             if source_name in self[name].sources:
                 # ensure the value is the same
