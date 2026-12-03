@@ -37,6 +37,15 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   The pieces Analyze and Compare share: `analysis.Templates`, `prepare_book`, `write_page`, `link_report`.
   Tests that do not need the report use the `no_report` fixture (`tests/conftest.py`'s `no_book`, a
   stand-in for `InterimBook` that keeps the saved info).
+- **Report view and Gallery view** (2026-12-03, the user's choice): `InterimBook._bind` passes `gallery=True`, so the pages of
+  Analyze and Compare simulations (interim and final) have validate's two views, Gallery view the default
+  (`oceanval/report_gallery.py`, see [report-pipeline.md](report-pipeline.md)). **The gallery is grouped by the options picked**:
+  each option chunk's heading is `md("## Climatology", group="Map climatologies")`, the option's name as the window's tile gives it
+  (`KIND_TITLES` in `oceanval_app.html`), and an option is a group **even with one figure**. Layers and transects are not
+  sub-groups: each caption's short title names them, `md(caption, gallery=ap.gallery_title(layer, "annual mean"))` → "Surface:
+  annual mean" (`analysis.GALLERY_LAYERS`), "Transect 1: map". **A new option chunk needs `group=` on its `##` heading and a new
+  caption needs `gallery=`**: `tests/test_report_gallery.py` checks every caption of the analysis and comparison templates (whole
+  `md(...)` calls, multi-line ones too) and that each chunk's group is the window's name for its kind.
 - **The grid of the variables** (Analyze and Compare simulations' run, `renderAnalysisGrid` in `#progress-grid`, beside validate's
   `renderMatchupGrid`): a row per variable, a column per analysis **some variable has** (none for the others), then Time and Report.
   The run tells it through `prompts.tell` (`analysis._tell`: `analyses` with the rows' kinds and `simulations`, then

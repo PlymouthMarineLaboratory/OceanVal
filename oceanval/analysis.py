@@ -66,6 +66,15 @@ LAYER_TITLES = {
     "mean": "Water column: vertical mean",
     "integral": "Water column: depth integral",
 }
+# a layer as a figure's tile in the report's Gallery view names it (oceanval.report_gallery)
+GALLERY_LAYERS = {SURFACE: "Surface", BOTTOM: "Bottom", "mean": "Vertical mean", "integral": "Depth integral"}
+
+
+def gallery_title(layer, what):
+    """The short title of a figure of one layer, for its tile in the report's
+    Gallery view: "Surface: annual mean"."""
+    return f"{GALLERY_LAYERS[layer]}: {what}"
+
 
 # thickness for output on fixed depth levels
 Z_LEVEL = "z_level"

@@ -1,6 +1,6 @@
 # %% tags=["remove-input"]
 changes = first["map_changes"]
-md("## Map temporal changes")
+md("## Map temporal changes", group="Map temporal changes")
 
 # %% tags=["remove-input"]
 periods = changes["periods"]
@@ -51,5 +51,6 @@ for layer, saved in changes["layers"].items():
                 "The maps of the means of all the simulations share one colour scale, from the 2nd to the 98th percentile of all of them, "
                 "and the maps of the changes share another, symmetric about zero, in which red is an increase and blue a decrease."
             )
-        display(md(text + regridded_text(drawn.regridded)))
+        shows = {"absolute": "period means", "absolute_changes": "period means and changes", "changes": "historical mean and changes"}[changes["plot"]]
+        display(md(text + regridded_text(drawn.regridded), gallery=ap.gallery_title(layer, f"{shows}, {sim}")))
         i_figure += 1

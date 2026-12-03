@@ -951,8 +951,8 @@ def _write_offline_report_pages(
     raw_dir=None, banner=None, gallery=False,
 ):
     """Add the navigation (and the download buttons) to each notebook's HTML
-    page in output_dir/notebooks. With gallery, a validation report's pages
-    can also be seen as a gallery of their figures and tables
+    page in output_dir/notebooks. With gallery, the report's pages can also
+    be seen as a gallery of their figures and tables
     (oceanval.report_gallery).
 
     The pages are read from raw_dir, if given, rather than rewritten where

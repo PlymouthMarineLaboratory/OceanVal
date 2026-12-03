@@ -1,6 +1,6 @@
 # %% tags=["remove-input"]
 clim = first["climatology"]
-md("## Climatology")
+md("## Climatology", group="Map climatologies")
 
 # %% tags=["remove-input"]
 years = years_text(clim)
@@ -24,7 +24,8 @@ for layer, saved in clim["layers"].items():
             "The simulations share one colour scale, from the 2nd to the 98th percentile of both of them."
             + sr.difference_text(drawn.found)
             + sr.months_text(drawn.found)
-            + regridded_text(drawn.regridded)
+            + regridded_text(drawn.regridded),
+            gallery=ap.gallery_title(layer, "annual means and difference"),
         ))
         i_figure += 1
         drawn = sp.monthly_difference_maps(results_dir, variable, layer)
@@ -35,14 +36,16 @@ for layer, saved in clim["layers"].items():
             "Both simulations share one colour scale in every month, from the 2nd to the 98th percentile of both of them."
             + sr.difference_text(drawn.found)
             + sr.months_text(drawn.found, monthly=True)
-            + regridded_text(drawn.regridded)
+            + regridded_text(drawn.regridded),
+            gallery=ap.gallery_title(layer, "monthly means and difference"),
         ))
         i_figure += 1
         continue
     display(md(
         f"**Figure {i_figure}**: Annual mean {where} {name} ({layer_units}), {years}, in each simulation. "
         "The simulations share one colour scale, from the 2nd to the 98th percentile of all of them."
-        + regridded_text(drawn.regridded)
+        + regridded_text(drawn.regridded),
+        gallery=ap.gallery_title(layer, "annual means"),
     ))
     i_figure += 1
     for sim in sims:
@@ -51,6 +54,7 @@ for layer, saved in clim["layers"].items():
         display(md(
             f"**Figure {i_figure}**: Mean {where} {name} ({layer_units}) in each month of the year in **{sim}**, {years}. "
             "All months of all the simulations share one colour scale, from the 2nd to the 98th percentile of all of them."
-            + regridded_text(drawn.regridded)
+            + regridded_text(drawn.regridded),
+            gallery=ap.gallery_title(layer, f"monthly means, {sim}"),
         ))
         i_figure += 1

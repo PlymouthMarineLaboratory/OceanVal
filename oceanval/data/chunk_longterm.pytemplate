@@ -1,6 +1,6 @@
 # %% tags=["remove-input"]
 lt = entry["long_term"]
-md("## Long-term time series")
+md("## Long-term time series", group="Long-term time series")
 
 # %% tags=["remove-input"]
 years = years_text(lt)
@@ -18,7 +18,7 @@ if not globals().get("regions_mapped", False) and info.get("subregions"):
     drawn = ap.region_map(results_dir)
     if drawn:
         ap.show(drawn, figure_code, f"Figure {i_figure} on the {name} page")
-        display(md(f"**Figure {i_figure}**: The regions the time series are taken over."))
+        display(md(f"**Figure {i_figure}**: The regions the time series are taken over.", gallery="Regions"))
         i_figure += 1
     regions_mapped = True
 
@@ -40,7 +40,8 @@ for layer, saved in lt["layers"].items():
     display(md(
         f"**Figure {i_figure}**: {series_what(lt, saved)} {where} {name} ({layer_units}), {years}"
         + (" over the model's domain and each of its regions." if lt["regions"] else " over the model's domain.")
-        + open_circles + gaps
+        + open_circles + gaps,
+        gallery=ap.gallery_title(layer, "domain and regional means" if lt["regions"] else "domain mean"),
     ))
     i_figure += 1
     # the total over the domain in each year, with the published ranges (long_term's total)
@@ -56,7 +57,8 @@ for layer, saved in lt["layers"].items():
             f"**Figure {i_figure}**: Total {where} {name} over the model's domain in each year, {years}, in {total['units']}: "
             + ("the depth integral summed over the area, an inventory." if total["kind"] == "inventory" else "the flux summed over the area, as a rate for the year.")
             + (f" The grey bands are the published ranges of the global total: {ranges}." if ranges else "")
-            + " A regional model's total is over its domain only."
+            + " A regional model's total is over its domain only.",
+            gallery=ap.gallery_title(layer, "total over the domain"),
         ))
         i_figure += 1
     drawn = ap.station_plot(results_dir, variable, "long_term", layer)
@@ -65,10 +67,12 @@ for layer, saved in lt["layers"].items():
         caption = drawn.found.get("caption")
         if caption:
             display(md(
-                f"**Figure {i_figure}**: {series_what(lt, saved)} {where} {name} ({layer_units}), {years}, at {caption}."
+                f"**Figure {i_figure}**: {series_what(lt, saved)} {where} {name} ({layer_units}), {years}, at {caption}.",
+                gallery=ap.gallery_title(layer, "stations"),
             ))
         else:
             display(md(
-                f"**Figure {i_figure}**: {series_what(lt, saved)} {where} {name} ({layer_units}), {years}, in the model cell nearest each station."
+                f"**Figure {i_figure}**: {series_what(lt, saved)} {where} {name} ({layer_units}), {years}, in the model cell nearest each station.",
+                gallery=ap.gallery_title(layer, "stations"),
             ))
         i_figure += 1

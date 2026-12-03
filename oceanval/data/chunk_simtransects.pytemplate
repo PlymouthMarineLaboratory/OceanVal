@@ -1,6 +1,6 @@
 # %% tags=["remove-input"]
 tr = first["transects"]
-md("## Transects")
+md("## Transects", group="Analyse transects")
 
 # %% tags=["remove-input"]
 count = len(tr["lines"])
@@ -31,7 +31,7 @@ for line in tr["lines"]:
         display(md("There are no values along this transect in " + sr.join_words(f"**{sim}**" for sim in nothing) + ": it is on land, or outside the model's domain."))
     drawn = sp.transect_map(results_dir, variable, number)
     sp.show(drawn, figure_code, f"Figure {i_figure} on the {name} page")
-    display(md(f"**Figure {i_figure}**: Transect {number}, which runs {line['description']}."))
+    display(md(f"**Figure {i_figure}**: Transect {number}, which runs {line['description']}.", gallery=f"Transect {number}: map"))
     i_figure += 1
     for option, saved in line["options"].items():
         text = sp.transect_text(results_dir, variable, number, option)
@@ -53,7 +53,7 @@ for line in tr["lines"]:
             "monthly_sections": " A block of panels for each simulation, a panel for each month, all on one colour scale.",
             "heatmaps": " A panel for each simulation, on one colour scale.",
         }[drawn.found["kind"]]
-        display(md(f"**Figure {i_figure}**: {text['caption']}{share}{extra}"))
+        display(md(f"**Figure {i_figure}**: {text['caption']}{share}{extra}", gallery=f"Transect {number}: {text['title']}"))
         i_figure += 1
         # with exactly two simulations, the first minus the second
         difference = sp.transect_figure(results_dir, variable, number, option, difference=True)
@@ -63,6 +63,7 @@ for line in tr["lines"]:
             sp.show(difference, figure_code, f"Figure {i_figure} on the {name} page")
             display(md(
                 f"**Figure {i_figure}**: {text['caption']} Shown is {difference.found['difference']}, on a colour scale that is symmetric about zero. "
-                "Only places with values in both simulations are shown." + extra
+                "Only places with values in both simulations are shown." + extra,
+                gallery=f"Transect {number}: {text['title']}, difference",
             ))
             i_figure += 1

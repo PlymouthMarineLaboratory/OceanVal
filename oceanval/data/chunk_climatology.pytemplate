@@ -1,6 +1,6 @@
 # %% tags=["remove-input"]
 clim = entry["climatology"]
-md("## Climatology")
+md("## Climatology", group="Map climatologies")
 
 # %% tags=["remove-input"]
 years = years_text(clim)
@@ -20,7 +20,8 @@ for layer, saved in clim["layers"].items():
     display(md(
         f"**Figure {i_figure}**: Annual mean {where} {name} ({layer_units}), {years}. "
         "The colours run from the 2nd to the 98th percentile of the map, and arrows show that values go beyond them."
-        + regridded_text(drawn.regridded)
+        + regridded_text(drawn.regridded),
+        gallery=ap.gallery_title(layer, "annual mean"),
     ))
     i_figure += 1
     drawn = ap.monthly_maps(results_dir, variable, layer)
@@ -28,6 +29,7 @@ for layer, saved in clim["layers"].items():
     display(md(
         f"**Figure {i_figure}**: Mean {where} {name} ({layer_units}) in each month of the year, {years}. "
         "All months share one colour scale, from the 2nd to the 98th percentile of all of them."
-        + regridded_text(drawn.regridded)
+        + regridded_text(drawn.regridded),
+        gallery=ap.gallery_title(layer, "monthly means"),
     ))
     i_figure += 1

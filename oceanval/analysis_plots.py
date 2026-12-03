@@ -34,7 +34,7 @@ import xarray as xr
 from matplotlib.colors import to_hex
 
 from oceanval import extent
-from oceanval.analysis import PEAK_DAY, PEAK_VALUE, load
+from oceanval.analysis import PEAK_DAY, PEAK_VALUE, gallery_title, load  # noqa: F401 (gallery_title: the report's)
 from oceanval.figure_code import (  # noqa: F401 (the analysis report's figures use them)
     COPY_LABEL,
     COPY_SCRIPT,

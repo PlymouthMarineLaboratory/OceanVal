@@ -1,6 +1,6 @@
 # %% tags=["remove-input"]
 tr = entry["transects"]
-md("## Transects")
+md("## Transects", group="Analyse transects")
 
 # %% tags=["remove-input"]
 count = len(tr["lines"])
@@ -28,7 +28,7 @@ for line in tr["lines"]:
         continue
     drawn = ap.transect_map(results_dir, variable, number)
     ap.show(drawn, figure_code, f"Figure {i_figure} on the {name} page")
-    display(md(f"**Figure {i_figure}**: Transect {number}, which runs {line['description']}."))
+    display(md(f"**Figure {i_figure}**: Transect {number}, which runs {line['description']}.", gallery=f"Transect {number}: map"))
     i_figure += 1
     for option, saved in line["options"].items():
         text = ap.transect_text(entry, number, option)
@@ -42,5 +42,5 @@ for line in tr["lines"]:
             continue
         ap.show(drawn, figure_code, f"Figure {i_figure} on the {name} page")
         extra = " Grey shows land, or where there are no values." if drawn.found["kind"] in ("months", "section", "heatmap", "heatmaps") else ""
-        display(md(f"**Figure {i_figure}**: {text['caption']}{extra}"))
+        display(md(f"**Figure {i_figure}**: {text['caption']}{extra}", gallery=f"Transect {number}: {text['title']}"))
         i_figure += 1

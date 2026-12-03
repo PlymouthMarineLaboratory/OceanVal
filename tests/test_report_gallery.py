@@ -1,5 +1,7 @@
-"""The validation report's Report view and Gallery view (oceanval.report_gallery):
-a tile for each figure and table, opened with its caption in a pop-out."""
+"""A report's Report view and Gallery view (oceanval.report_gallery): a tile for
+each figure and table, opened with its caption in a pop-out, in the reports of
+validate() and of analyze() and compare_simulations(), whose gallery is grouped
+by the options picked."""
 
 import os
 
@@ -43,7 +45,11 @@ def test_the_two_views_in_a_browser(browser, pages):
         page.goto(f"file://{pages / 'one.html'}")
         switch = page.locator(".oceanval-sidebar .ov-view-switch button")
         assert switch.all_text_contents() == ["Report view", "Gallery view"]
-        # Report view first: the page as it is
+        # Gallery view first, as nothing has been chosen
+        assert switch.nth(1).get_attribute("aria-pressed") == "true"
+        assert page.is_visible("#ov-gallery") and not page.locator("main > .jp-Cell img").first.is_visible()
+        # Report view is the page as it is
+        switch.nth(0).click()
         assert switch.nth(0).get_attribute("aria-pressed") == "true"
         assert page.is_hidden("#ov-gallery") and page.locator("main > .jp-Cell img").first.is_visible()
         switch.nth(1).click()
@@ -98,7 +104,30 @@ def test_the_two_views_in_a_browser(browser, pages):
         assert page.is_visible("#ov-gallery")
         page.locator(".ov-view-switch button").nth(0).click()
         assert page.is_hidden("#ov-gallery")
+        # Report view, once chosen, holds on the next page
+        page.goto(f"file://{pages / 'one.html'}")
+        assert page.is_hidden("#ov-gallery") and page.locator("main > .jp-Cell img").first.is_visible()
         assert errors == []
+    finally:
+        page.close()
+
+
+def test_a_page_with_no_figures_opens_in_report_view(browser, tmp_path):
+    # nothing chosen: a page with no figure or table has nothing for a gallery, so its text shows;
+    # a chosen Gallery view is still kept
+    text = PAGE.split("<div class=\"jp-Cell\"><div class=\"jp-OutputArea-child\"><div class=\"jp-RenderedMarkdown\"><h2>Maps")[0]
+    head = report_gallery.style() + report_gallery.script()
+    (tmp_path / "text.html").write_text(
+        (text + "<div class=\"jp-Cell\"><p>Only words.</p></div></main></body></html>").format(head=head, pixel=PIXEL)
+    )
+    page = browser.new_page()
+    try:
+        page.goto(f"file://{tmp_path / 'text.html'}")
+        assert page.locator(".ov-view-switch button").nth(0).get_attribute("aria-pressed") == "true"
+        assert page.is_hidden("#ov-gallery") and page.is_visible("text=Only words.")
+        page.locator(".ov-view-switch button").nth(1).click()
+        page.goto(f"file://{tmp_path / 'text.html'}")
+        assert page.is_visible("#ov-gallery")
     finally:
         page.close()
 
@@ -144,7 +173,63 @@ def test_a_tall_figure_scrolls_in_the_pop_out(browser, tmp_path):
         page.close()
 
 
-def test_only_a_validation_report_has_the_gallery(tmp_path):
+# an analysis's page: each section is an option the user picked, its heading marked with the option's name as
+# the oceanval window gives it (md(..., group=...)); an option of one figure, one of two, and a section of one
+# figure that is not an option (as the community page's are)
+ANALYSIS_PAGE = """<!doctype html><html><head><title>t</title>{head}</head>
+<body class="jp-Notebook"><aside class="oceanval-sidebar"><div class="oceanval-nav-sections"></div></aside><main>
+<div class="jp-Cell"><div class="jp-OutputArea-child"><h1>Chlorophyll</h1></div></div>
+<div class="jp-Cell"><div class="jp-OutputArea-child"><div class="jp-RenderedMarkdown"><h2 id="Long-term-time-series">Long-term time series<span class="ov-gallery-group" data-title="Long-term time series"></span>¶</h2></div></div></div>
+<div class="jp-Cell"><div class="jp-OutputArea-child"><img src="data:image/png;base64,{pixel}"></div>
+<div class="jp-OutputArea-child"><div class="jp-RenderedMarkdown"><p><strong>Figure 1</strong>: Annual mean.<span class="ov-gallery-title" data-title="Surface: domain mean"></span></p></div></div></div>
+<div class="jp-Cell"><div class="jp-OutputArea-child"><div class="jp-RenderedMarkdown"><h2 id="Climatology">Climatology<span class="ov-gallery-group" data-title="Map climatologies"></span>¶</h2></div></div></div>
+<div class="jp-Cell"><div class="jp-OutputArea-child"><div class="jp-RenderedMarkdown"><h3>Surface</h3></div></div>
+<div class="jp-OutputArea-child"><img src="data:image/png;base64,{pixel}"></div>
+<div class="jp-OutputArea-child"><div class="jp-RenderedMarkdown"><p><strong>Figure 2</strong>: Annual mean.<span class="ov-gallery-title" data-title="Surface: annual mean"></span></p></div></div>
+<div class="jp-OutputArea-child"><img src="data:image/png;base64,{pixel}"></div>
+<div class="jp-OutputArea-child"><div class="jp-RenderedMarkdown"><p><strong>Figure 3</strong>: Monthly means.<span class="ov-gallery-title" data-title="Surface: monthly means"></span></p></div></div></div>
+<div class="jp-Cell"><div class="jp-OutputArea-child"><div class="jp-RenderedMarkdown"><h2>Mean seasonal cycle</h2></div></div>
+<div class="jp-OutputArea-child"><img src="data:image/png;base64,{pixel}"></div>
+<div class="jp-OutputArea-child"><div class="jp-RenderedMarkdown"><p><strong>Figure 4</strong>: The shares.<span class="ov-gallery-title" data-title="Shares through the year"></span></p></div></div></div>
+</main></body></html>"""
+
+
+def test_an_analysis_gallery_is_grouped_by_the_options_picked(browser, tmp_path):
+    (tmp_path / "analysis.html").write_text(
+        ANALYSIS_PAGE.format(head=report_gallery.style() + report_gallery.script(), pixel=PIXEL)
+    )
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    try:
+        page.goto(f"file://{tmp_path / 'analysis.html'}")
+        assert page.is_visible("#ov-gallery")
+        # each option is a group named as the window names it, even with one figure; a section that is not an
+        # option is grouped as a validation report's is, so its one figure is a plain tile
+        groups = page.locator(".ov-group")
+        assert groups.locator(".ov-group__title").all_text_contents() == ["Long-term time series", "Map climatologies"]
+        assert groups.nth(0).locator(".ov-tile__title").all_text_contents() == ["Surface: domain mean"]
+        assert groups.nth(1).locator(".ov-tile__title").all_text_contents() == ["Surface: annual mean", "Surface: monthly means"]
+        assert page.locator("#ov-gallery > .ov-tile .ov-tile__label").all_text_contents() == ["Figure 4"]
+        # each group in a colour of its own
+        assert groups.nth(0).evaluate("g => getComputedStyle(g).borderLeftColor") != groups.nth(1).evaluate(
+            "g => getComputedStyle(g).borderLeftColor"
+        )
+        # the pop-out names the option the figure is from
+        groups.nth(1).locator(".ov-tile").nth(1).click()
+        assert page.text_content("#ov-dialog-title") == "Figure 3: Surface: monthly means"
+        assert page.text_content(".ov-dialog__section") == "Map climatologies"
+        page.keyboard.press("Escape")
+        # Report view is the page as it is, its headings as they were written
+        page.locator(".ov-view-switch button").nth(0).click()
+        assert page.is_hidden("#ov-gallery")
+        assert page.locator("main h2").first.text_content() == "Long-term time series¶"
+        assert errors == []
+    finally:
+        page.close()
+
+
+def test_only_gallery_true_adds_the_views(tmp_path):
     import nbformat
 
     import oceanval
@@ -168,20 +253,88 @@ def test_a_caption_carries_its_gallery_title_as_an_empty_marker():
     assert md("Some text.").data == "Some text."
 
 
-def test_the_gridded_report_captions_have_gallery_titles():
-    # every figure and table caption of a validation report's gridded page gives its tile a short title
+def test_an_options_heading_carries_its_name_as_an_empty_marker():
+    from oceanval.tidiers import md
+
+    assert md("## Climatology", group="Map climatologies").data == (
+        '## Climatology<span class="ov-gallery-group" data-title="Map climatologies"></span>'
+    )
+    assert md("## Climatology").data == "## Climatology"
+
+
+def _template_sources(notebooks):
+    """The text of the notebooks (in oceanval/data), and of the chunks they use."""
     import json
     import re
     from importlib.resources import files
 
     data = files("oceanval").joinpath("data")
-    chunks = re.findall(r'"(chunk_[a-z]+)', data.joinpath("gridded_template.ipynb").read_text())
-    sources = ["".join(cell["source"]) for cell in json.loads(data.joinpath("gridded_template.ipynb").read_text())["cells"]]
-    sources += [data.joinpath(f"{chunk}.pytemplate").read_text() for chunk in set(chunks)]
-    missing = []
-    for source in sources:
-        for line in source.split("\n"):
-            if re.search(r"md\(f?\"\*\*(Figure|Table) \{", line) and "gallery=" not in line:
-                missing.append(line.strip()[:90])
+    sources = []
+    chunks = set()
+    for notebook in notebooks:
+        text = data.joinpath(notebook).read_text()
+        chunks.update(re.findall(r'"(chunk_[a-z]+)', text))
+        sources += ["".join(cell["source"]) for cell in json.loads(text)["cells"]]
+    sources += [data.joinpath(f"{chunk}.pytemplate").read_text() for chunk in sorted(chunks)]
+    return sources
+
+
+def _md_calls(source):
+    """The text of each md(...) call in source, however many lines it takes."""
+    import re
+
+    calls = []
+    for match in re.finditer(r"\bmd\(", source):
+        depth, at = 1, match.end()
+        while depth and at < len(source):
+            depth += {"(": 1, ")": -1}.get(source[at], 0)
+            at += 1
+        calls.append(source[match.start():at])
+    return calls
+
+
+def _analysis_notebooks():
+    from oceanval import analysis, sim_report
+
+    notebooks = []
+    for templates in (analysis.Templates(), sim_report.templates()):
+        notebooks += [templates.overview, templates.template, *templates.pages.values()]
+    return notebooks
+
+
+@pytest.mark.parametrize("report", ["gridded", "analysis"])
+def test_the_report_captions_have_gallery_titles(report):
+    # every figure and table caption gives its tile a short title: those of a validation report's gridded
+    # page, and those of the reports of analyze() and compare_simulations()
+    import re
+
+    notebooks = ["gridded_template.ipynb"] if report == "gridded" else _analysis_notebooks()
+    sources = _template_sources(notebooks)
+    calls = [call for source in sources for call in _md_calls(source)]
+    captions = [call for call in calls if re.search(r"\"\*\*(Figure|Table) \{", call)]
+    assert captions
+    missing = [" ".join(call.split())[:90] for call in captions if "gallery=" not in call]
     assert missing == []
-    assert any("md(regional_summary, gallery=" in source for source in sources)
+    if report == "gridded":
+        assert any("md(regional_summary, gallery=" in source for source in sources)
+    else:
+        # a caption put together before md() is given its title too
+        assert sum("md(text + regridded_text(drawn.regridded), gallery=" in source for source in sources) == 2
+
+
+def test_each_analysis_option_is_named_as_the_window_names_it():
+    # each option's section heading carries the name of its tile in the oceanval window, so the
+    # gallery's groups are the options picked
+    import re
+    from importlib.resources import files
+
+    from oceanval import analysis, sim_report
+
+    app = files("oceanval").joinpath("data", "oceanval_app.html").read_text()
+    titles = dict(re.findall(r'(\w+): "([^"]+)"', re.search(r"const KIND_TITLES = \{([^}]*)\}", app).group(1)))
+    data = files("oceanval").joinpath("data")
+    for chunks in (analysis.CHUNKS, sim_report.CHUNKS):
+        assert set(chunks) <= set(titles)
+        for kind, chunk in chunks.items():
+            headings = re.findall(r'md\("## [^"]+"(?:, group="([^"]*)")?\)', data.joinpath(f"{chunk}.pytemplate").read_text())
+            assert headings == [titles[kind]], (chunk, headings)

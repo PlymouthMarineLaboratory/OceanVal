@@ -136,10 +136,13 @@ def md_basic(x):
 
     return md_markdown(x)
 
-def md(x, number = False, gallery = None):
+def md(x, number = False, gallery = None, group = None):
     """The text as Markdown, tidied. gallery, a figure's or table's short title,
     is put after a caption as an empty marker that Gallery view reads for its
-    tile (oceanval.report_gallery); being empty, it shows nowhere else."""
+    tile (oceanval.report_gallery); being empty, it shows nowhere else. group,
+    on a section's "## " heading, is the name of the option it shows (an
+    analysis's "Map climatologies"), put in the heading as an empty marker:
+    Gallery view makes the section a group of that name, even with one figure."""
     x = CELSIUS_IN_BRACKETS.sub(r"\1°C\2", x)
 
     #model - observation
@@ -197,6 +200,8 @@ def md(x, number = False, gallery = None):
 
     if gallery:
         x = x + f'<span class="ov-gallery-title" data-title="{html.escape(gallery, quote=True)}"></span>'
+    if group:
+        x = x + f'<span class="ov-gallery-group" data-title="{html.escape(group, quote=True)}"></span>'
 
     return md_markdown(x)
 

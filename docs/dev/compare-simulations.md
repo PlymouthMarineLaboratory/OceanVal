@@ -64,7 +64,9 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   a panel for each simulation on **one colour scale**; series are lines coloured by simulation, **a panel for each
   series** (domain, each region, each station); transects are lines coloured by simulation, or a panel each. The report
   is Analyze's `InterimBook` with its own `analysis.Templates` (`sim_report.templates()`, `simcompare_*.ipynb`,
-  `chunk_sim*.pytemplate`: chunk names are letters only).
+  `chunk_sim*.pytemplate`: chunk names are letters only), so it has Analyze's Report view and Gallery view, grouped by the
+  options picked: each `chunk_sim*` heading takes the same `group=` as its Analyze twin, and each caption a `gallery=` short
+  title (a per-simulation figure's names the simulation, "Surface: monthly means, Base run"); see [analyze.md](analyze.md).
 - **Grid unification** (`oceanval/sim_unify.py`): `unify={"lon","lat","res"}` (nctoolkit `to_latlon`) or `{"baseline": name}`,
   either with an optional `"regrid"` (`sim_unify.METHODS`: bil, nn, dis, con; kept in the dict only when given, bilinear if not;
   `sim_unify.METHODS` is the one list, `grid_align` uses it) (`regrid`, the baseline itself untouched;

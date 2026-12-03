@@ -1,10 +1,11 @@
-"""The validation report's two views of a page: Report view, the page as it is,
-and Gallery view, a tile for each figure and table that opens it, with its
-caption, in a pop-out.
+"""A report's two views of a page: Report view, the page as it is, and Gallery
+view, a tile for each figure and table that opens it, with its caption, in a
+pop-out.
 
 Two buttons at the top of the sidebar, the report's top left, switch between
 them; the choice is kept in the browser (localStorage), so it holds from page
-to page, and Report view is the default.
+to page. Gallery view is the default (Report view, if nothing was chosen and the
+page has no figure or table to show).
 
 The gallery is made by the page's own script from what is on the page, so
 each figure is on the page once and both views show the same one (a page opened
@@ -17,12 +18,17 @@ md(..., gallery=...) (oceanval.tidiers) puts after the caption, or else by the
 caption's first sentence. A section with two or more figures and tables is a
 group: its heading, the section's question, comes once before its tiles, and
 the group is coloured (a colour of GROUP_COLOURS each, in turn). A section's
-only figure is a plain tile. The PDF and Word exports are made from the page
-without this, so they are unchanged (the empty marker shows nothing there).
+only figure is a plain tile, except in an analysis: there each section is an
+option the user picked, its h2 carrying an empty <span class="ov-gallery-group"
+data-title="Map climatologies"> (md(..., group=...)), and the group is named by
+it and made even for one figure, so each figure says which option it is. The
+PDF and Word exports are made from the page without this, so they are
+unchanged (the empty markers show nothing there).
 
-_write_offline_report_pages puts style() and script() in the pages of
-validate()'s report and its interim report (gallery=True), not in those of
-analyze() and compare_simulations().
+_write_offline_report_pages puts style() and script() in the pages
+(gallery=True) of the reports of validate() and compare(), validate()'s interim
+report, and those of analyze() and compare_simulations()
+(oceanval.analysis_report).
 """
 
 # the colours of the report's sidebar (see oceanval._offline_report_style)
@@ -128,12 +134,18 @@ _SCRIPT = r"""
 
   // the page's figures and tables: what comes before each caption, since the last caption or heading
   function items(main) {
-    var found = [], pending = [], heading = "", section = 0;
+    var found = [], pending = [], heading = "", section = 0, option = false;
     var children = main.querySelectorAll(".jp-OutputArea-child");
     for (var i = 0; i < children.length; i++) {
       var child = children[i];
       var h2 = child.querySelector("h2");
-      if (h2) { heading = h2.textContent.replace(/¶/g, "").trim(); section++; pending = []; continue; }
+      if (h2) {
+        // an analysis's section is named by the option it shows (md(..., group=...))
+        var marker = h2.querySelector(".ov-gallery-group");
+        option = !!(marker && marker.getAttribute("data-title"));
+        heading = option ? marker.getAttribute("data-title").trim() : h2.textContent.replace(/¶/g, "").trim();
+        section++; pending = []; continue;
+      }
       var strong = child.querySelector(".jp-RenderedMarkdown p > strong:first-child");
       var match = strong && CAPTION.exec(strong.textContent.trim());
       if (match) {
@@ -143,7 +155,7 @@ _SCRIPT = r"""
         });
         if (shown.length) {
           found.push({ kind: kind, label: kind + " " + match[2], title: shortTitle(child), heading: heading,
-            section: section, nodes: shown, caption: child });
+            section: section, option: option, nodes: shown, caption: child });
         }
         pending = [];
         continue;
@@ -224,13 +236,14 @@ _SCRIPT = r"""
       tile.addEventListener("click", function () { open(item, tile); });
       return tile;
     }
-    // a section with two or more is a group, its question once before its tiles, in a colour of its own
+    // a section with two or more is a group, its question once before its tiles, in a colour of its own;
+    // an analysis's option is a group even with one, so its figures always say which option they are
     var groups = 0;
     for (var start = 0; start < found.length;) {
       var end = start;
       while (end < found.length && found[end].section === found[start].section) end++;
       var run = found.slice(start, end);
-      if (run.length > 1 && run[0].heading) {
+      if ((run.length > 1 || run[0].option) && run[0].heading) {
         var group = el("div", { class: "ov-group ov-group--" + (groups++ % GROUP_COUNT), role: "group", "aria-label": run[0].heading }, [
           el("h3", { class: "ov-group__title", text: run[0].heading }),
           el("div", { class: "ov-group__tiles" }, run.map(tileOf)),
@@ -259,7 +272,8 @@ _SCRIPT = r"""
     }
     report.addEventListener("click", function () { save("report"); show("report"); });
     tiles.addEventListener("click", function () { save("gallery"); show("gallery"); });
-    show(saved() === "gallery" ? "gallery" : "report");
+    // Gallery view unless Report view was chosen; a page with no figures or tables has nothing for a gallery
+    show(saved() === "report" || (saved() !== "gallery" && !found.length) ? "report" : "gallery");
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);

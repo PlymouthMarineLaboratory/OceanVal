@@ -276,6 +276,8 @@ class InterimBook:
             [os.path.join(self.notebooks_dir, f"{stem}.ipynb") for stem in stems],
             raw_dir=self.raw_dir,
             banner=None if complete else _banner(self.what, len(self.pages), self.expected, stopped),
+            # Report view and Gallery view, as validate's report has, the gallery grouped by the options picked
+            gallery=True,
         )
         first = stems[0]
         self.landing = os.path.join(self.html_dir, "notebooks", f"{first}.html")

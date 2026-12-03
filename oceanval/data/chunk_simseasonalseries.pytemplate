@@ -1,6 +1,6 @@
 # %% tags=["remove-input"]
 sea = first["seasonal"]
-md("## Seasonal cycles")
+md("## Seasonal cycles", group="Seasonal cycles")
 
 # %% tags=["remove-input"]
 years = years_text(sea)
@@ -16,7 +16,7 @@ if not globals().get("regions_mapped", False) and info.get("subregions"):
     drawn = sp.region_map(results_dir)
     if drawn:
         sp.show(drawn, figure_code, f"Figure {i_figure} on the {name} page")
-        display(md(f"**Figure {i_figure}**: The regions the time series are taken over."))
+        display(md(f"**Figure {i_figure}**: The regions the time series are taken over.", gallery="Regions"))
         i_figure += 1
     regions_mapped = True
 
@@ -30,7 +30,8 @@ for layer, saved in sea["layers"].items():
     display(md(
         f"**Figure {i_figure}**: The mean seasonal cycle of {where} {name} ({layer_units}): the mean of each month of the year over {years}"
         + (", over the full domain and each of its regions" if sea["regions"] else ", over the full domain")
-        + ", a line for each simulation."
+        + ", a line for each simulation.",
+        gallery=ap.gallery_title(layer, "domain and regional means" if sea["regions"] else "domain mean"),
     ))
     i_figure += 1
     drawn = sp.station_plot(results_dir, variable, "seasonal", layer)
@@ -39,10 +40,12 @@ for layer, saved in sea["layers"].items():
         caption = drawn.found.get("caption")
         if caption:
             display(md(
-                f"**Figure {i_figure}**: The mean seasonal cycle of {where} {name} ({layer_units}): the mean of each month of the year over {years}, at {caption}, a line for each simulation."
+                f"**Figure {i_figure}**: The mean seasonal cycle of {where} {name} ({layer_units}): the mean of each month of the year over {years}, at {caption}, a line for each simulation.",
+                gallery=ap.gallery_title(layer, "stations"),
             ))
         else:
             display(md(
-                f"**Figure {i_figure}**: The mean seasonal cycle of {where} {name} ({layer_units}): the mean of each month of the year over {years}, in the model cell nearest each station, a line for each simulation."
+                f"**Figure {i_figure}**: The mean seasonal cycle of {where} {name} ({layer_units}): the mean of each month of the year over {years}, in the model cell nearest each station, a line for each simulation.",
+                gallery=ap.gallery_title(layer, "stations"),
             ))
         i_figure += 1

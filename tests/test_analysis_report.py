@@ -221,7 +221,12 @@ def test_the_report_of_analyze(daily, tmp_path, monkeypatch):
         assert BANNER not in text and "Traceback" not in text
         # the navigation to every page
         assert all(f'href="{other}"' in text for other in pages)
+        # Report view and Gallery view (oceanval.report_gallery), as validate's report has
+        assert "ov-view-switch" in text
     chlorophyll = read(os.path.join(pages_of(folder), "001_chlorophyll.html"))
+    # the gallery's groups are the options picked, named as the oceanval window names them
+    assert 'Phenology<span class="ov-gallery-group" data-title="Map phenologies"></span>' in chlorophyll
+    assert 'data-title="Day of the seasonal peak"' in chlorophyll
     # only what was chosen: phenology, but no climatology
     assert "Phenology" in chlorophyll and "Climatology" not in chlorophyll
     assert "Day of the year of the seasonal peak" in chlorophyll and "Figure 3" in chlorophyll
@@ -275,6 +280,11 @@ def test_the_report_of_compare_simulations(daily, tmp_path):
     for page in pages:
         text = read(os.path.join(pages_of(folder), page))
         assert "Traceback" not in text and BANNER not in text
+        # Report view and Gallery view, its groups the options picked
+        assert "ov-view-switch" in text
+    temperature = read(os.path.join(pages_of(folder), "001_temperature.html"))
+    assert 'Climatology<span class="ov-gallery-group" data-title="Map climatologies"></span>' in temperature
+    assert 'data-title="Surface: annual means and difference"' in temperature
     assert os.path.realpath(os.path.join(folder, sim_compare.REPORT_LINK)) == os.path.realpath(landing)
     # each simulation's results say what they are, as analyze()'s do
     for key in ("base_run", "again"):
