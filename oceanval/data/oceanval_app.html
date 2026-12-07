@@ -5968,7 +5968,7 @@
   // matchup alone and on the report options to validate as well
   const SUBSET_BOXES = ["lon_min", "lon_max", "lat_min", "lat_max"];
   const MISSING_BOXES = ["missing_from", "missing_to"];
-  const SUBSET_HINT = "Optional: only simulation output and observations inside this box are matched up. Empty: the whole domain.";
+  const SUBSET_HINT = "Optional: only simulation output and observations inside this box are matched up.";
   // 0 to 0 is assumed for a NEMO-ERSEM simulation, until it is changed
   function assumeMissing(form) {
     if (state.nemo_ersem && MISSING_BOXES.every((name) => !String(form[name] || "").trim())) {

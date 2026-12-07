@@ -5573,7 +5573,7 @@ def test_the_window_in_a_browser(browser, tmp_path, monkeypatch):
         assert page.is_visible("#f-missing_from") and page.is_visible("#f-lon_min")
         cores_y = page.locator("#f-cores").bounding_box()["y"]
         assert cores_y < page.locator("#f-missing_from").bounding_box()["y"] < page.locator("#f-lon_min").bounding_box()["y"]
-        assert "Empty: the whole domain." in page.text_content("#m-subset")
+        assert page.text_content("#m-subset").strip().endswith("inside this box are matched up.")
         assert [button.text_content() for button in page.locator("#actions button").all()] == ["Match up"]
         assert page.is_enabled("#back-open")
         assert page.is_disabled("#output-run")
@@ -8302,7 +8302,7 @@ def test_going_back_keeps_what_was_entered_in_a_browser(browser, tmp_path, monke
         page.click("#v-next")
         assert page.is_visible("#v-missing_from") and page.is_hidden("#v-cores")
         assert page.text_content("#v-subset-legend") == "Do you want a spatial subset?"
-        assert "Empty: the whole domain." in page.text_content("#vm-subset")
+        assert page.text_content("#vm-subset").strip().endswith("inside this box are matched up.")
         page.fill("#v-missing_from", "0")
         page.check("#v-pdf")
         page.select_option("#v-subregions", "global")
