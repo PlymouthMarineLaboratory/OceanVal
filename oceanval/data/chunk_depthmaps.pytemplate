@@ -1,6 +1,7 @@
 # %% tags=["remove-cell"]
 # maps of the matchup through the water column at fixed depths (the gap report's option 1):
-# validate()'s map_depths, by default 200 m and 500 m for oxygen and 500 m for the rest. Each is
+# validate()'s map_depths (a list for every variable, or a dict of lists by variable), by
+# default 200 m and 500 m for oxygen and 500 m for the rest. Each is
 # the observations' level nearest the depth, of the annual mean of the monthly climatology, worked
 # out and drawn by nctoolkit
 from oceanval import depths as depth_helpers, skill

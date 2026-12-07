@@ -338,8 +338,9 @@ def default_validate_form():
         "transect_end_lon": "",
         "transect_end_lat": "",
         "depth_bins": default_depth_boxes(),
-        # validate's map_depths, as typed (e.g. "200, 1000"): empty for its defaults
-        "map_depths": "",
+        # validate's map_depths, from the maps at depth page: the rows changed, each variable's
+        # depths as typed (e.g. {"oxygen": ["200", "1000"]}); a variable not in it keeps its defaults
+        "map_depths": {},
         # the matchups listed whose ticks were taken off, by their
         # "variable/source": any others, as of matchups found later, are ticked
         "unticked": [],
@@ -471,6 +472,8 @@ def _form(form, defaults):
             if isinstance(value, bool)
             else _keys(form.get(name, value))
             if name in KEY_LISTS
+            else _map_depth_rows(form.get(name, value))
+            if name == "map_depths"
             else _omit_each(form.get(name, value))
             if isinstance(value, dict)
             else _pairs(form.get(name, value))
@@ -495,6 +498,19 @@ def _omit_each(sent):
         key.strip(): _keys(ids)
         for key, ids in sent.items()
         if isinstance(key, str) and key.strip() and _keys(ids)
+    }
+
+
+def _map_depth_rows(sent):
+    """The maps at depth page's rows, as the page sent them: each variable's
+    depths as typed, by the variable, kept even if empty (no maps of it). Anything
+    else sent, such as the box of an older version, is left out."""
+    if not isinstance(sent, dict):
+        return {}
+    return {
+        key.strip(): [str(box).strip() for box in boxes if isinstance(box, (str, int, float)) and str(box).strip()]
+        for key, boxes in sent.items()
+        if isinstance(key, str) and key.strip() and isinstance(boxes, list)
     }
 
 
@@ -753,6 +769,16 @@ def choose_matchups(form, matchups, errors):
         if not applies[option]:
             for name in boxes:
                 form[name] = defaults[name]
+    # maps at depth only of the variables of gridded matchups through the water column ticked
+    mapped = {
+        str(matchup.get("variable", "")).lower()
+        for matchup in ticked
+        if "map_depths" in option_profiles.options_for(matchup)
+    }
+    form["map_depths"] = {
+        variable: boxes for variable, boxes in (form.get("map_depths") or {}).items()
+        if variable.lower() in mapped
+    }
     # a page is customized only for a matchup ticked
     keys = {matchup["key"] for matchup in ticked} | {report_items.SUMMARY_KEY}
     form["omit_each"] = {key: ids for key, ids in (form.get("omit_each") or {}).items() if key in keys}
@@ -819,7 +845,7 @@ def check_report(form, cwd, out_dir=None):
         omit = _with_unreleased(omit)
         if omit is not None:
             arguments["omit"] = omit
-    map_depths = check_map_depths_box(form["map_depths"], errors)
+    map_depths = check_map_depths_rows(form["map_depths"], errors)
     if map_depths is not None:
         arguments["map_depths"] = map_depths
     bins = check_depth_boxes(form["depth_bins"], errors)
@@ -834,28 +860,30 @@ def check_report(form, cwd, out_dir=None):
     return arguments, errors
 
 
-# what the page says under the map depths' box (oceanval_app.html's MAP_DEPTHS_HINT)
-MAP_DEPTHS_HINT = (
-    "Leave it empty for oxygen at 200 m and 500 m, and every other variable at 500 m. "
-    "Each map is at the observations' depth level nearest the depth."
-)
-MAP_DEPTHS_NUMBERS = "Give the depths as numbers of metres, 0 or more, separated by commas, e.g. 200, 1000."
+# why a depth of the maps at depth page cannot be used, as the page says it too (MAP_DEPTHS_NUMBERS there)
+MAP_DEPTHS_NUMBERS = "Depths must be numbers of metres, 0 or more."
 
 
-def check_map_depths_box(text, errors):
-    """validate()'s map_depths from its box: None (validate's defaults) if it
-    is empty, else the depths, sorted. None, with errors["map_depths"] saying
-    why, if they cannot be used."""
-    text = str(text or "").strip()
-    if not text:
-        return None
-    parts = [x for x in re.split(r"[,\s;]+", text) if x]
-    try:
-        values = [float(x) for x in parts]
-        return depths.check_map_depths(values)
-    except ValueError:
-        errors["map_depths"] = MAP_DEPTHS_NUMBERS
-        return None
+def check_map_depths_rows(rows, errors):
+    """validate()'s map_depths from the maps at depth page's rows (each
+    variable's depths as typed, by the variable): a dict of the depths of
+    each variable whose row is not its defaults, an empty list for a row
+    with no depths (no maps of it). None, validate's defaults, if every row
+    is. None, with errors["map_depths"] saying why, if a depth cannot be
+    used."""
+    chosen = {}
+    for variable, boxes in (rows or {}).items():
+        try:
+            values = [float(box) for box in boxes]
+            checked = depths.check_map_depths({variable: values})
+        except ValueError:
+            errors["map_depths"] = MAP_DEPTHS_NUMBERS
+            return None
+        found = next(iter(checked.values()), None)
+        if found is None or found == depths.map_depths_for(variable, None):
+            continue
+        chosen[variable] = found
+    return chosen or None
 
 
 # the figures and analyses of the report, as the page shows them as boxes
@@ -2086,6 +2114,8 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
                 "validate": {
                     "form": self.validate_form,
                     "depth_defaults": default_depth_boxes(),
+                    # the depths each variable is mapped at by default (the maps at depth page's rows)
+                    "map_depth_defaults": depths.MAP_DEPTH_DEFAULTS,
                     # the figures and analyses the report can leave out
                     "report_items": REPORT_ITEMS,
                 },
@@ -2095,6 +2125,10 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
                     "dir": self.results_dir or self.out_dir,
                     "gridded": self._report_gridded(),
                     "vertical": self._report_vertical(),
+                    # the maps at depth page's rows, while the matchups are not known
+                    "map_depth_variables": (
+                        self._report_map_depth_variables() if self.view == "report_options" else None
+                    ),
                     "matchups": (
                         self._report_matchups() if self.view == "report_options" else None
                     ),
@@ -4917,6 +4951,39 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
             return True
         return bool(self.own_data["gridded"])
 
+    def _report_map_depth_variables(self):
+        """The variables the run's gridded matchups through the water column
+        are of, which the maps at depth page has a row for while the matchups
+        themselves are not known: from the gridded recipes chosen with Vertical
+        and the user's own gridded data through the water column, each as a
+        dict of its variable, title and sources (the datasets' names). None if
+        that is not known here, as when validating matchups made before."""
+        if self._script_writer is None:
+            return None
+        mapping, selection, _, _, gridded_options = self._script_writer[1][:5]
+        rows = {}
+
+        def add(variable, source):
+            row = rows.setdefault(variable, {
+                "variable": variable,
+                "title": recipes_gui._title(variable, self.cwd),
+                "sources": [],
+            })
+            if source and source not in row["sources"]:
+                row["sources"].append(source)
+
+        for variable, recipe in selection:
+            if (
+                variable in mapping
+                and units._recipe_entry(variable, recipe) is not None
+                and (gridded_options or {}).get((variable, recipe), {}).get("vertical")
+            ):
+                add(str(variable), recipes_gui.DATASET_LABELS.get(recipe, recipe))
+        for entry in self.own_data["gridded"]:
+            if entry.get("vertical") and entry.get("name"):
+                add(str(entry["name"]), str(entry.get("source") or ""))
+        return list(rows.values())
+
     def _report_matchups(self):
         """The matchups the report options of a matchup and validate run
         list, to choose those the report validates (see choose_matchups):
@@ -5267,6 +5334,14 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
             # and depth bins only with point matchups through the water column
             if self._report_vertical() is False:
                 form["depth_bins"] = default_depth_boxes()
+            # maps at depth only of the variables to be matched up through the water column
+            mapped = self._report_map_depth_variables()
+            if mapped is not None:
+                mapped = {row["variable"].lower() for row in mapped}
+                form["map_depths"] = {
+                    variable: boxes for variable, boxes in form["map_depths"].items()
+                    if variable.lower() in mapped
+                }
         # outside the lock: reading a regions file can take a moment
         report, report_errors = check_report(form, self.cwd, self.results_dir or self.out_dir)
         errors.update(report_errors)

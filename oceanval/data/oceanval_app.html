@@ -1465,6 +1465,29 @@
   @media (max-width: 760px) {
     .depth-bin { grid-template-columns: 26px minmax(0, 1fr) 8px minmax(0, 1fr) 30px; gap: 8px; padding-left: 10px; padding-right: 10px; }
   }
+  /* the maps at depth page: a row for each variable, its depths as a word list (gui.css), added with Enter */
+  .map-depths-page { width: 100%; max-width: 860px; }
+  .map-depths-page .report-question__title { margin-bottom: 22px; }
+  .map-depths { max-width: none; }
+  .map-depths__top { display: flex; justify-content: flex-end; margin: 0 0 10px; }
+  .map-depth {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.6fr);
+    gap: 18px;
+    align-items: start;
+    padding: 12px 16px;
+    border-top: 1px solid var(--line-soft);
+    transition: background-color 0.15s;
+  }
+  .map-depths .depth-bins__head { padding-top: 9px; padding-bottom: 9px; border-top: 0; }
+  .map-depth:not(.depth-bins__head):hover { background: var(--bg-alt); }
+  .map-depth__name { padding-top: 8px; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+  .map-depth__sources { display: block; margin-top: 2px; color: var(--muted); font-size: 12.5px; font-weight: 400; }
+  .map-depth .word-list__items { margin-top: 8px; }
+  .map-depth .word-list__word { font-variant-numeric: tabular-nums; }
+  .map-depths__foot { justify-content: flex-end; }
+  #map-depths-reset:disabled { background: none; color: var(--muted-light); }
+  #map-depths-none:disabled { border-color: var(--line-soft); background: var(--bg); color: var(--muted-light); }
 
 </style>
 </head>
@@ -2189,11 +2212,6 @@
           </div>
           <p class="group__msg" id="vm-transect"></p>
         </fieldset>
-        <fieldset class="group" id="v-group-map_depths">
-          <legend>Maps at depth</legend>
-          <label class="g-row"><span class="g-label">At what depths (metres) do you want maps of gridded datasets validated through the water column?</span><input class="s-input is-num" id="v-map_depths" placeholder="e.g. 200, 1000" spellcheck="false" autocomplete="oceanval-none"></label>
-          <p class="group__msg" id="vm-map_depths"></p>
-        </fieldset>
       </div>
       <fieldset class="group form__wide">
         <legend>Options</legend>
@@ -2249,6 +2267,27 @@
       <button type="submit" hidden></button>
     </form>
     <p class="lede" id="v-report-dir" hidden></p>
+    <!-- the page after the report options, for gridded matchups through the water column: the depths each variable
+         is mapped at (validate's map_depths), a row for each, starting at OceanVal's defaults -->
+    <div class="report-page" id="v-page-map-depths" hidden>
+      <div class="map-depths-page">
+        <h2 class="report-question__title" id="v-map-depths-title">Do you want to compare the model with gridded datasets at fixed depths?</h2>
+        <div class="map-depths__top">
+          <button type="button" class="btn btn--ghost btn--small" id="map-depths-none">Remove all depths</button>
+        </div>
+        <div class="depth-bins map-depths" role="table" aria-labelledby="v-map-depths-title" aria-describedby="vm-map_depths">
+          <div class="map-depth depth-bins__head" role="row">
+            <span role="columnheader">Variable</span>
+            <span role="columnheader">Depths (metres)</span>
+          </div>
+          <div id="map-depths-rows" role="rowgroup"></div>
+          <div class="depth-bins__foot map-depths__foot">
+            <button type="button" class="btn btn--text btn--small" id="map-depths-reset">Restore defaults</button>
+          </div>
+        </div>
+        <p class="group__msg" id="vm-map_depths"></p>
+      </div>
+    </div>
     <!-- the pages after the report options: a detailed report, or one customized by leaving figures out (see oceanval.report_items) -->
     <div class="report-page" id="v-page-customize" hidden>
       <div class="report-question" id="v-customize-question">
@@ -9661,7 +9700,7 @@
   // the transect's start and end, each longitude then latitude
   const TRANSECT_BOXES = ["transect_start_lon", "transect_start_lat", "transect_end_lon", "transect_end_lat"];
   const VALIDATE_TEXT = ["data_dir", "out_dir", ...SUBSET_BOXES, ...MISSING_BOXES, "subregions", "subregions_file",
-    ...TRANSECT_BOXES, "map_depths"];
+    ...TRANSECT_BOXES];
   const VALIDATE_TICKS = ["fixed_scale", "pdf", "word", "zip", "transect"];
   const VALIDATE_GROUPS = {
     "vm-data_dir": ["data_dir"],
@@ -9670,7 +9709,6 @@
     "vm-missing": MISSING_BOXES,
     "vm-subregions": ["subregions", "subregions_file"],
     "vm-transect": ["transect", ...TRANSECT_BOXES],
-    "vm-map_depths": ["map_depths"],
     "vm-cores": ["cores"],
   };
   const validateForm = {};
@@ -9685,8 +9723,6 @@
   // the list of matchups shown, so that it is only made again when it changes
   let datasetsShown = null;
   const NONE_TICKED = "Tick at least one dataset to validate.";
-  // the same words as app.MAP_DEPTHS_HINT
-  const MAP_DEPTHS_HINT = "Leave it empty for oxygen at 200 m and 500 m, and every other variable at 500 m. Each map is at the observations' depth level nearest the depth.";
   // while the report options are being sent, so the button stays disabled
   let validateBusy = false;
 
@@ -9925,6 +9961,12 @@
     // a copy, which the boxes change as they are typed in
     validateForm.depth_bins = (state.validate.form.depth_bins || []).map((pair) => [...pair]);
     validateForm.unticked = [...(state.validate.form.unticked || [])];
+    // the maps at depth's rows changed, each a copy
+    const mapDepths = state.validate.form.map_depths;
+    validateForm.map_depths = mapDepths && typeof mapDepths === "object" && !Array.isArray(mapDepths)
+      ? Object.fromEntries(Object.entries(mapDepths).map(([variable, list]) => [variable, [...list]])) : {};
+    for (const variable of Object.keys(mapDepthTyped)) delete mapDepthTyped[variable];
+    mapDepthsShown = null;
     // matchup's missing values, asked with its cores, before anything is matched up
     if (coresAsked()) assumeMissing(validateForm);
     renderDepthBins();
@@ -10075,7 +10117,6 @@
         : !(state.report && state.report.gridded === false);
     $("v-group-subregions").hidden = !takes("subregions");
     $("v-group-transect").hidden = !takes("transect");
-    $("v-group-map_depths").hidden = !takes("map_depths");
     $("row-fixed_scale").hidden = !takes("fixed_scale");
     $("v-group-depth_bins").hidden = !takes("depth_bins");
     return none;
@@ -10162,7 +10203,6 @@
       "vm-data_dir": matchupsMessage(),
       "vm-subset": coresAsked() ? [line(SUBSET_HINT)] : [],
       "vm-missing": coresAsked() ? missingLines("v", validateForm) : [],
-      "vm-map_depths": [line(MAP_DEPTHS_HINT)],
     };
     for (const [id, names] of Object.entries(VALIDATE_GROUPS)) {
       // the transect is checked as it is typed, as well as by the server
@@ -10199,8 +10239,10 @@
     if (next) {
       const page = reportPageNow();
       const unanswered = (page.kind === "customize" && !reportAnswer("customize")) || (page.kind === "each" && !reportAnswer("per_matchup"));
-      next.disabled = page.kind === "options" ? blocked || maskBlocked() : unanswered;
-      next.title = page.kind === "options" ? why || maskWhy : unanswered ? "Answer the question first" : "";
+      const depthsWaiting = page.kind === "map_depths" && mapDepthsBlocked();
+      next.disabled = page.kind === "options" ? blocked || maskBlocked() : unanswered || depthsWaiting;
+      next.title = page.kind === "options" ? why || maskWhy : unanswered ? "Answer the question first"
+        : depthsWaiting ? "Press ↵ to add each depth typed, or clear its box" : "";
     }
     // the report is not built along a transect that cannot be used
     const build = $("build");
@@ -10263,7 +10305,9 @@
     validateErrors = reply.errors || {};
     if (reply.error) toast(reply.error);
     const first = Object.keys(validateErrors)[0];
-    if (first && !REPORT_PAGE_ERRORS.includes(first)) reportPage.index = 0;
+    // the maps at depth have a page of their own
+    if (first === "map_depths") reportPage.index = Math.max(0, reportPages().findIndex((page) => page.kind === "map_depths"));
+    else if (first && !REPORT_PAGE_ERRORS.includes(first)) reportPage.index = 0;
     render();
     refreshValidate();
     if (first && REPORT_PAGE_ERRORS.includes(first)) {
@@ -10271,9 +10315,161 @@
       return;
     }
     // the depth bins are a grid of boxes, rather than one
-    const box = first === "depth_bins" ? $("depth-bins-rows").querySelector("input") : first && $(`v-${first}`);
+    const box = first === "depth_bins" ? $("depth-bins-rows").querySelector("input")
+      : first === "map_depths" ? $("map-depths-rows").querySelector("input") : first && $(`v-${first}`);
     if (box) box.focus();
   }
+
+  // ---- the maps at depth: the page after the report options, for gridded matchups through the water column ----
+  // A row for each variable (validate's map_depths, by variable), with its depths: OceanVal's defaults until it is
+  // changed (validateForm.map_depths holds only the rows changed, each a list of depths as text). A depth is added by
+  // typing a number in the row's box and pressing Enter (the word lists' way, OceanValGUI.wordList), and removed by its
+  // ×; Remove all depths empties every row. A row with no depths has no maps, and with none in any row the report has
+  // no maps at depth, so the later pages do not offer them. The same rule as app.check_map_depths_rows.
+  const MAP_DEPTHS_NUMBERS = "Depths must be numbers of metres, 0 or more.";
+  const MAP_DEPTHS_PENDING = "Press ↵ to add the depth typed, or clear its box.";
+  // what is typed in each row's box, by variable, kept while the rows are made again
+  const mapDepthTyped = {};
+  let mapDepthsShown = null;
+
+  // the rows: a variable of the gridded matchups through the water column ticked, with the datasets it is of; if the
+  // matchups are not known yet, those to be matched up as the server says (app._report_map_depth_variables)
+  function mapDepthRows() {
+    const ticked = tickedMatchups();
+    if (!ticked) return (state.report && state.report.map_depth_variables) || [];
+    const rows = new Map();
+    for (const matchup of ticked) {
+      const takes = Array.isArray(matchup.options) ? matchup.options.includes("map_depths") : matchup.vertical;
+      if (matchup.kind !== "gridded" || !takes) continue;
+      if (!rows.has(matchup.variable)) rows.set(matchup.variable, { variable: matchup.variable, title: matchup.title, sources: [] });
+      const row = rows.get(matchup.variable);
+      if (!row.sources.includes(matchup.source)) row.sources.push(matchup.source);
+    }
+    return [...rows.values()];
+  }
+
+  // a variable's defaults (oceanval.depths.MAP_DEPTH_DEFAULTS, "*" for one it does not name) and its depths now
+  function mapDepthDefaults(variable) {
+    const defaults = (state.validate && state.validate.map_depth_defaults) || {};
+    return (defaults[String(variable).toLowerCase()] || defaults["*"] || []).map(String);
+  }
+  const mapDepthsOf = (variable) => ((validateForm.map_depths || {})[variable] ?? mapDepthDefaults(variable)).map(String);
+
+  // a depth typed, as a number of metres, or null if it is not one
+  function mapDepthValue(text) {
+    const value = toNumber(text);
+    return value === null || Number.isNaN(value) || value < 0 ? null : value;
+  }
+
+  // a row's depths, each once from the shallowest; a row back at its defaults is no longer one changed
+  function setMapDepths(variable, list) {
+    const sorted = [...new Set(list.map(Number))].sort((a, b) => a - b).map(String);
+    const defaults = mapDepthDefaults(variable);
+    const rows = { ...(validateForm.map_depths || {}) };
+    if (sorted.length === defaults.length && sorted.every((depth, i) => Number(depth) === Number(defaults[i]))) delete rows[variable];
+    else rows[variable] = sorted;
+    validateForm.map_depths = rows;
+    delete validateErrors.map_depths;
+  }
+
+  // the rows whose box holds text that is not a depth (invalid), or a depth not added yet (pending)
+  function mapDepthCheck() {
+    const result = { invalid: new Set(), pending: new Set() };
+    for (const row of mapDepthRows()) {
+      const text = String(mapDepthTyped[row.variable] || "").trim();
+      if (text) (mapDepthValue(text) === null ? result.invalid : result.pending).add(row.variable);
+    }
+    return result;
+  }
+  // whether Continue waits for the boxes
+  const mapDepthsBlocked = () => { const check = mapDepthCheck(); return check.invalid.size > 0 || check.pending.size > 0; };
+  // whether any row has a depth: if none does, there are no maps at depth to put in the report
+  const anyMapDepths = (rows = mapDepthRows()) => rows.some((row) => mapDepthsOf(row.variable).length > 0);
+
+  function focusMapDepth(variable) {
+    const box = [...$("map-depths-rows").querySelectorAll("input")].find((one) => one.dataset.variable === variable);
+    if (box) box.focus();
+  }
+
+  function mapDepthRow(row) {
+    const title = row.title || row.variable;
+    const depths = mapDepthsOf(row.variable);
+    const box = el("input", {
+      class: "s-input is-num", placeholder: "Enter number and press ↵", "aria-label": `Add a depth for ${title}`,
+      spellcheck: "false", autocomplete: "oceanval-none", "data-variable": row.variable,
+    });
+    box.value = mapDepthTyped[row.variable] || "";
+    box.addEventListener("input", () => {
+      mapDepthTyped[row.variable] = box.value;
+      refreshValidate();
+    });
+    box.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      const value = mapDepthValue(box.value);
+      // text that is not a depth stays, marked in red
+      if (value === null) return;
+      mapDepthTyped[row.variable] = "";
+      setMapDepths(row.variable, [...depths, String(value)]);
+      refreshValidate();
+      focusMapDepth(row.variable);
+    });
+    const items = depths.map((depth) => {
+      const remove = el("button", { type: "button", class: "word-list__remove", text: "×", "aria-label": `Remove ${depth} m`, title: `Remove ${depth} m` });
+      remove.addEventListener("click", () => {
+        setMapDepths(row.variable, depths.filter((other) => other !== depth));
+        refreshValidate();
+        focusMapDepth(row.variable);
+      });
+      return el("li", { class: "word-list__item" }, el("span", { class: "word-list__word", text: `${depth} m` }), remove);
+    });
+    if (!items.length) items.push(el("li", { class: "word-list__none", text: "No maps" }));
+    return el("div", { class: "map-depth", role: "row", "data-variable": row.variable },
+      el("span", { class: "map-depth__name", role: "cell" }, title,
+        row.sources && row.sources.length ? el("span", { class: "map-depth__sources", text: row.sources.join(", ") }) : null),
+      el("div", { class: "map-depth__depths", role: "cell" },
+        el("div", { class: "word-list__add" }, box),
+        el("ul", { class: "word-list__items", "aria-label": `Depths of ${title}` }, ...items)));
+  }
+
+  // the rows, made again only when they change, so a box being typed in keeps its place
+  function renderMapDepths() {
+    const rows = mapDepthRows();
+    const shown = JSON.stringify([rows, rows.map((row) => mapDepthsOf(row.variable))]);
+    if (shown !== mapDepthsShown) {
+      mapDepthsShown = shown;
+      const focused = document.activeElement && $("map-depths-rows").contains(document.activeElement)
+        ? document.activeElement.dataset.variable : null;
+      $("map-depths-rows").replaceChildren(...rows.map(mapDepthRow));
+      if (focused) focusMapDepth(focused);
+    }
+    const check = mapDepthCheck();
+    for (const box of $("map-depths-rows").querySelectorAll("input")) {
+      const invalid = check.invalid.has(box.dataset.variable);
+      box.classList.toggle("is-invalid", invalid);
+      box.setAttribute("aria-invalid", String(invalid));
+    }
+    if (check.invalid.size) message("vm-map_depths", [line(MAP_DEPTHS_NUMBERS, "error")], true);
+    else if (validateErrors.map_depths) message("vm-map_depths", [line(validateErrors.map_depths, "error")], true);
+    else if (check.pending.size) message("vm-map_depths", [line(MAP_DEPTHS_PENDING)]);
+    else message("vm-map_depths", []);
+    const changed = rows.some((row) => (validateForm.map_depths || {})[row.variable] !== undefined);
+    $("map-depths-reset").disabled = !changed;
+    $("map-depths-none").disabled = !anyMapDepths(rows);
+  }
+
+  $("map-depths-none").addEventListener("click", () => {
+    const rows = { ...(validateForm.map_depths || {}) };
+    for (const row of mapDepthRows()) rows[row.variable] = [];
+    validateForm.map_depths = rows;
+    delete validateErrors.map_depths;
+    refreshValidate();
+  });
+  $("map-depths-reset").addEventListener("click", () => {
+    validateForm.map_depths = {};
+    delete validateErrors.map_depths;
+    refreshValidate();
+  });
 
   // ---- what the report has in it: the pages after the report options ----
   // The options are the first page; then "Do you need to customize the validation output?" (No is a detailed report);
@@ -10311,6 +10507,14 @@
       // a transect of the user's own, or the default sections of a global matchup through the water column
       if (condition === "transect") return Boolean(validateForm.transect)
         || gridded.some((matchup) => matchup.vertical && matchup.default_sections !== false);
+      // maps at depth, only of a variable with depths on the maps at depth page (a known matchup's, or, if the
+      // matchups are not known, any of those to be matched up)
+      if (condition === "vertical" && item.id === "depth_maps") {
+        const known = gridded.filter((matchup) => matchup.vertical && matchup.variable);
+        if (known.length) return known.some((matchup) => mapDepthsOf(matchup.variable).length > 0);
+        const rows = mapDepthRows();
+        return gridded.some((matchup) => matchup.vertical) && (!rows.length || anyMapDepths(rows));
+      }
       if (condition === "vertical") return gridded.some((matchup) => matchup.vertical);
       // a stratification matchup has a page of its own (its measures), and no depth summary for the summary page
       const strat = (matchup) => matchup.variable === "stratification";
@@ -10333,7 +10537,8 @@
   }
 
   function reportPages() {
-    const pages = [{ kind: "options" }, { kind: "customize" }];
+    // the maps at depth come straight after the options, if a matchup ticked has them
+    const pages = [{ kind: "options" }, ...(mapDepthRows().length ? [{ kind: "map_depths" }] : []), { kind: "customize" }];
     if (reportAnswer("customize") !== "yes") return pages;
     pages.push({ kind: "each" });
     if (!reportAnswer("per_matchup")) return pages;
@@ -10368,7 +10573,10 @@
       : page.kind === "customize" ? (reportAnswer("customize") === "no" ? "v-customize-no" : reportAnswer("customize") === "concise" ? "v-customize-concise" : "v-customize-yes")
       : page.kind === "each" ? (reportAnswer("per_matchup") === "no" ? "v-each-no" : "v-each-yes") : null;
     if (focus) $(focus).focus();
-    else {
+    else if (page.kind === "map_depths") {
+      const box = $("map-depths-rows").querySelector("input");
+      if (box) box.focus();
+    } else {
       const first = document.querySelector("#v-items-groups .report-item__remove");
       if (first) first.focus();
     }
@@ -10525,6 +10733,9 @@
     const page = pages[reportPage.index];
     $("validate-form").hidden = page.kind !== "options";
     $("v-report-dir").hidden = page.kind !== "options" || state.view !== "report_options";
+    $("v-page-map-depths").hidden = page.kind !== "map_depths";
+    if (page.kind === "map_depths") renderMapDepths();
+    else mapDepthsShown = null;
     $("v-page-customize").hidden = page.kind !== "customize";
     $("v-page-each").hidden = page.kind !== "each";
     const items = ["all", "matchup", "summary"].includes(page.kind);

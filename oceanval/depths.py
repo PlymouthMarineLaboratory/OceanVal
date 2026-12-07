@@ -141,36 +141,69 @@ def bin_depth(depth, depth_bins):
 MAP_DEPTHS_OXYGEN = (200, 500)
 MAP_DEPTHS = (500,)
 _OXYGEN = ("oxygen", "aou", "o2sat")
+# the defaults by variable (lower case), "*" for every variable not named: what the
+# oceanval window's maps at depth page starts each row with
+MAP_DEPTH_DEFAULTS = {
+    **{name: list(MAP_DEPTHS_OXYGEN) for name in _OXYGEN},
+    "*": list(MAP_DEPTHS),
+}
 
 
-def check_map_depths(map_depths):
-    """map_depths checked: None (the defaults), False (no maps) or a sorted list of
-    depths in metres. Raises ValueError if it cannot be used."""
-    if map_depths is None or map_depths is False:
-        return map_depths
-    if map_depths is True:
-        return None
+def _map_depth_list(map_depths, empty_ok=False):
+    """One list of map depths checked: sorted, each once. Empty only if empty_ok."""
     if isinstance(map_depths, (str, dict)) or not hasattr(map_depths, "__iter__"):
-        raise ValueError("map_depths must be a list of depths in metres, e.g. [200, 500], or False for no maps")
+        raise ValueError(
+            "map_depths must be a list of depths in metres, e.g. [200, 500], a dict of such "
+            "lists by variable, e.g. {\"oxygen\": [200, 1000]}, or False for no maps"
+        )
     found = []
     for value in map_depths:
-        depth = _depth(value, "map depth")
+        try:
+            depth = _depth(value, "map depth")
+        except ValueError:
+            depth = None
         if depth is None or depth < 0:
             raise ValueError("map_depths: each depth must be a number of metres, 0 or more")
         if depth not in found:
             found.append(depth)
-    if not found:
+    if not found and not empty_ok:
         raise ValueError("map_depths must have at least one depth, or be False for no maps")
     return sorted(found)
 
 
+def check_map_depths(map_depths):
+    """map_depths checked: None (the defaults), False (no maps), a sorted list of
+    depths in metres (for every variable), or a dict of such lists by variable, its
+    keys in lower case, where an empty list (or False) maps that variable at no
+    depth and a variable it does not name has the defaults. Raises ValueError if it
+    cannot be used."""
+    if map_depths is None or map_depths is False:
+        return map_depths
+    if map_depths is True:
+        return None
+    if isinstance(map_depths, dict):
+        checked = {}
+        for variable, values in map_depths.items():
+            if not isinstance(variable, str) or not variable.strip():
+                raise ValueError(f"map_depths: each key must be a variable's name, not {variable!r}")
+            if values is None or values is True:
+                continue
+            checked[variable.strip().lower()] = [] if values is False else _map_depth_list(values, empty_ok=True)
+        return checked
+    return _map_depth_list(map_depths)
+
+
 def map_depths_for(variable, map_depths):
     """The depths (m) the matchup of variable is mapped at: map_depths as
-    check_map_depths gives it, the defaults for None, nothing for False."""
+    check_map_depths gives it, the defaults for None (or a dict not naming it),
+    nothing for False."""
     if map_depths is False:
         return []
-    if map_depths is None:
-        return list(MAP_DEPTHS_OXYGEN if str(variable).lower() in _OXYGEN else MAP_DEPTHS)
+    name = str(variable).lower()
+    if isinstance(map_depths, dict) and name in map_depths:
+        return list(map_depths[name])
+    if map_depths is None or isinstance(map_depths, dict):
+        return list(MAP_DEPTH_DEFAULTS.get(name, MAP_DEPTH_DEFAULTS["*"]))
     return list(map_depths)
 
 
