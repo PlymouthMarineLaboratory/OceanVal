@@ -1750,12 +1750,13 @@ def matchup(
         If you use a large number of cores you may run into RAM issues, so keep an eye on things.
         nctoolkit's own cores option is put back as it was once matchup finishes.
     thickness : str
-        Path to a thickness file, i.e. cell vertical thickness or the name of the thickness variable. This only needs to be supplied if the variable is missing from the raw data.
+        The cell thickness, as the name of the thickness variable in the model output or the path to a thickness file,
+        or "z_level" for output on fixed depth levels. It must be given whenever a matchup needs the water column: a vertical
+        gridded comparison, a gridded depth mean (depth_mean) or point observations through the water column; matchup raises otherwise.
         A name must be the variable's exact name in the model output, e.g. "e3t": a variable that only has it in its name, such as O3_c_e3t, is not used.
         A thickness file must hold only the thickness variable (or one with cell_thickness in its name). The thickness can have a time dimension or not,
         and its vertical coordinate needs a positive attribute ("down" for NEMO), to tell whether its first level is the surface.
         With "z_level", the model's levels must be depths (positive down); output on heights (positive up) needs the cell thickness instead.
-        If the cell_thickness variable is in the raw data, it will be used, and thickness does not need to be supplied.
         Raw FVCOM output needs none: it is found from its files, and the thickness of its sigma layers is worked out
         from them by nctoolkit's open_fvcom, so thickness is ignored for it.
     n_dirs_down : int

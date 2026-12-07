@@ -15,7 +15,7 @@ Files should be CF-compliant as far as possible. Most ocean model output files a
 
 **Unstructured grids**: OceanVal will not be compatible out-of-the-box with unstructured grid model output. However, if the unstructured grid data can be regridded onto a regular grid and saved as a CF-compliant NetCDF file, then OceanVal will be able to use it. Raw FVCOM output needs nothing of this: OceanVal finds it from its files and opens it with nctoolkit's ``open_fvcom`` (nctoolkit 1.4.0 or later), which CDO can then read as an unstructured grid.
 
-**Vertical grids**: OceanVal can handle both z-level files and files where the vertical grid varies, provided that the cell thickness is stored in the simulation output.
+**Vertical grids**: OceanVal can handle both z-level files and files where the vertical grid varies. Every calculation through the water column needs one of two things: `thickness="z_level"`, for levels at fixed depths, or the cell thickness (a variable in the simulation output or a file). Output whose first level is the bottom, as GETM writes it, is turned surface first, along with its thickness.
 
 **Folder structure**: OceanVal requires that simulation files are stored in a folder with a consistent and logical file naming convention.
 For example, files could be named YYYY/MM/model_output_YYYYMMDD.nc. OceanVal will automatically identify the naming convention of files and match up to the appropriate files. 

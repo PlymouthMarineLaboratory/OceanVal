@@ -1185,7 +1185,17 @@ class TestTheBottomOfANaNFilledFile:
 
     @pytest.mark.parametrize(
         "layer, expected",
-        [("bottom", [11.0, 12.0, 13.0]), ("surface", [10.0, 10.0, 10.0]), ("mean", [10.5, 11.0, 11.5])],
+        [
+            ("bottom", [11.0, 12.0, 13.0]),
+            ("surface", [10.0, 10.0, 10.0]),
+            # each level weighted by its layer (the file has no level bounds): 0-6.5, 6.5-30,
+            # 30-125 and 125-600 m, halfway between the levels 3, 10, 50, 200 and 1000 m
+            ("mean", [
+                (10 * 6.5 + 11 * 23.5) / 30,
+                (10 * 6.5 + 11 * 23.5 + 12 * 95) / 125,
+                (10 * 6.5 + 11 * 23.5 + 12 * 95 + 13 * 475) / 600,
+            ]),
+        ],
     )
     def test_the_value_is_found(self, tmp_path, layer, expected):
         import numpy as np
@@ -1211,4 +1221,4 @@ class TestTheBottomOfANaNFilledFile:
         analysis._reduce_column(ds, layer, analysis.Z_LEVEL)
         ds.run()
         found = ds.to_xarray()["t"].values.squeeze()
-        assert found[:, 0].tolist() == expected
+        np.testing.assert_allclose(found[:, 0], expected, rtol=1e-6)

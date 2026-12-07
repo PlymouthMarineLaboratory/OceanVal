@@ -562,21 +562,28 @@ def depth_weights(thickness, depth_range):
 def mean_over_depths(ds, depth_range, thickness):
     """The DataSet ds, of monthly fields with levels, as its mean over the depths
     depth_range ([top, bottom], in metres), each cell weighted by its thickness
-    within them (the thickness file, which is None when the model is on
-    z-levels, where the levels within the depths are averaged, CDO weighting
-    them by their layers). A cell with no value has no weight, so the mean is
-    of the water there is. Returns the new DataSet."""
+    within them (the thickness file, surface first, as the model must be; None
+    when the model is on z-levels, whose layers are oceanval.z_levels': a layer
+    the range cuts counts for the part inside). A cell with no value has no
+    weight, so the mean is of the water there is. Returns the new DataSet."""
+    from oceanval import z_levels
+
     top, bottom = depth_range
+    path = None
     if thickness is None:
-        depths = [x for x in ds.levels if top <= x <= bottom]
-        if len(depths) == 0:
+        levels = sorted(set(float(x) for x in ds.levels))
+        tops, bottoms = z_levels.layer_bounds(levels)
+        if not np.any((bottoms > top) & (tops < bottom)):
             raise ValueError(f"The model has no levels between {top:g} and {bottom:g} m")
-        ds.cdo_command("-sellevel," + ",".join(repr(float(x)) for x in depths))
-        ds.vertical_mean(fixed=True)
-        return ds
-    path = depth_weights(thickness, depth_range)
+    else:
+        path = depth_weights(thickness, depth_range)
     try:
-        weights = nc.open_data(path, checks=False)
+        if path is None:
+            weights = ds.copy()
+            weights.subset(time=0)
+            weights.cdo_command(f"-expr,'{z_levels.range_weights_expr(levels, depth_range, ds.variables[0])}'")
+        else:
+            weights = nc.open_data(path, checks=False)
         weights.run()
         # only where the model has a value, at its first time
         mask = ds.copy()
@@ -595,8 +602,9 @@ def mean_over_depths(ds, depth_range, thickness):
         total / weights
         total.run()
     finally:
-        with contextlib.suppress(OSError):
-            os.remove(path)
+        if path is not None:
+            with contextlib.suppress(OSError):
+                os.remove(path)
     return total
 
 
@@ -1172,7 +1180,11 @@ def gridded_matchup(
                             # the mean weighted by FVCOM's layer thickness, at each time
                             ds_model_surface.vertical_mean(depth_range=comparison["depth_mean"])
                         elif comparison.get("depth_mean"):
-                            # observations that are a mean over some depths (COPEPOD's, of the top 200 m)
+                            # observations that are a mean over some depths (COPEPOD's, of the top 200 m).
+                            # The thickness was turned surface first if its surface is at the bottom
+                            # (GETM's), so the model has to be too
+                            if session_info.get("invert") and session_info.get("ds_thickness") is not None:
+                                ds_model_surface.invert_levels()
                             ds_model_surface = mean_over_depths(
                                 ds_model_surface, comparison["depth_mean"], session_info.get("ds_thickness")
                             )

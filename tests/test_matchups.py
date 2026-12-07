@@ -1133,6 +1133,38 @@ class TestVerticalDirection:
         assert not os.path.exists(tmp_path / "sst" / "oceanval_matchups" / "point")
         oceanval.reset()
 
+    def test_upside_down_output_gives_the_same_depth_mean(self, upside_down, tmp_path):
+        """A depth mean (depth_mean, as COPEPOD's) of output whose first level is the
+        bottom: the model is turned surface first with its thickness"""
+        import glob
+        import numpy as np
+        import xarray as xr
+
+        outputs = []
+        for name, sim_dir, thickness in [
+            ("normal", "data/example", "data/example/e3t.nc"),
+            ("upside_down", str(upside_down / "sim"), str(upside_down / "e3t.nc")),
+        ]:
+            oceanval.reset()
+            oceanval.add_gridded_comparison(
+                name="temperature", source="bar", model_variable="votemper", obs_variable="votemper",
+                obs_path="data/evaldata/gridded/nws/temperature", climatology=True,
+                start=2000, end=2010, obs_adder=273.15, depth_mean=[0, 30],
+            )
+            matchall.matchup(
+                sim_dir=sim_dir, start=2000, end=2000, ask=False, thickness=thickness,
+                cores=1, out_dir=str(tmp_path / name),
+            )
+            found = glob.glob(str(tmp_path / name / "oceanval_matchups/gridded/temperature/bar_temperature*.nc"))
+            assert len(found) == 1, found
+            outputs.append(xr.open_dataset(found[0]).load())
+        oceanval.reset()
+
+        normal, upside_down_matchups = outputs
+        assert np.isfinite(normal.model.values).any()
+        # the depth mean is not the surface, so this test can tell them apart
+        np.testing.assert_allclose(normal.model.values, upside_down_matchups.model.values, rtol=1e-5, equal_nan=True)
+
     def test_heights_on_z_levels_say_so(self, upside_down, tmp_path):
         self.register(str(upside_down / "obs"))
 

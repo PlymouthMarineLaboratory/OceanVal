@@ -74,6 +74,11 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   `nav_lon_bnds` (y, x, nvertex) before `thkcello`. The first variable of 3+ dimensions, which was taken before, was those
   bounds, and CDO could not read the weights it made, so every depth mean on XIOS-written NEMO output failed. The test NEMO
   files have no such bounds (`tests/test_depth_weights.py` makes one).
+  Output whose surface is at the bottom (GETM's, `session_info["invert"]`) is inverted before `mean_over_depths`, as the thickness
+  was (2026-12-07: it was not, so the bottom cells got the top cells' weights). On `z_level` output the weights are each level's layer
+  (`oceanval/z_levels.py`: halfway between levels, the surface for the first, the last as thick as the gap above, as
+  `skill.layer_thickness`) within the range, a CDO `expr` of `clev` (`z_levels.range_weights_expr`), through the same weighted sum:
+  it used to keep the levels inside the range and `vertmean` them, so a layer the range cuts counted whole or not at all.
 - **Sea-ice concentration (`siconc`, 2026-11-30)** has three recipes, all fractions (units `1`):
   - COBE2's and OISST's `icec.mon.mean.nc` are read like their SST: same THREDDS server, their own `DOWNLOADS` file.
   - Two observation fixes are asked for by the recipe (`obs_open_water`, `obs_max`, set only for OceanVal's own data) and

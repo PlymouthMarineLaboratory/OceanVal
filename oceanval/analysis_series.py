@@ -649,7 +649,7 @@ def work_out(row, results_dir, thickness, thickness_for, time_shift, area, masks
         # nctoolkit's open_fvcom works out (see analysis._model_data)
         if layer in WATER_COLUMN and not row.get("fvcom"):
             if row["pattern"] not in thickness_for:
-                thickness_for[row["pattern"]] = thickness_data(thickness, row["files"])
+                thickness_for[row["pattern"]] = thickness_data(thickness, row["files"], row.get("as_missing"))
             ds_thickness = thickness_for[row["pattern"]]
         ds = monthly_means_of(files, row, layer, (start, end), time_shift, row["levels"], ds_thickness)
         _labelled(ds, row, units, LAYER_TITLES[layer].lower())

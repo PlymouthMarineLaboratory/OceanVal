@@ -39,7 +39,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from oceanval import cdo_check, domain_mask, model_expr, netcdf_lock, prompts, regions, sim_unify, surface
+from oceanval import cdo_check, domain_mask, model_expr, netcdf_lock, prompts, regions, sim_unify, surface, z_levels
 from oceanval import time_res as time_resolution
 from oceanval.create_recipes import _file_pattern, _looks_like_fvcom, simulation_paths
 from oceanval import fvcom as fvcom_mod
@@ -759,23 +759,37 @@ def _labelled(ds, row, units, what):
     ds.set_longnames({row["key"]: f"{row['name']}, {what}"})
 
 
+def _thickness_source(thickness, files):
+    """(path, name): the file the cell thickness is read from and its
+    variable, for thickness as thickness_data takes it."""
+    from oceanval.matchall import _thickness_file, _thickness_from_file
+
+    if os.path.isfile(thickness):
+        return thickness, _thickness_from_file(thickness)
+    return _thickness_file(files, thickness), thickness
+
+
+def thickness_is_z_up(thickness, files):
+    """Whether the cell thickness (as thickness_data takes it) has its first
+    level at the bottom (GETM's), as matchup tells it (matchall.is_z_up: its
+    vertical coordinate's positive attribute)."""
+    from oceanval.matchall import is_z_up
+
+    path, name = _thickness_source(thickness, files)
+    return is_z_up(path, name)
+
+
 def thickness_data(thickness, files, as_missing=None):
     """The cell thickness for the water column, as a dataset with one
     variable, or Z_LEVEL. thickness is the name of the thickness variable in
     the output, found in files (a stream's), or a file with it, as matchup
     takes it. As in matchup, its first time is used, if it has times."""
-    from oceanval.matchall import _thickness_file, _thickness_from_file, _thickness_levels
+    from oceanval.matchall import _thickness_levels
 
     if thickness == Z_LEVEL:
         return Z_LEVEL
-    if os.path.isfile(thickness):
-        name = _thickness_from_file(thickness)
-        path = thickness
-        label = f"{name} in {thickness}"
-    else:
-        name = thickness
-        path = _thickness_file(files, thickness)
-        label = f"{name} in {path}"
+    path, name = _thickness_source(thickness, files)
+    label = f"{name} in {path}"
     ds = nc.open_data(path, checks=False)
     with warnings.catch_warnings(record=True):
         if len(ds.times) > 0:
@@ -836,6 +850,8 @@ def _reduce_column(ds, layer, thickness):
         how = ds.vertical_mean if layer == "mean" else ds.vertical_integration
         # not thickness == Z_LEVEL: a dataset's == compares its values
         if isinstance(thickness, str) and thickness == Z_LEVEL:
+            # CDO weights the levels by their layer bounds, equally if the file has none
+            z_levels.with_bounds(ds)
             how(fixed=True)
         else:
             how(thickness=thickness)

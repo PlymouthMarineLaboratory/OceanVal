@@ -131,6 +131,22 @@ Rules that apply across the code:
 6. **Every window read of netCDF holds `oceanval.netcdf_lock.LOCK`.** CDO runs in its own process and needs no lock.
 7. **Every typed box has `autocomplete="oceanval-none"` (never `off`: Chrome ignores it on boxes that look like address fields, e.g. "first"), and every colour is a token** (`:root` in `data/gui.css`), never hex.
 8. **Every user-visible change needs the three documentation surfaces**, listed below.
+9. **Every vertical calculation on model output rests on `thickness`** (the user's rule, 2026-12-07): either `"z_level"` (the
+   levels are depths, positive down; nctoolkit's `fixed=True`) or the cell thickness the user gives (a variable name or a file;
+   its first time; surface first, inverted with the model when `matchall.is_z_up`). This covers water-column means and
+   integrals, interpolation to observation depths, depth-range means (`depth_mean`), point and cast depths, and transect
+   sections, in validate/matchup and in Analyze/Compare. Never default to either or infer the layers another way; if neither
+   is given, raise (`matchall`'s `thick_check`, `analysis.require_thickness`). Raw FVCOM is the one exception: open_fvcom
+   works out its sigma layers' thickness.
+10. **Be careful with GETM-style output** (the user's rule, 2026-12-07). GETM writes its **first level at the bottom**
+   (positive up), on a vertical dimension with **no coordinate variable** (its heights are a 4D `zct` named in each variable's
+   `coordinates`), with the thickness (`hnt`) varying in time. So: never assume level index 0 is the surface; anything that
+   sums or counts from the top (cumulative depths, cell centres, depth-range weights, a transect's section, "first/last level")
+   must invert the model and the thickness together (`matchall.is_z_up`, `invert_levels`); a mean or integral over the whole
+   column does not care about order, but a depth or a depth range does. CDO's `topvalue`/`bottomvalue` read such an axis
+   as it stands, so check the level they take; `_top_cell_depths` uses `vertical_min` of the depths for that reason. Every
+   new vertical calculation gets a test on the `upside_down`/`getm_like` fixtures of `tests/test_matchups.py` (or the same
+   files made the same way) giving the same answer as the right-way-up output.
 
 ### Network dependency for gridded recipes
 

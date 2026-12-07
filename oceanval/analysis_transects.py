@@ -36,7 +36,9 @@ import pandas as pd
 import xarray as xr
 
 from oceanval import domain_mask, sim_unify, transects
-from oceanval.analysis import SURFACE, Z_LEVEL, _say, _time_dim, _year, monthly_means_of, thickness_data
+from oceanval.analysis import (
+    SURFACE, Z_LEVEL, _say, _time_dim, _year, monthly_means_of, thickness_data, thickness_is_z_up,
+)
 from oceanval.analysis_series import EARTH_KM, _grid, _spacing, months_per_year
 from oceanval.quiet_nc import nc
 
@@ -369,13 +371,18 @@ def _table(positions, depths, columns):
     return pd.DataFrame(data)
 
 
-def cell_depths(thickness):
+def cell_depths(thickness, z_up=False):
     """The depth of the middle of each cell, from the cell thickness by depth
     then position: its sum from the top, less half of its own. Missing where
-    the thickness is."""
+    the thickness is. With z_up the first level is the bottom (GETM's), so
+    the sum starts from the last level; the depths stay in the thickness's
+    order, as the values are."""
     thick = np.where(np.isfinite(thickness) & (thickness > 0), thickness, 0.0)
+    if z_up:
+        thick = thick[::-1]
     depths = np.cumsum(thick, axis=0) - thick / 2
-    return np.where(thick > 0, depths, np.nan)
+    depths = np.where(thick > 0, depths, np.nan)
+    return depths[::-1] if z_up else depths
 
 
 def depth_axis(low, high, depth=None):
@@ -432,6 +439,9 @@ def _depths_along(row, line, steps, ends, thickness, thickness_for):
     the cell thickness (see work_out)."""
     if row["pattern"] not in thickness_for:
         thickness_for[row["pattern"]] = thickness_data(thickness, row["files"], row.get("as_missing"))
+    z_up_key = (row["pattern"], "z_up")
+    if z_up_key not in thickness_for:
+        thickness_for[z_up_key] = thickness_is_z_up(thickness, row["files"])
     ds = thickness_for[row["pattern"]].copy()
     if row.get("unify"):
         # the thickness goes where the values do: onto the comparison's common grid
@@ -442,7 +452,7 @@ def _depths_along(row, line, steps, ends, thickness, thickness_for):
     ds.to_transect(start=ends[0], end=ends[1], nsteps=steps)
     ds.run()
     _, _, values = _along(ds.current[0], name, line, True)
-    return cell_depths(values[0])
+    return cell_depths(values[0], thickness_for[z_up_key])
 
 
 def _in_years(values, times, start, end):

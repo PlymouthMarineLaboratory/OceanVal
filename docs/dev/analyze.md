@@ -8,7 +8,9 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   a monthly + annual climatology (surface = `topvalue`, bottom = nctoolkit's
   `bottom(choice="value")` i.e. the deepest non-missing value, water column = `vertical_mean` or
   `vertical_integration` with the thickness, at its first time, or `fixed=True` for
-  `"z_level"`; `water_column` is `"mean"`, `"integral"` or both as a list, each a layer of its own (`analysis._layers`);
+  `"z_level"` (after `z_levels.with_bounds`: CDO weights the levels by the file's layer bounds, and **equally when it has
+  none**, so a file without them gets `genlevelbounds` of `z_levels.layer_bounds` first; a file's own bounds are kept, as
+  genlevelbounds would replace them; `ztop=0` is a CDO syntax error, so floats are written with a point); `water_column` is `"mean"`, `"integral"` or both as a list, each a layer of its own (`analysis._layers`);
   the window asks them as two columns, **Vertical mean** and **Vertical integration**, either or both (the user's rule,
   2026-11-06; row boxes `mean`/`integral`, `analysis_forms._water_column`, page `WATER_WAYS`/`waterTicks`/`waterCells`;
   no "how" drop-down any more); maps of the annual mean and of each month, but no domain-mean monthly line, which
@@ -235,7 +237,8 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   option (`<key>_transect_<n>_<option>.csv`: `position`, `depth`, `month` or (the changes) `year`, `value`) that the
   figures (`analysis_plots.transect_map`/`transect_figure`, `chunk_transects`) read. `vertical`
   and `vertical_trends` need `thickness` like the water column: `z_level` uses the levels as depths, otherwise the
-  thickness is extracted along the line and each cell put at its depth, then the section put on
+  thickness is extracted along the line and each cell put at its depth (`cell_depths`, summed from the last level when the
+  thickness is z-up, GETM's: `analysis.thickness_is_z_up`, cached in `thickness_for[(pattern, "z_up")]`), then the section put on
   `N_DEPTHS` shared depths. A year with months missing is left out of the changes (a first period with one missing has none), and the points of a
   line need not form a lon-lat grid (`_along` reads both). In the window each variable has its own
   transects (`analysis_forms.default_transects`/`clean_transects`/`check_transects`; the cell
