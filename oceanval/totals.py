@@ -1,7 +1,7 @@
 """Totals of a gridded field over the cells matched up (the gap report's options
 5 and 34): a flux summed over the area, as an air-sea CO2 flux in Pg C yr-1, or
-a concentration summed over the volume, as an inventory in Pmol, with the
-published ranges of data/reference_totals.csv beside them.
+a concentration summed over the volume, as an inventory in Pmol. The reports
+show the model's and the observations' totals only.
 
 Every sum is nctoolkit's: CDO's gridarea in an expr, then spatial_sum, one
 value for each time step and level. Python only combines those numbers: the
@@ -14,7 +14,8 @@ cells with observations, so the report says how much area the cells cover too.
 
 The ranges in data/reference_totals.csv are each quoted from a paper in the
 repository's research/papers, with the paper and its DOI: a quantity no paper
-there gives a number for has no row.
+there gives a number for has no row. No report shows them: they only set the
+units a total is given in (target_for) and whether it is of carbon.
 """
 
 import csv
@@ -252,10 +253,3 @@ def inventory(ds, units, variable):
     observation = float(np.sum(frame.observation.to_numpy(dtype=float) * thickness)) * multiplier
     volume = float(np.sum(frame.area.to_numpy(dtype=float) * thickness))
     return model, observation, volume, target
-
-
-def outside(value, references_):
-    """Whether value is outside every published range given (False if there are none)."""
-    if not references_ or value is None or not np.isfinite(value):
-        return False
-    return all(not (row["low"] <= value <= row["high"]) for row in references_)

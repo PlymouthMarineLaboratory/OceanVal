@@ -81,8 +81,8 @@ ITEMS = [
          "The zonal mean in every month matched up, by latitude (for matchups of more than 12 months).",
          ("seasonal", "series")),
     Item("global_series", GRIDDED, "Total over the area matched",
-         "The flux summed over the grid cells matched up in each month, with published ranges of the global "
-         "total where known.", ("flux",)),
+         "The flux summed over the grid cells matched up in each month, in the model and the observations.",
+         ("flux",)),
     Item("regional_map", GRIDDED, "Map of the regions",
          "A map of each region the matchup is summarised in.", ("subregions",)),
     Item("regional_cycle", GRIDDED, "Regional seasonal cycles",
@@ -95,16 +95,16 @@ ITEMS = [
          "Bias, RMSD, correlation and the normalised standard deviation at up to ten depth levels of the "
          "observations, from the surface to the deepest.",
          ("vertical",)),
-    Item("mean_profiles", GRIDDED, "Mean profiles",
+    Item("mean_profiles", GRIDDED, "Mean vertical profiles",
          "The area-weighted mean profile of the model and the observations, for the domain and each region.",
          ("vertical",)),
     Item("depth_maps", GRIDDED, "Maps at depth",
-         "Maps of the annual mean and its bias at fixed depths (validate's map_depths).", ("vertical",)),
-    Item("transect_map", GRIDDED, "Transect map",
+         "Maps of the annual mean and its bias at fixed depths.", ("vertical",)),
+    Item("transect_map", GRIDDED, "Transect maps",
          "A map of the transect.", ("transect",)),
-    Item("transect_surface", GRIDDED, "Values along the transect",
+    Item("transect_surface", GRIDDED, "Monthly surface climatologies on transects",
          "The monthly climatology of the model and observations along the transect.", ("transect", "seasonal")),
-    Item("transect_section", GRIDDED, "Section along the transect",
+    Item("transect_section", GRIDDED, "Vertical profile along transects",
          "The annual mean through the water column along the transect.", ("transect", "vertical")),
     # a point matchup's page
     Item("locations_map", POINT, "Map of the matchups",
@@ -161,8 +161,7 @@ ITEMS = [
     Item("temporal_table", SUMMARY, "Temporal correlation table",
          "The spatial mean of each gridded matchup's seasonal correlation.", ("gridded", "seasonal")),
     Item("global_totals", SUMMARY, "Totals table",
-         "Each gridded matchup's flux or inventory summed over the cells matched up, with published ranges "
-         "of the global total.", ("gridded", "totals")),
+         "Each gridded matchup's flux or inventory summed over the cells matched up.", ("gridded", "totals")),
     Item("depth_performance", SUMMARY, "Performance across depths",
          "A map of the point matchups at each depth range, and RMSD, bias and correlation tables of the point and "
          "gridded matchups through the water column.",

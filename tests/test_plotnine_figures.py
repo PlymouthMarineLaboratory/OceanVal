@@ -79,8 +79,7 @@ FIGURES = {
     "profiles": (lambda: pf.profiles(*_profiles()), 600, 410),
     "point_profiles": (lambda: pf.profiles(DEPTHS, {"All": ([5.0, 5.2, 5.1], [5.3, 5.0, 4.9])}, "oxygen"), 340, 410),
     "total_series": (
-        lambda: pf.total_series(np.arange(1, 13), np.linspace(2, 3, 12), np.linspace(1.8, 2.9, 12), "flux",
-                                [{"low": 1.7, "high": 2.9, "citation": "A range", "period": "2000-2010"}]),
+        lambda: pf.total_series(np.arange(1, 13), np.linspace(2, 3, 12), np.linspace(1.8, 2.9, 12), "flux"),
         800, 380,
     ),
 }

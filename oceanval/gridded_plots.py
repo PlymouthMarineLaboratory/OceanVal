@@ -255,11 +255,10 @@ def profiles(depths, lines, label, title=None):
 # ---- totals over the matched cells (options 5 and 34) ----
 
 
-def total_series(times, model, obs, label, references=(), monthly=True):
-    """The total over the matched cells of each month, model and observations,
-    with each published range (totals.references: low, high, citation, period)
-    as a band. times are month numbers (a climatology) or decimal years."""
+def total_series(times, model, obs, label, monthly=True):
+    """The total over the matched cells of each month, model and observations.
+    times are month numbers (a climatology) or decimal years."""
     from oceanval import plotnine_figures as pf
 
-    plot = pf.total_series(times, model, obs, label, references=references, monthly=monthly)
+    plot = pf.total_series(times, model, obs, label, monthly=monthly)
     return pf.draw(plot, (8, 3.8))

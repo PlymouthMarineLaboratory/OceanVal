@@ -1,5 +1,5 @@
 """Totals over the matched cells (oceanval/totals.py): the unit factors, the
-published ranges, and nctoolkit's sums, checked against xarray with xCDAT's
+published ranges (which set the units), and nctoolkit's sums, checked against xarray with xCDAT's
 area weights."""
 
 import numpy as np
@@ -39,9 +39,6 @@ def test_the_published_ranges_are_quoted_with_their_paper():
         assert row["units"] in totals.TARGETS
     assert totals.target_for("co2flux", totals.FLUX) == "Pg C yr-1"
     assert totals.target_for("oxygen", totals.INVENTORY) == "Pmol"
-    # outside both (2.4-3.2 and 1.9-3.1), and inside one
-    assert totals.outside(1.5, rows) and not totals.outside(2.0, rows)
-    assert not totals.outside(5.0, [])
 
 
 def _write(path, model, obs, lat, lon, depth=None, units="mol m-2 yr-1"):

@@ -301,8 +301,7 @@ def _global_series():
 
     obs = 2.1 + 0.6 * np.cos(2 * np.pi * (MONTHS - 2) / 12)
     model = obs * 1.1 + 0.1
-    return gridded_plots.total_series(MONTHS, model, obs, "CO$_{2}$ flux (Pg C yr$^{-1}$)",
-                                      [{"low": 1.7, "high": 2.9, "citation": "A published range", "period": ""}])
+    return gridded_plots.total_series(MONTHS, model, obs, "CO$_{2}$ flux (Pg C yr$^{-1}$)")
 
 
 def _regional_map():
@@ -588,8 +587,7 @@ def _temporal_table():
 
 def _global_totals():
     return pd.DataFrame({"Variable": ["Air-sea CO2 flux", "Alkalinity inventory"], "Model total": [2.4, 3.2e19],
-                         "Observed total": [2.1, 3.1e19], "Published range": ["1.7–2.9", "3.0e19–3.2e19"],
-                         "Units": ["Pg C yr-1", "mol"]})
+                         "Observed total": [2.1, 3.1e19], "Units": ["Pg C yr-1", "mol"]})
 
 
 def _depth_performance():

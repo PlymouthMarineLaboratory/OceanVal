@@ -668,7 +668,7 @@ def paired_heat(values, bias, *, value_title, bias_title, scales, labels, ncol=2
     observations side by side (an oxygen section's contours; ncol=2 only, their
     data with the panel column), background is what shows where
     there are no values, title is above the two."""
-    from plotnine import aes, coord_cartesian, element_rect, facet_wrap, geom_rect, ggplot, ggtitle, labs, theme
+    from plotnine import aes, coord_cartesian, element_rect, element_text, facet_wrap, geom_rect, ggplot, ggtitle, labs, theme
 
     from plotnine import geom_blank
 
@@ -687,14 +687,20 @@ def paired_heat(values, bias, *, value_title, bias_title, scales, labels, ncol=2
             reach, *scales, coord_cartesian(expand=False), labs(x=labels[0], y=labels[1]), theme_oceanval(base_size),
             # a gap between the two side by side wide enough that their end labels do not meet
             _bar_theme(), theme(panel_background=element_rect(fill=background), panel_spacing_x=0.04),
+            # the panel titles (Model, Observation, Bias) centred over their panels
+            theme(strip_text=element_text(ha="center")),
         ]
+
+    def titled(plot):
+        # the title above the two (a zonal section's region, such as "Full domain"), in bold
+        return plot + ggtitle(title) + theme(plot_title=element_text(weight="bold"))
 
     bottom = ggplot(bias) + geom_rect(rect) + facet_wrap("panel") + _bias_scale(bias.value, bias_title) + common()
     if ncol == 2:
         top = ggplot(values) + geom_rect(rect) + facet_wrap("panel", ncol=2) + _value_scale(values.value, value_title, log)
         top = top + list(layers) + common()
         if title:
-            top += ggtitle(title)
+            top = titled(top)
         return top / bottom
     # stacked: a plot each, so the three are the same height (a composition shares its height out by plot);
     # the model's colour bar is the observations', so it is given once, and the panels still line up
@@ -705,7 +711,7 @@ def paired_heat(values, bias, *, value_title, bias_title, scales, labels, ncol=2
         if k == 0:
             one += theme(legend_position="none")
             if title:
-                one += ggtitle(title)
+                one = titled(one)
         plots.append(one)
     return plots[0] / plots[1] / bottom
 
@@ -970,24 +976,14 @@ def iron_layer_maps(df, name, units, cell=IRON_CELL):
     return plot + _no_axes() + [_bar_theme(), theme(panel_spacing=0.02)]
 
 
-def total_series(times, model, obs, label, references=(), monthly=True):
+def total_series(times, model, obs, label, monthly=True):
     """The total over the matched cells of each month, the model and the
-    observations, with each published range (references: low, high, citation,
-    period) as a grey band. times are month numbers (a climatology) or decimal years."""
-    from plotnine import aes, geom_line, geom_point, geom_rect, ggplot, labs, scale_fill_manual, scale_x_continuous
+    observations. times are month numbers (a climatology) or decimal years."""
+    from plotnine import aes, geom_line, geom_point, ggplot, labs, scale_x_continuous
 
     times = np.asarray(times, dtype="float64")
     frame = _lines_frame([("Observations", times, obs), ("Model", times, model)])
     plot = ggplot()
-    if len(references):
-        bands = pd.DataFrame([
-            {"low": row["low"], "high": row["high"],
-             "what": f"{row['citation']}, {row['period']}" if row.get("period") else row["citation"]}
-            for row in references
-        ])
-        bands["what"] = pd.Categorical(bands.what, list(dict.fromkeys(bands.what)))
-        plot += geom_rect(bands, aes(ymin="low", ymax="high", fill="what"), xmin=-np.inf, xmax=np.inf, alpha=0.55)
-        plot += scale_fill_manual(values=[BAND, "#e4e3de", "#efeeea", "#f6f5f2"][: len(bands)], name="")
     plot += geom_line(frame, aes("x", "value", colour="name"), size=0.8)
     if monthly:
         plot += geom_point(frame, aes("x", "value", colour="name"), size=1.2)

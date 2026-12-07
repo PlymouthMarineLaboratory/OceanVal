@@ -6,6 +6,13 @@
 the OceanVal app then does not offer it and the app's reports do not draw it.
 A figure that is Y is offered, on a tile marked amber as in development.
 
+A row of Kind "variable" stages a whole variable of the catalogues (Figure name is
+the variable, e.g. stratification). One that is N is hidden: the windows do not
+offer it, create_recipes() writes no recipe of it, the Info panel does not list it,
+and the figures of its own page (those whose report_items condition is the
+variable) are not offered. It is hidden, not disabled: a script that names one of
+its recipes still runs.
+
 The figures in ALWAYS were in OceanVal before the phased release, or have since
 left development: they are not in the file, are always offered, and are never
 amber. Those in DETAILED_ONLY are among them but only the detailed report has them.
@@ -26,21 +33,48 @@ ALWAYS = (
     "taylor", "bias_table", "spatial_table", "temporal_maps", "temporal_table",
     "locations_map", "mean_map", "point_bias_map", "scatter", "stats_table", "regression_table",
     "depth_locations_map", "depth_table", "point_profiles", "depth_performance",
+    "mean_profiles", "transect_map", "transect_surface", "transect_section", "global_totals",
+    "depth_maps", "zonal_lines", "hovmoller_clim", "regional_cycle",
+    "peak_month", "regional_map", "regional_table", "zonal_sections",
+    "depth_level_table", "hovmoller_years", "global_series",
 )
 
 # the figures of ALWAYS out of development since the release was staged that a concise
 # report still leaves out, as it did while they were in development
-DETAILED_ONLY = ("density_scatter",)
+DETAILED_ONLY = ("density_scatter", "mean_profiles", "transect_map", "transect_surface", "transect_section",
+                 "global_totals", "depth_maps", "zonal_lines",
+                 "hovmoller_clim", "regional_cycle", "peak_month",
+                 "regional_map", "regional_table", "zonal_sections", "depth_level_table",
+                 "hovmoller_years", "global_series")
+
+
+# the Kind of a row that stages a whole variable, not a figure
+VARIABLE = "variable"
 
 
 @functools.lru_cache(maxsize=1)
-def _table():
+def _rows():
     path = importlib.resources.files("oceanval").joinpath(FILE)
     with open(path, newline="", encoding="utf-8") as file:
-        return {
-            row["Figure name"].strip(): (row["Kind"].strip().lower(), row["In release"].strip().upper())
+        return tuple(
+            (row["Kind"].strip().lower(), row["Figure name"].strip(), row["In release"].strip().upper())
             for row in csv.DictReader(file)
-        }
+        )
+
+
+def _table():
+    """The figures' rows: {id: (kind, flag)}."""
+    return {name: (kind, flag) for kind, name, flag in _rows() if kind != VARIABLE}
+
+
+def _variables():
+    """The variables' rows: {variable: flag}."""
+    return {name: flag for kind, name, flag in _rows() if kind == VARIABLE}
+
+
+def hidden_variables():
+    """The variables marked N: nothing offers them (see the module's docstring)."""
+    return {name for name, flag in _variables().items() if flag == "N"}
 
 
 def problems():
@@ -57,13 +91,23 @@ def problems():
         if flag not in ("Y", "N"):
             found.append(f"{name}: In release must be Y or N, not {flag!r}")
     found += [f"{item} is not in {FILE}" for item in report_items.ids() if item not in table and item not in ALWAYS]
+    # not "from oceanval import create_recipes": that name is the function, and it imports this module
+    from oceanval.create_recipes import RECIPE_VARIABLES
+
+    for name, flag in _variables().items():
+        if name not in RECIPE_VARIABLES:
+            found.append(f"{name} is not a variable of the catalogues")
+        if flag not in ("Y", "N"):
+            found.append(f"{name}: In release must be Y or N, not {flag!r}")
     return found
 
 
 def in_release():
-    """The ids of the figures marked Y, and those always in. One missing from the file is not in the release."""
+    """The ids of the figures marked Y, and those always in, but those of the page of a
+    variable that is hidden. One missing from the file is not in the release."""
     marked = {name for name, (_, flag) in _table().items() if flag == "Y" and name in report_items.BY_ID}
-    return marked | set(ALWAYS)
+    hidden = hidden_variables()
+    return {name for name in marked | set(ALWAYS) if not hidden.intersection(report_items.BY_ID[name].when)}
 
 
 def in_development():

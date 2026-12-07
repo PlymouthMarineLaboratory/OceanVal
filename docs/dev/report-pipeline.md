@@ -106,13 +106,15 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
     reads the matchup's units with `unit_conversion._parse` and pint (carbon's molar mass between moles and mass, seawater at 1025 kg
     m-3 for per kilogram); `inventory` weights the levels by `skill.layer_thickness`. `chunk_totals` (after `chunk_zonal`) writes
     `oceanval_results/totals/{variable}_{source}_totals.csv` for every flux or inventory matchup, and draws the flux's monthly total
-    (`global_series`, `gridded_plots.total_series`); summary cell 23 is the table (`global_totals`). `data/reference_totals.csv`
-    holds only ranges quoted from a paper in `research/papers`, with the quote, the paper's file and its DOI.
+    (`global_series`, `gridded_plots.total_series`); summary cell 23 is the table (`global_totals`). Both show the model and the
+    observations only (2026-12-07: no published ranges in any report). `data/reference_totals.csv` holds only ranges quoted from a
+    paper in `research/papers`, with the quote, the paper's file and its DOI; they are shown nowhere, and only set the units a
+    total is given in (`totals.target_for`) and whether it is of carbon.
 12. **analyze()'s totals** (`long_term={"NPP": {..., "total": True}}`, checked in `analysis.check_arguments`): `analysis_series.total_series`
     takes the layer's monthly means (in the lon/lat box), `totals.field_series` (nctoolkit) and the units' factor, a FLUX for the surface,
     bottom or vertical mean and an INVENTORY for the depth integral (the concentration's own units times the volume), and saves the yearly
     mean of the monthly totals as `{key}_{layer}_long_term_total.csv`, with `saved["total"]` in the info file; `analysis_plots.total_plot`
-    draws it with the published ranges, and `chunk_longterm` shows it. FVCOM output and units OceanVal cannot total get a note instead.
+    draws it (the model alone, no published ranges), and `chunk_longterm` shows it. FVCOM output and units OceanVal cannot total get a note instead.
 13. **validate()'s summary Taylor diagram** (`summary.ipynb` cells 6-8) is `taylor.figure`, the
     same drawing as compare()'s. Cell 6 builds one row per variable, labelled "Model" as there is one simulation, from `skill.file_stats`
     (the spatial table's nsd and r), and cell 7 draws it; a variable's colour is the same for every marker, as in compare().

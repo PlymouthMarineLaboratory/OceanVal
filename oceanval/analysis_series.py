@@ -585,7 +585,7 @@ def total_series(ds, row, layer, results_dir, area):
     saved as {key}_{layer}_long_term_total.csv of year, total and months.
     A flux per area (at the surface, the bottom or as the vertical mean) is a
     rate, e.g. in Pg C yr-1; the depth integral of a concentration an
-    inventory, in Pmol. Returns ({"csv", "units", "kind", "references"}, None),
+    inventory, in Pmol. Returns ({"csv", "units", "kind"}, None),
     or (None, a note saying why there is none)."""
     from oceanval import totals
 
@@ -611,8 +611,7 @@ def total_series(ds, row, layer, results_dir, area):
     annual = frame.groupby("year").agg(total=("total", "mean"), months=("total", "size")).reset_index()
     csv = f"{row['key']}_{layer}_long_term_total.csv"
     annual.to_csv(os.path.join(results_dir, csv), index=False)
-    found = totals.references(name)
-    return {"csv": csv, "units": target, "kind": kind, "references": found}, None
+    return {"csv": csv, "units": target, "kind": kind}, None
 
 
 def work_out(row, results_dir, thickness, thickness_for, time_shift, area, masks_for):

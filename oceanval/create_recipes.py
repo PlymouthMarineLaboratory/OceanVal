@@ -35,6 +35,7 @@ import xarray as xr
 from oceanval import model_expr
 from oceanval import netcdf_lock
 from oceanval import prompts
+from oceanval import release_figures
 from oceanval import user_recipes
 from oceanval import variable_identify
 from oceanval import live as interim_report
@@ -1125,25 +1126,45 @@ def _user_entries(cwd=None):
     return [_user_entry(recipe, cwd) for recipe in user_recipes.load(cwd)]
 
 
+def released(variable):
+    """Whether variable is in this release: not hidden by a variable row of
+    release_figures.csv set to N. A hidden one is offered nowhere (the windows,
+    create_recipes()'s script, the Info panel), but a script naming its recipes
+    still runs: RECIPE_CATALOGUE, POINT_RECIPE_CATALOGUE and RECIPE_VARIABLES
+    keep it."""
+    return variable not in release_figures.hidden_variables()
+
+
 def gridded_catalogue(cwd=None):
     """RECIPE_CATALOGUE, and then the user's own gridded recipes (see
     oceanval.user_recipes) for the directory cwd, the one worked in by
-    default."""
-    return RECIPE_CATALOGUE + tuple(e for e in _user_entries(cwd) if not e["point"])
+    default. Those of a variable not released are left out."""
+    return tuple(
+        e for e in RECIPE_CATALOGUE + tuple(e for e in _user_entries(cwd) if not e["point"])
+        if released(e["variable"])
+    )
 
 
 def point_catalogue(cwd=None):
-    """POINT_RECIPE_CATALOGUE, and then the user's own point recipes."""
-    return POINT_RECIPE_CATALOGUE + tuple(e for e in _user_entries(cwd) if e["point"])
+    """POINT_RECIPE_CATALOGUE, and then the user's own point recipes, but those of a
+    variable not released."""
+    return tuple(
+        e for e in POINT_RECIPE_CATALOGUE + tuple(e for e in _user_entries(cwd) if e["point"])
+        if released(e["variable"])
+    )
 
 
 def recipe_variables(cwd=None):
     """RECIPE_VARIABLES, and then the variables only the user's own recipes
-    are for."""
-    return RECIPE_VARIABLES + tuple(
+    are for, but those not released."""
+    return tuple(
         variable
-        for variable in dict.fromkeys(e["variable"] for e in _user_entries(cwd))
-        if variable not in RECIPE_VARIABLES
+        for variable in RECIPE_VARIABLES + tuple(
+            variable
+            for variable in dict.fromkeys(e["variable"] for e in _user_entries(cwd))
+            if variable not in RECIPE_VARIABLES
+        )
+        if released(variable)
     )
 
 
@@ -2389,7 +2410,9 @@ def point_offered(entry, domain, global_model=None):
     global model ("global_only": dissolved iron, whose observations are too sparse for
     a regional one) is not offered for any other, nor shown, nor written in its script.
     global_model is whether the simulation covers the globe (domain_detect.is_global);
-    None takes the domain's word for it."""
+    None takes the domain's word for it. One of a variable not released is never offered."""
+    if not released(entry["variable"]):
+        return False
     if not entry.get("global_only"):
         return True
     return domain == "global" if global_model is None else bool(global_model)
@@ -2397,12 +2420,14 @@ def point_offered(entry, domain, global_model=None):
 
 def hidden_variables(domain, global_model=None, cwd=None):
     """The variables a simulation of domain is not offered at all, as none of their
-    recipes is (see point_offered), unless the user has a recipe of their own for one."""
+    recipes is (see point_offered), unless the user has a recipe of their own for one;
+    and every variable not released, whatever recipes it has."""
     offered = {entry["variable"] for entry in list(RECIPE_CATALOGUE) + list(_user_entries(cwd))}
     offered.update(
         entry["variable"] for entry in POINT_RECIPE_CATALOGUE if point_offered(entry, domain, global_model)
     )
-    return {entry["variable"] for entry in POINT_RECIPE_CATALOGUE} - offered
+    unreleased = {variable for variable in offered | set(RECIPE_VARIABLES) if not released(variable)}
+    return ({entry["variable"] for entry in POINT_RECIPE_CATALOGUE} - offered) | unreleased
 
 
 def default_selection(mapping, domain, cwd=None, global_model=None):
@@ -2435,7 +2460,8 @@ def default_selection(mapping, domain, cwd=None, global_model=None):
         for entry in _user_entries(cwd)
         if mapping.get(entry["variable"]) is not None
     )
-    return selection
+    # nothing of a variable not released (a point one's recipes are not offered: point_offered)
+    return {(variable, recipe) for variable, recipe in selection if released(variable)}
 
 
 def replaced_recipes(own_data, cwd=None):
@@ -2519,7 +2545,8 @@ def build_recipe_script(
     period = _woa23_period(years)
 
     region = None
-    for entry in RECIPE_CATALOGUE:
+    # a variable not released (release_figures.csv) is not written, not even commented out
+    for entry in (e for e in RECIPE_CATALOGUE if released(e["variable"])):
         if entry["region"] != region:
             region = entry["region"]
             lines.extend(_section(region))

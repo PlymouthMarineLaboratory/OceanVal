@@ -110,7 +110,7 @@ if zonal_clim:
 
 # %% tags=["remove-input"]
 if zonal_clim:
-    md(f"**Figure {i_figure}**: Zonal mean of {layer_long} {vv_name}" + (" (log10)" if zonal_log else "") + " in each month of the climatology, by latitude, in the observations, the model, and the model minus the observations" + (" (the log10 of their ratio)" if zonal_log else "") + ". It shows whether blooms, nutrient drawdown and other seasonal changes happen at the right latitude and the right time.", gallery="Zonal mean by latitude and month of the year")
+    md(f"**Figure {i_figure}**: Zonal mean of {layer_long} {vv_name}" + (" (log10)" if zonal_log else "") + " in each month of the climatology, by latitude, in the observations, the model, and the model minus the observations" + (" (the log10 of their ratio)" if zonal_log else "") + ".", gallery="Zonal mean by latitude and month of the year")
     i_figure += 1
 
 # %% tags=["remove-input"]

@@ -1,6 +1,6 @@
 """Totals over the cells matched up (the gap report's options 5 and 34), through a
-real matchup and validation: a flux summed over the area each month, beside the
-published ranges of the ocean's CO2 sink, and an inventory through the water
+real matchup and validation: a flux summed over the area each month, model and
+observations only (no published ranges of the ocean's CO2 sink), and an inventory through the water
 column, each checked against xarray with xCDAT's area weights.
 
 The example model has no flux, so the simulation here is its nitrate and a
@@ -98,9 +98,13 @@ def test_the_pages_have_the_totals_numbered_without_a_gap(report):
     _, out_dir = report
     flux = page(out_dir, "foo_co2flux")
     assert "summed over the grid cells with both model and observational data in each month" in flux
-    assert "Friedlingstein et al. (2023), Global Carbon Budget 2023" in flux
+    # model and observations only: no published ranges, nor their papers
+    for text in ("Friedlingstein", "grey band", "published range", "published estimate"):
+        assert text not in flux
     summary = page(out_dir, "summary")
     assert "Totals over the area matched up" in summary
+    # nor in the totals table
+    assert "Published global total" not in summary and "published range" not in summary
     for text in (flux, page(out_dir, "bar_nitrate"), summary):
         for word in ("Figure", "Table"):
             found = [int(x) for x in re.findall(rf"{word} (\d+) ?:", text)]

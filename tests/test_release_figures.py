@@ -9,10 +9,12 @@ from oceanval import app, option_profiles, release_figures, report_items
 def staged(monkeypatch):
     """Leave out one figure, as an N in the csv does."""
     table = dict(release_figures._table())
-    kind, _ = table["peak_month"]
-    table["peak_month"] = (kind, "N")
+    kind, _ = table["iron_sampling"]
+    table["iron_sampling"] = (kind, "N")
     monkeypatch.setattr(release_figures, "_table", lambda: table)
-    return "peak_month"
+    # its page's figures offered, whatever the csv's iron row says
+    monkeypatch.setattr(release_figures, "_variables", lambda: {})
+    return "iron_sampling"
 
 
 class TestTheFile:
@@ -32,15 +34,18 @@ class TestTheFile:
 class TestAFigureNotInRelease:
     def test_it_is_not_offered_by_the_window(self, staged):
         assert staged in release_figures.not_released()
-        matchup = {"kind": "gridded", "variable": "chl", "source": "x", "layer": None}
+        matchup = {"kind": "point", "variable": "iron", "source": "geotraces", "layer": "all"}
         assert staged not in option_profiles.items_for(matchup)
+        assert "iron_profiles" in option_profiles.items_for(matchup)
 
     def test_it_is_left_out_of_what_validate_draws(self, staged):
         assert app._with_unreleased(None) == [staged]
         assert staged in app._with_unreleased(["clim_map"])
         assert staged in app._with_unreleased({"chl/x": ["clim_map"]})["*"]
 
-    def test_nothing_is_added_when_all_are_in_release(self):
+    def test_nothing_is_added_when_all_are_in_release(self, monkeypatch):
+        # every variable in the release, whatever the csv's variable rows say
+        monkeypatch.setattr(release_figures, "_variables", lambda: {})
         assert app._with_unreleased(None) is None
 
 
@@ -76,8 +81,154 @@ def test_a_concise_report_leaves_out_every_figure_added_since_the_first_release(
     assert "density_scatter" in left_out
 
 
-def test_the_density_scatter_is_out_of_development():
-    assert "density_scatter" in release_figures.ALWAYS
-    assert "density_scatter" not in release_figures._table()
-    assert "density_scatter" not in release_figures.in_development()
+@pytest.mark.parametrize(
+    "name", ["density_scatter", "mean_profiles", "transect_map", "transect_surface", "transect_section",
+             "global_totals", "depth_maps", "zonal_lines", "hovmoller_clim", "regional_cycle", "peak_month", "regional_map", "regional_table",
+             "zonal_sections", "depth_level_table", "hovmoller_years", "global_series"]
+)
+def test_it_is_out_of_development_but_only_in_the_detailed_report(name):
+    assert name in release_figures.ALWAYS
+    assert name not in release_figures._table()
+    assert name not in release_figures.in_development()
+    assert name in release_figures.detailed_only()
     assert set(release_figures.DETAILED_ONLY) <= set(release_figures.ALWAYS)
+
+
+@pytest.mark.parametrize("name, label", [
+    ("mean_profiles", "Mean vertical profiles"),
+    ("transect_map", "Transect maps"),
+    ("transect_surface", "Monthly surface climatologies on transects"),
+    ("transect_section", "Vertical profile along transects"),
+])
+def test_the_released_figures_have_their_new_names(name, label):
+    assert report_items.BY_ID[name].label == label
+
+
+# the variable rows of release_figures.csv: stratification and dissolved iron, each hidden by setting it to N.
+# Each test sets the flags itself, so they hold whichever way the csv is set
+
+
+class Case:
+    def __init__(self, variable, prefix, matchup, domain, global_model, mapping, recipe, written):
+        self.variable, self.prefix, self.matchup = variable, prefix, matchup
+        self.domain, self.global_model, self.recipe, self.written = domain, global_model, recipe, written
+        self._mapping = mapping
+
+    def mapping(self):
+        from oceanval.create_recipes import RECIPE_VARIABLES
+
+        mapping = {variable: None for variable in RECIPE_VARIABLES}
+        mapping.update(self._mapping)
+        return mapping
+
+    def selection(self):
+        from oceanval.create_recipes import default_selection
+
+        return default_selection(self.mapping(), self.domain, global_model=self.global_model)
+
+    def script(self):
+        from oceanval.create_recipes import build_recipe_script
+
+        return build_recipe_script("/sim", 0, self.mapping(), domain=self.domain, settings={"thickness": "e3t"},
+                                   global_model=self.global_model)
+
+
+CASES = {
+    # stratification, from ICES casts on the North-West European Shelf (temperature and salinity give it)
+    "stratification": Case(
+        "stratification", "strat_", {"kind": "point", "variable": "stratification", "source": "ices", "layer": "all"},
+        "nwes", None, {"temperature": "votemper", "salinity": "vosaline"}, ("stratification", "ices"),
+        '"stratification"',
+    ),
+    # dissolved iron, from GEOTRACES, offered to a global model only
+    "iron": Case(
+        "iron", "iron_", {"kind": "point", "variable": "iron", "source": "geotraces", "layer": "all"},
+        "global", True, {"temperature": "thetao", "salinity": "so", "iron": "dfe"}, ("iron", "geotraces"), '"iron"',
+    ),
+}
+
+
+@pytest.fixture(params=sorted(CASES))
+def case(request):
+    return CASES[request.param]
+
+
+def _set(monkeypatch, **flags):
+    """The variable rows as flags gives them, every other one Y."""
+    rows = {name: "Y" for name in CASES}
+    rows.update(flags)
+    monkeypatch.setattr(release_figures, "_variables", lambda: rows)
+
+
+@pytest.fixture
+def hidden(monkeypatch, case):
+    """case's variable set to N, as its variable row of the csv does."""
+    _set(monkeypatch, **{case.variable: "N"})
+    return case
+
+
+@pytest.fixture
+def shown(monkeypatch, case):
+    _set(monkeypatch)
+    return case
+
+
+class TestTheVariableRows:
+    def test_stratification_and_iron_have_one_each(self):
+        assert set(release_figures._variables()) == set(CASES)
+        assert set(release_figures._variables().values()) <= {"Y", "N"}
+
+    def test_the_figure_rows_leave_them_out(self):
+        assert not set(CASES) & set(release_figures._table())
+
+    def test_a_wrong_row_is_found(self, monkeypatch):
+        monkeypatch.setattr(release_figures, "_variables", lambda: {"nonsense": "Y", "stratification": "maybe"})
+        found = release_figures.problems()
+        assert "nonsense is not a variable of the catalogues" in found
+        assert any("stratification: In release must be Y or N" in x for x in found)
+
+
+class TestAVariableInTheRelease:
+    def test_its_page_figures_are_offered(self, shown):
+        own = {item.id for item in report_items.ITEMS if shown.variable in item.when}
+        assert own and own <= release_figures.in_release()
+        assert own <= set(option_profiles.items_for(shown.matchup))
+
+    def test_it_is_ticked_and_written(self, shown):
+        assert shown.recipe in shown.selection()
+        assert shown.written in shown.script()
+
+
+class TestAHiddenVariable:
+    def test_it_is_hidden_and_the_file_is_still_right(self, hidden):
+        assert release_figures.hidden_variables() == {hidden.variable}
+        assert release_figures.problems() == []
+
+    def test_its_page_figures_are_not_offered(self, hidden):
+        own = {item.id for item in report_items.ITEMS if hidden.variable in item.when}
+        assert not own & release_figures.in_release()
+        assert not any(item.startswith(hidden.prefix) for item in option_profiles.items_for(hidden.matchup))
+        # nor drawn by the window's validate
+        assert own <= set(app._with_unreleased(None))
+
+    def test_no_window_offers_it(self, hidden):
+        from oceanval.create_recipes import (
+            POINT_RECIPE_CATALOGUE, gridded_catalogue, hidden_variables, point_catalogue, recipe_variables,
+        )
+
+        assert hidden.variable not in recipe_variables()
+        assert not any(e["variable"] == hidden.variable for e in point_catalogue() + gridded_catalogue())
+        assert hidden.variable in hidden_variables(hidden.domain, hidden.global_model)
+        # but it is hidden, not taken out: a script naming its recipes still finds them
+        assert any(e["variable"] == hidden.variable for e in POINT_RECIPE_CATALOGUE)
+
+    def test_it_is_not_ticked_or_written(self, hidden):
+        selection = hidden.selection()
+        assert any(variable == "temperature" for variable, _ in selection)
+        assert not any(variable == hidden.variable for variable, _ in selection)
+        script = hidden.script()
+        assert hidden.written not in script
+        assert '"temperature"' in script
+
+    def test_the_info_panel_does_not_list_it(self, hidden):
+        assert not any(row["name"] == hidden.variable for row in app.builtin_datasets())

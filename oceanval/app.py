@@ -84,6 +84,7 @@ from oceanval.create_recipes import (
     _unknown_variables,
     _variable_long_names,
     recipe_variables,
+    released,
     filter_paths,
     folder_layout,
     simulation_paths,
@@ -131,10 +132,13 @@ def builtin_datasets():
     page of the website lists, a dict of the region, variable, recipe,
     dataset (and its url, if there is one), whether it is water-column
     ("vertical" is an option) and the units, for the gridded recipes and then
-    the point ones. The user's own recipes are left out."""
+    the point ones. The user's own recipes are left out, and so are those of a
+    variable not released (release_figures.csv)."""
     rows = []
     for point, catalogue in ((False, RECIPE_CATALOGUE), (True, POINT_RECIPE_CATALOGUE)):
         for entry in catalogue:
+            if not released(entry["variable"]):
+                continue
             note = _DATASET_NOTE.match(entry["notes"][0])
             region = entry.get("region")
             rows.append(

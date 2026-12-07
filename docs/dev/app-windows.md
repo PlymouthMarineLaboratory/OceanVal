@@ -237,7 +237,17 @@ its own (depth bins, maps at depth, transects) only if a ticked matchup's `optio
 id, checked by `release_figures.problems()` and `tests/test_release_figures.py`). An N figure is not offered (`REPORT_ITEMS` in `app.py` and
 `option_profiles.items_for` leave it out) and `app._with_unreleased` adds it to the `omit` the window gives `validate()`, so it is not drawn;
 `validate(omit=)` called from a script is unchanged. A Y figure is sent with `in_development: true`: its card is amber (`.report-item.is-dev`,
-`--amber`/`--amber-bg`) with an "In development" tag and a note above the cards. To release a figure for good, drop `in_development` for it.
+`--amber`/`--amber-bg`) with an "In development" tag and a note above the cards. To release a figure for good, take its row out of the csv and add its id to
+`release_figures.ALWAYS` (and to `DETAILED_ONLY` if the concise report should still leave it out, as for `density_scatter`,
+`mean_profiles`, the three transect figures, `global_totals`, `depth_maps`, `zonal_lines`, `hovmoller_clim`, `regional_cycle`, `peak_month`, `regional_map`, `regional_table`, `zonal_sections`, `depth_level_table`, `hovmoller_years` and `global_series`).
+A row of Kind `variable` (`variable,stratification,Y`, `variable,iron,Y`) stages a whole variable of the catalogues
+(`release_figures._variables`, `hidden_variables`). Set to N, the variable is hidden: `create_recipes.released` is false
+for it, so `recipe_variables`, `gridded_catalogue`/`point_catalogue`, `point_offered`, `default_selection` and the script
+writer leave it out (no window row, nothing ticked, nothing written, not even commented out), `hidden_variables(domain)`
+includes it, the Info panel (`app.builtin_datasets`) does not list it, and `in_release()` drops the figures whose
+`report_items` condition is the variable (the stratification page, dissolved iron's three figures). It is hidden, not disabled: the raw catalogues
+(`RECIPE_CATALOGUE`, `POINT_RECIPE_CATALOGUE`, `RECIPE_VARIABLES`) keep it, so a script naming its recipes still runs, and
+the docs and `tests/test_units.py` are not affected.
 Tests: `test_customizing_the_output_*_in_a_browser`, `TestValidateChecks`, `tests/test_report_omit.py`, `tests/test_release_figures.py`.
 
 ## Required ticks
