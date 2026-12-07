@@ -9,10 +9,10 @@ from oceanval import app, option_profiles, release_figures, report_items
 def staged(monkeypatch):
     """Leave out one figure, as an N in the csv does."""
     table = dict(release_figures._table())
-    kind, _ = table["density_scatter"]
-    table["density_scatter"] = (kind, "N")
+    kind, _ = table["peak_month"]
+    table["peak_month"] = (kind, "N")
     monkeypatch.setattr(release_figures, "_table", lambda: table)
-    return "density_scatter"
+    return "peak_month"
 
 
 class TestTheFile:
@@ -62,10 +62,21 @@ def test_a_concise_report_leaves_out_every_figure_added_since_the_first_release(
 
     left_out = release_figures.detailed_only()
     # but those of a page that is new since, which would otherwise be empty
-    assert set(left_out) == set(report_items.ids()) - set(release_figures.ALWAYS) - set(release_figures.CONCISE_NEW_PAGES)
+    assert set(left_out) == (
+        set(report_items.ids()) - set(release_figures.ALWAYS) - set(release_figures.CONCISE_NEW_PAGES)
+    ) | set(release_figures.DETAILED_ONLY)
     assert "strat_locations_map" in left_out
     assert set(release_figures.CONCISE_NEW_PAGES) == {
         item.id for item in report_items.ITEMS if "stratification" in item.when
     } - {"strat_locations_map"}
-    # none of the figures the report always had is among them
-    assert not set(left_out) & set(release_figures.ALWAYS)
+    # none of the figures the report always had is among them, but those out of development
+    # that are the detailed report's alone, such as the density scatter
+    assert set(left_out) & set(release_figures.ALWAYS) == set(release_figures.DETAILED_ONLY)
+    assert "density_scatter" in left_out
+
+
+def test_the_density_scatter_is_out_of_development():
+    assert "density_scatter" in release_figures.ALWAYS
+    assert "density_scatter" not in release_figures._table()
+    assert "density_scatter" not in release_figures.in_development()
+    assert set(release_figures.DETAILED_ONLY) <= set(release_figures.ALWAYS)

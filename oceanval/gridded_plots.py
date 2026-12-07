@@ -199,13 +199,15 @@ def density_panels(panels, label, ncols=None):
     boxes = pd.DataFrame({"panel": titles, "text": [density_stats_text(stats) for _, _, stats in panels]})
     top = max([density.max_count() for _, density, _ in panels] + [2])
     prefix = "log10 " if first.log else ""
+    # room below the panels for the colour bar and its title
+    size = (side * ncols + 0.3, side * nrows + 0.6)
     plot = plotnine_figures.density_scatter(
         tiles, pd.DataFrame(fits, columns=["panel", "slope", "intercept"]), boxes, titles, (low, high), top,
         (first.edges[1] - first.edges[0]), f"Observed {prefix}{label}", f"Modelled {prefix}{label}", ncols,
-        fontsize, (side * ncols + 1.2, side * nrows + 0.3),
+        fontsize, size,
     )
     # open in pyplot, so the page's plt.show() shows it (plotnine's draw closes it)
-    return plotnine_figures.draw(plot, (side * ncols + 1.2, side * nrows + 0.3))
+    return plotnine_figures.draw(plot, size)
 
 
 def value_limits(read, steps, log=False, q=(0.5, 99.5)):

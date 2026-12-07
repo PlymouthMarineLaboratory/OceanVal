@@ -6,8 +6,9 @@
 the OceanVal app then does not offer it and the app's reports do not draw it.
 A figure that is Y is offered, on a tile marked amber as in development.
 
-The figures in ALWAYS were in OceanVal before the phased release: they are not
-in the file, are always offered, and are never amber.
+The figures in ALWAYS were in OceanVal before the phased release, or have since
+left development: they are not in the file, are always offered, and are never
+amber. Those in DETAILED_ONLY are among them but only the detailed report has them.
 """
 
 import csv
@@ -18,13 +19,18 @@ from oceanval import report_items
 
 FILE = "release_figures.csv"
 
-# the figures OceanVal had before the release was staged: always in, never in the file
+# the figures OceanVal had before the release was staged, and those out of development
+# since: always in, never in the file
 ALWAYS = (
-    "clim_map", "bias_map", "seasonal_cor_map", "monthly_maps", "spatial_cor_table",
+    "clim_map", "bias_map", "density_scatter", "seasonal_cor_map", "monthly_maps", "spatial_cor_table",
     "taylor", "bias_table", "spatial_table", "temporal_maps", "temporal_table",
     "locations_map", "mean_map", "point_bias_map", "scatter", "stats_table", "regression_table",
     "depth_locations_map", "depth_table", "point_profiles", "depth_performance",
 )
+
+# the figures of ALWAYS out of development since the release was staged that a concise
+# report still leaves out, as it did while they were in development
+DETAILED_ONLY = ("density_scatter",)
 
 
 @functools.lru_cache(maxsize=1)
@@ -81,5 +87,9 @@ CONCISE_NEW_PAGES = ("strat_seasonal", "strat_maps", "strat_scatter", "strat_tab
 def detailed_only():
     """The ids of the figures a concise report leaves out: those OceanVal did not
     have before the phased release (the others in ALWAYS are the concise report's),
-    but for those of a page that is new since (CONCISE_NEW_PAGES)."""
-    return [item for item in report_items.ids() if item not in ALWAYS and item not in CONCISE_NEW_PAGES]
+    but for those of a page that is new since (CONCISE_NEW_PAGES), and those out of
+    development that are the detailed report's alone (DETAILED_ONLY)."""
+    return [
+        item for item in report_items.ids()
+        if (item not in ALWAYS and item not in CONCISE_NEW_PAGES) or item in DETAILED_ONLY
+    ]

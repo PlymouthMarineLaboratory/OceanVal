@@ -395,7 +395,9 @@ def density_scatter(tiles, fits, boxes, titles, limits, top, bin_width, x_label,
     top, on a log scale). tiles is the bins with values (panel, x, y, count), each
     bin_width wide; fits the red least-squares line of each panel (panel, slope,
     intercept); boxes the text of each panel's statistics (panel, text). The axes
-    are shared, so each axis title is given once. size is (width, height) in inches."""
+    are shared, so each axis title is given once, the panel titles are centred and
+    the colour bar runs along the bottom, its title below it. size is (width,
+    height) in inches."""
     from plotnine import (
         aes, coord_cartesian, element_blank, element_text, facet_wrap, geom_abline, geom_label, geom_tile, ggplot,
         labs, scale_fill_cmap, theme,
@@ -420,9 +422,11 @@ def density_scatter(tiles, fits, boxes, titles, limits, top, bin_width, x_label,
         + labs(x=x_label, y=y_label)
         + theme_oceanval(base_size=fontsize + 2)
         + theme(
-            figure_size=size, aspect_ratio=1, panel_grid=element_blank(), panel_spacing=0.02,
-            legend_title=element_text(ha="left", size=fontsize + 1), legend_key_height=size[1] * 72 * 0.3,
-            legend_key_width=14,
+            figure_size=size, aspect_ratio=1, panel_grid=element_blank(), panel_spacing=0.01,
+            strip_text=element_text(ha="center", size=fontsize + 2, colour=INK),
+            legend_position="bottom", legend_direction="horizontal", legend_title_position="bottom",
+            legend_title=element_text(ha="center", size=fontsize + 1), legend_key_width=size[0] * 72 * 0.64,
+            legend_key_height=20,
         )
     )
     return plot
