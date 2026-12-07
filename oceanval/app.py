@@ -329,14 +329,11 @@ def default_validate_form():
         "omit_each": {},
         # whether each figure has a button that copies the code that draws it again (see check_figure_code_box)
         "figure_code": DEFAULT_FIGURE_CODE,
-        # a transect of the user's own; the named sections (transects.SECTIONS) are not asked
-        # for: validate's default draws the Equator and 155°W on a global matchup through the
-        # water column
-        "transect": False,
-        "transect_start_lon": "",
-        "transect_start_lat": "",
-        "transect_end_lon": "",
-        "transect_end_lat": "",
+        # the transects page: the named sections ticked (transects.SECTIONS' keys), None until they
+        # are changed (validate's default sections), and the user's own lines, each
+        # [start lon, start lat, end lon, end lat] as typed
+        "sections": None,
+        "transects": [],
         "depth_bins": default_depth_boxes(),
         # validate's map_depths, from the maps at depth page: the rows changed, each variable's
         # depths as typed (e.g. {"oxygen": ["200", "1000"]}); a variable not in it keeps its defaults
@@ -474,6 +471,10 @@ def _form(form, defaults):
             if name in KEY_LISTS
             else _map_depth_rows(form.get(name, value))
             if name == "map_depths"
+            else _sections(form.get(name, value))
+            if name == "sections"
+            else _transect_rows(form.get(name, value))
+            if name == "transects"
             else _omit_each(form.get(name, value))
             if isinstance(value, dict)
             else _pairs(form.get(name, value))
@@ -514,6 +515,26 @@ def _map_depth_rows(sent):
     }
 
 
+def _sections(sent):
+    """The named sections ticked on the transects page, as the page sent them:
+    a list of transects.SECTIONS' keys, or None if they were never changed."""
+    if sent is None:
+        return None
+    return [key for key in _keys(sent) if key in transects.SECTIONS]
+
+
+def _transect_rows(sent):
+    """The transects page's lines, as the page sent them: each four boxes as
+    typed, leaving out anything that is not a row of four."""
+    if not isinstance(sent, list):
+        return []
+    return [
+        [str(box if box is not None else "").strip() for box in row]
+        for row in sent
+        if isinstance(row, list) and len(row) == 4
+    ]
+
+
 def _keys(names):
     """A list of names the page sent, leaving out anything that is not one."""
     if not isinstance(names, list):
@@ -531,6 +552,24 @@ def _pairs(rows):
         for row in rows
         if isinstance(row, list) and len(row) == 2
     ]
+
+
+def matchups_global(directory):
+    """Whether the gridded matchups in directory's oceanval_matchups are of a
+    global model: the longitudes of the first that can be read go all the way
+    round the globe (transects.wraps_round). False if none can be read."""
+    import xarray as xr
+
+    pattern = os.path.join(glob.escape(directory), "oceanval_matchups", "gridded", "*", "*.nc")
+    for path in sorted(glob.glob(pattern)):
+        try:
+            with netcdf_lock.LOCK, xr.open_dataset(path, decode_times=False) as data:
+                name = transects._coordinate(list(data.coords) + list(data.variables), "lon")
+                lons = data[name].values
+        except Exception:
+            continue
+        return bool(transects.wraps_round(lons))
+    return False
 
 
 def existing_matchups(out_dir):
@@ -824,10 +863,10 @@ def check_report(form, cwd, out_dir=None):
             errors["subregions_file"] = str(error)
     if subregions is not None:
         arguments["subregions"] = subregions
-    # the line of the user's own: validate's transect, as a list (without one, validate's default)
-    transect = check_transect_boxes(form, errors)
+    # the named sections and the lines of the user's own: validate's transect (left out for its default)
+    transect = check_transect_rows(form, errors)
     if transect is not None:
-        arguments["transect"] = [transect]
+        arguments["transect"] = transect
     for name in ("fixed_scale", "pdf", "word", "zip"):
         if form[name]:
             arguments[name] = True
@@ -1059,6 +1098,30 @@ def check_transect_boxes(form, errors):
         # an nctoolkit too old to extract it
         errors["transect"] = str(error)
         return None
+
+
+def check_transect_rows(form, errors):
+    """validate()'s transect, from the transects page: the named sections
+    ticked, then the user's own lines, as a list; False for none at all; None
+    (validate's default sections) if the sections were never changed and there
+    are no lines. Rows left empty are ignored. None, with errors["transects"]
+    saying which line and why, if a line cannot be used, as the page says while
+    it is typed in."""
+    sections = form.get("sections")
+    found = list(sections or [])
+    for number, row in enumerate(form.get("transects") or [], start=1):
+        if not any(row):
+            continue
+        boxes = dict(zip(TRANSECT_BOXES, row), transect=True)
+        problems = {}
+        ends = check_transect_boxes(boxes, problems)
+        if ends is None:
+            errors["transects"] = f"Transect {number}: {next(iter(problems.values()))}"
+            return None
+        found.append({"start": ends["start"], "end": ends["end"]})
+    if sections is None and len(found) == 0:
+        return None
+    return found or False
 
 
 def default_compare_form():
@@ -2114,6 +2177,18 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
                 "validate": {
                     "form": self.validate_form,
                     "depth_defaults": default_depth_boxes(),
+                    # the named sections the transects page ticks (with their ends, which it maps), and
+                    # those validate draws by default
+                    "sections": [
+                        {
+                            "key": key,
+                            "label": section["label"][:1].upper() + section["label"][1:],
+                            "start": section["start"],
+                            "end": section["end"],
+                        }
+                        for key, section in transects.SECTIONS.items()
+                    ],
+                    "default_sections": list(transects.DEFAULT_SECTIONS),
                     # the depths each variable is mapped at by default (the maps at depth page's rows)
                     "map_depth_defaults": depths.MAP_DEPTH_DEFAULTS,
                     # the figures and analyses the report can leave out
@@ -2126,6 +2201,8 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
                     "gridded": self._report_gridded(),
                     "vertical": self._report_vertical(),
                     # the maps at depth page's rows, while the matchups are not known
+                    # whether the model is global, which the named transect sections are offered for
+                    "global_model": self._report_global() if self.view == "report_options" else None,
                     "map_depth_variables": (
                         self._report_map_depth_variables() if self.view == "report_options" else None
                     ),
@@ -4951,6 +5028,18 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
             return True
         return bool(self.own_data["gridded"])
 
+    def _report_global(self):
+        """Whether the run's model covers the globe: as the recipes page worked
+        it out (domain_detect.is_global), or, for matchups made before, from
+        their longitudes (matchups_global). None if neither is known."""
+        page = self._recipes
+        if page is not None and page.context.get("global_model") is not None:
+            return bool(page.context["global_model"])
+        directory = self.results_dir or self.out_dir
+        if directory and os.path.isdir(os.path.join(directory, "oceanval_matchups")):
+            return matchups_global(directory)
+        return None
+
     def _report_map_depth_variables(self):
         """The variables the run's gridded matchups through the water column
         are of, which the maps at depth page has a row for while the matchups
@@ -5164,6 +5253,43 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
                 figure.savefig(buffer, format="png", dpi=80, bbox_inches="tight")
             except Exception as error:
                 return {"ok": False, "error": f"The regions could not be mapped: {error}"}
+            finally:
+                plt.close("all")
+        return {"ok": True, "kind": "image", "data": base64.b64encode(buffer.getvalue()).decode("ascii")}
+
+    def transect_map(self, lines):
+        """The map of Map it on the transects page: the user's own lines (JSON, a
+        list of [number, start lon, start lat, end lon, end lat]), each numbered as
+        in the table. The named sections' maps are drawn by the page itself.
+        {"ok", "kind": "image", "data": base64 PNG} or {"ok": False, "error"}."""
+        import base64
+        import io
+
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        # each row [number, start lon, start lat, end lon, end lat], the number its place in the table
+        try:
+            rows = json.loads(lines or "[]")
+            numbers = [int(row[0]) for row in rows]
+            ends = [
+                transects.check_transect({"start": [float(row[1]), float(row[2])], "end": [float(row[3]), float(row[4])]})
+                for row in rows
+            ]
+        except (TypeError, ValueError, IndexError) as error:
+            return {"ok": False, "error": f"The transects could not be mapped: {error}"}
+        if not ends:
+            return {"ok": False, "error": "Add a transect first."}
+        # one figure at a time, as matplotlib is not thread-safe (the examples draw under the same lock)
+        with report_examples._LOCK:
+            try:
+                figure = transects.plot_lines(ends, numbers)
+                buffer = io.BytesIO()
+                figure.savefig(buffer, format="png", dpi=90, bbox_inches="tight")
+            except Exception as error:
+                return {"ok": False, "error": f"The transects could not be mapped: {error}"}
             finally:
                 plt.close("all")
         return {"ok": True, "kind": "image", "data": base64.b64encode(buffer.getvalue()).decode("ascii")}
@@ -5505,7 +5631,13 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
         except ValueError as error:
             status = "unfinished" if "did not finish" in str(error) else "none"
             return {"status": status, "error": str(error), "matchups": []}
-        return {"status": "found", "error": None, "matchups": option_profiles.annotate(selection.on_disk(path), path)}
+        return {
+            "status": "found",
+            "error": None,
+            "matchups": option_profiles.annotate(selection.on_disk(path), path),
+            # the named transect sections are offered only for a global model
+            "global": matchups_global(path),
+        }
 
     def _simulation_listing(self, path, depth, kept=LISTING_KEPT):
         """Every output file depth directories below path, before the file
@@ -6352,6 +6484,7 @@ class _Handler(recipes_gui._Handler):
             "/api/pattern_checks/plot",
             "/api/validate/example",
             "/api/regions/map",
+            "/api/transects/map",
             "/bokeh.min.js",
         ):
             self._reply(404, "Not found", "text/plain; charset=utf-8")
@@ -6407,6 +6540,8 @@ class _Handler(recipes_gui._Handler):
             self._reply_json(200, report_examples.example(query.get("item", "")))
         elif url.path == "/api/regions/map":
             self._reply_json(200, self.app.regions_map(query.get("subregions", ""), query.get("path", "")))
+        elif url.path == "/api/transects/map":
+            self._reply_json(200, self.app.transect_map(query.get("lines", "")))
         elif url.path == "/api/viewer/limits":
             self._reply_json(200, self.app.viewer_limits(query))
         elif url.path == "/api/viewer/missing":

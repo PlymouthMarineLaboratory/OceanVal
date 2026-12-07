@@ -251,15 +251,30 @@ def through_output(page):
 
 
 def pick_cores(page):
-    """Choose a core on the report options, which matchup is given with them."""
+    """Choose a core on the report options, which matchup is given with them, and go on from
+    the page of the required questions (the cores, the history, the figure code) to the rest."""
     if page.is_visible("#v-cores"):
         page.select_option("#v-cores", "1")
+        page.click("#v-next")
+        page.wait_for_selector("#validate-form[data-part='rest']")
+
+
+def to_customize(page):
+    """From the report options, Continue through the pages after them (the depth bins, maps at
+    depth and transects, those that apply, as they start) to "How detailed…"."""
+    for _ in range(5):
+        page.click("#v-next")
+        page.wait_for_selector(".report-page:not([hidden])")
+        if page.is_visible("#v-page-customize"):
+            return
+    raise AssertionError("the customize page was not reached")
 
 
 def build_report(page):
-    """Build the report, or match up and validate, from the report options: Continue, No to
-    customizing the validation output (a detailed report), then the build button."""
-    page.click("#v-next")
+    """Build the report, or match up and validate, from the report options: Continue through
+    the pages after them, No to customizing the validation output (a detailed report), then
+    the build button."""
+    to_customize(page)
     page.click("#v-customize-no")
     page.click("#build")
 
@@ -1239,17 +1254,21 @@ needs_to_transect = pytest.mark.skipif(
     not oceanval.transects.available(), reason="needs nctoolkit 1.3.6 or later"
 )
 
-TRANSECT_FORM = {
-    "transect": True,
-    "transect_start_lon": "-30",
-    "transect_start_lat": "0",
-    "transect_end_lon": "-30",
-    "transect_end_lat": "65",
-}
+# the transects page with no named section ticked and one line of the user's own
+TRANSECT_ROW = ["-30", "0", "-30", "65"]
+TRANSECT_FORM = {"sections": [], "transects": [TRANSECT_ROW]}
+
+
+def with_row(**boxes):
+    """TRANSECT_FORM with its line's boxes changed: start_lon, start_lat, end_lon, end_lat."""
+    names = ["start_lon", "start_lat", "end_lon", "end_lat"]
+    row = [boxes.get(name, value) for name, value in zip(names, TRANSECT_ROW)]
+    return dict(TRANSECT_FORM, transects=[row])
 
 
 class TestTransectChecks:
-    """The report options step's transect: the boxes of its two ends."""
+    """The transects page: the named sections ticked, and as many lines of the
+    user's own as they add, each the boxes of its two ends."""
 
     @needs_to_transect
     def test_a_north_south_transect(self, tmp_path):
@@ -1260,96 +1279,102 @@ class TestTransectChecks:
 
     @needs_to_transect
     def test_an_east_west_transect(self, tmp_path):
-        form = dict(
-            TRANSECT_FORM, transect_start_lon="-10", transect_start_lat="55",
-            transect_end_lon="8", transect_end_lat="55",
-        )
+        form = with_row(start_lon="-10", start_lat="55", end_lon="8", end_lat="55")
 
         assert check_other_options(form, str(tmp_path)) == (
             {"transect": [{"start": [-10, 55], "end": [8, 55]}]}, {},
         )
 
-    def test_a_transect_that_is_not_asked_for_is_not_used(self, tmp_path):
-        # even though its boxes are filled in, and even if they would not do
-        form = dict(TRANSECT_FORM, transect=False, transect_end_lon="x")
+    @needs_to_transect
+    def test_named_sections_and_several_lines_of_the_users_own(self, tmp_path):
+        form = {
+            "sections": ["atlantic_25w", "equator"],
+            "transects": [TRANSECT_ROW, ["", "", "", ""], ["-10", "55", "8", "55"]],
+        }
 
-        assert check_other_options(form, str(tmp_path)) == ({}, {})
+        arguments, errors = check_other_options(form, str(tmp_path))
+        # the sections first, then the lines in their order, an empty row left out
+        assert errors == {}
+        assert arguments == {"transect": [
+            "atlantic_25w", "equator",
+            {"start": [-30, 0], "end": [-30, 65]}, {"start": [-10, 55], "end": [8, 55]},
+        ]}
+        # sections only
+        assert check_other_options({"sections": ["pacific_155w"]}, str(tmp_path))[0] == {"transect": ["pacific_155w"]}
+
+    def test_the_default_sections_are_validates_own(self, tmp_path):
+        # sections never changed and no line: left out, so validate draws its defaults
         assert check_other_options({}, str(tmp_path)) == ({}, {})
+        assert check_other_options({"sections": None, "transects": [["", "", "", ""]]}, str(tmp_path)) == ({}, {})
+
+    def test_nothing_ticked_and_no_line_is_no_transect(self, tmp_path):
+        assert check_other_options({"sections": [], "transects": []}, str(tmp_path)) == ({"transect": False}, {})
+
+    def test_a_section_that_is_not_named_is_not_used(self, tmp_path):
+        assert check_other_options({"sections": ["nowhere"]}, str(tmp_path)) == ({"transect": False}, {})
+
+    def test_the_old_forms_boxes_are_not_read(self, tmp_path):
+        form = {"transect": True, "transect_start_lon": "-30", "transect_start_lat": "0",
+                "transect_end_lon": "-30", "transect_end_lat": "65"}
+        assert check_other_options(form, str(tmp_path)) == ({}, {})
 
     def test_the_boxes_must_all_be_filled_in(self, tmp_path):
-        form = dict(TRANSECT_FORM, transect_end_lat="")
-        arguments, errors = check_other_options(form, str(tmp_path))
+        arguments, errors = check_other_options(with_row(end_lat=""), str(tmp_path))
 
         assert arguments == {}
-        assert errors == {"transect_end_lat": "Fill in the longitude and latitude of both ends."}
-        # all empty: every box is marked
-        errors = check_other_options({"transect": True}, str(tmp_path))[1]
-        assert sorted(errors) == sorted(
-            ["transect_start_lon", "transect_start_lat", "transect_end_lon", "transect_end_lat"]
-        )
+        assert errors == {"transects": "Transect 1: Fill in the longitude and latitude of both ends."}
 
-    def test_the_boxes_must_be_numbers(self, tmp_path):
-        form = dict(TRANSECT_FORM, transect_start_lat="north")
+    def test_the_line_with_the_problem_is_named(self, tmp_path):
+        form = dict(TRANSECT_FORM, transects=[TRANSECT_ROW, ["-10", "north", "8", "55"]])
 
         assert check_other_options(form, str(tmp_path))[1] == {
-            "transect_start_lat": "Coordinates must be numbers."
+            "transects": "Transect 2: Coordinates must be numbers."
         }
-        assert check_other_options(dict(TRANSECT_FORM, transect_start_lat="nan"), str(tmp_path))[1] == {
-            "transect_start_lat": "Coordinates must be numbers."
+        assert check_other_options(with_row(start_lat="nan"), str(tmp_path))[1] == {
+            "transects": "Transect 1: Coordinates must be numbers."
         }
 
     @pytest.mark.parametrize(
         "box, value, message",
         [
-            ("transect_start_lon", "-181", "Longitude must be between -180 and 360."),
-            ("transect_end_lon", "361", "Longitude must be between -180 and 360."),
-            ("transect_start_lat", "-91", "Latitude must be between -90 and 90."),
-            ("transect_end_lat", "91", "Latitude must be between -90 and 90."),
+            ("start_lon", "-181", "Longitude must be between -180 and 360."),
+            ("end_lon", "361", "Longitude must be between -180 and 360."),
+            ("start_lat", "-91", "Latitude must be between -90 and 90."),
+            ("end_lat", "91", "Latitude must be between -90 and 90."),
         ],
     )
     def test_the_boxes_must_be_on_the_globe(self, tmp_path, box, value, message):
-        form = dict(TRANSECT_FORM, **{box: value})
         # keep the line straight, so the range is what is wrong with it
-        if box.endswith("_lon"):
-            form["transect_start_lon"] = form["transect_end_lon"] = value
-        else:
-            form["transect_start_lat"] = form["transect_end_lat"] = value
+        both = ("start_lon", "end_lon") if box.endswith("_lon") else ("start_lat", "end_lat")
+        form = with_row(**{name: value for name in both})
 
         arguments, errors = check_other_options(form, str(tmp_path))
         assert arguments == {}
-        assert set(errors.values()) == {message}
+        assert errors == {"transects": f"Transect 1: {message}"}
 
     def test_the_two_ends_cannot_be_the_same_point(self, tmp_path):
-        form = dict(TRANSECT_FORM, transect_end_lat="0")
-
-        assert check_other_options(form, str(tmp_path))[1] == {
-            "transect_end_lon": "The two ends are the same point.",
-            "transect_end_lat": "The two ends are the same point.",
+        assert check_other_options(with_row(end_lat="0"), str(tmp_path))[1] == {
+            "transects": "Transect 1: The two ends are the same point.",
         }
 
     @pytest.mark.parametrize(
         "end", [("-20", "65"), ("-29.99", "0.5"), ("0", "1")]
     )
     def test_a_diagonal_transect_is_refused(self, tmp_path, end):
-        form = dict(TRANSECT_FORM, transect_end_lon=end[0], transect_end_lat=end[1])
-
-        arguments, errors = check_other_options(form, str(tmp_path))
+        arguments, errors = check_other_options(with_row(end_lon=end[0], end_lat=end[1]), str(tmp_path))
         assert arguments == {}
-        # every box is marked, and the reason is the rule
-        assert sorted(errors) == sorted(
-            ["transect_start_lon", "transect_start_lat", "transect_end_lon", "transect_end_lat"]
-        )
-        assert set(errors.values()) == {
+        assert errors == {"transects": "Transect 1: " + app_module.TRANSECT_RULE}
+        assert app_module.TRANSECT_RULE == (
             "The transect must run north–south or east–west: give both ends the same "
             "longitude, or the same latitude."
-        }
+        )
 
     def test_an_nctoolkit_that_cannot_extract_it_is_reported(self, tmp_path, monkeypatch):
         monkeypatch.setattr(oceanval.transects, "available", lambda: False)
 
         arguments, errors = check_other_options(TRANSECT_FORM, str(tmp_path))
         assert arguments == {}
-        assert "nctoolkit 1.3.6 or later" in errors["transect"]
+        assert "nctoolkit 1.3.6 or later" in errors["transects"]
 
     @needs_to_transect
     def test_validating_matchups_made_before_needs_gridded_ones(self, tmp_path):
@@ -1434,21 +1459,13 @@ class TestChoosingMatchups:
 
     def test_the_options_for_gridded_matchups_need_one_ticked(self, tmp_path):
         write_mixed_matchups(tmp_path)
-        form = {
-            "subregions": "global",
-            "fixed_scale": True,
-            "transect": True,
-            "transect_start_lon": "-30",
-            "transect_start_lat": "0",
-            "transect_end_lon": "-30",
-            "transect_end_lat": "65",
-        }
+        form = {"subregions": "global", "fixed_scale": True, **TRANSECT_FORM}
         no_gridded = dict(form, unticked=["temperature/COBE2", "temperature/WOA23"])
         arguments, errors = check_validate(no_gridded, str(tmp_path))
         assert errors == {}
         assert not {"subregions", "fixed_scale", "transect"} & set(arguments)
 
-        one_gridded = dict(form, unticked=["temperature/COBE2"], transect=False)
+        one_gridded = dict(form, unticked=["temperature/COBE2"], transects=[])
         arguments, errors = check_validate(one_gridded, str(tmp_path))
         assert errors == {}
         assert (arguments["subregions"], arguments["fixed_scale"]) == ("global", True)
@@ -1461,22 +1478,41 @@ class TestChoosingMatchups:
         arguments = check_validate(dict(DEPTH_FORM, unticked=["nitrate/glodap/all"]), str(tmp_path))[0]
         assert "depth_bins" not in arguments
 
-    def test_a_line_of_the_users_own_is_validates_transect(self, tmp_path):
-        # the named sections are not asked for: without a line, validate's default draws the
-        # Equator and 155°W on a global matchup through the water column
-        form = dict(transect=True, transect_start_lon="-30", transect_start_lat="0",
-                    transect_end_lon="-30", transect_end_lat="65")
-        assert check_report(form, str(tmp_path))[0]["transect"] == [{"start": [-30.0, 0.0], "end": [-30.0, 65.0]}]
-        assert "transect" not in check_report({}, str(tmp_path))[0]
-        # a section ticked in an old form is not passed
-        assert "transect" not in check_report({"section_equator": True}, str(tmp_path))[0]
+    def test_the_sections_and_lines_are_reset_without_a_gridded_matchup(self):
+        matchups = [
+            {"kind": "gridded", "variable": "temperature", "source": "COBE2", "layer": None, "vertical": False, "key": "temperature/COBE2"},
+            {"kind": "point", "variable": "nitrate", "source": "ICES", "layer": "surface", "vertical": False, "key": "nitrate/ICES/surface"},
+        ]
+        form = {"sections": ["equator"], "transects": [TRANSECT_ROW]}
+        chosen, _ = app_module.choose_matchups(form, matchups, {})
+        assert (chosen["sections"], chosen["transects"]) == (["equator"], [TRANSECT_ROW])
+        chosen, _ = app_module.choose_matchups(dict(form, unticked=["temperature/COBE2"]), matchups, {})
+        assert (chosen["sections"], chosen["transects"]) == (None, [])
 
-    def test_the_map_depths_box_is_validates_map_depths(self, tmp_path):
-        assert check_report({"map_depths": "1000, 200"}, str(tmp_path))[0]["map_depths"] == [200, 1000]
-        # empty is validate's own defaults, so it is not passed
-        assert "map_depths" not in check_report({"map_depths": " "}, str(tmp_path))[0]
-        assert check_report({"map_depths": "deep"}, str(tmp_path))[1] == {"map_depths": app_module.MAP_DEPTHS_NUMBERS}
-        assert check_report({"map_depths": "-5"}, str(tmp_path))[1] == {"map_depths": app_module.MAP_DEPTHS_NUMBERS}
+    def test_the_maps_at_depth_rows_are_validates_map_depths(self, tmp_path):
+        """The rows of the maps at depth page, each variable's depths as typed: only those
+        changed from their defaults are passed, an empty row as no maps of it."""
+        rows = {"nitrate": ["1000", "200", "200"], "oxygen": ["500", "200"], "temperature": []}
+        assert check_report({"map_depths": rows}, str(tmp_path))[0]["map_depths"] == {
+            "nitrate": [200, 1000], "temperature": []}
+        # every row at its defaults is validate's own defaults, so nothing is passed
+        assert "map_depths" not in check_report({"map_depths": {"oxygen": ["200", "500"]}}, str(tmp_path))[0]
+        assert "map_depths" not in check_report({"map_depths": {}}, str(tmp_path))[0]
+        # the box of an older version is not read
+        assert "map_depths" not in check_report({"map_depths": "200, 1000"}, str(tmp_path))[0]
+        for bad in (["deep"], ["-5"], ["nan"]):
+            assert check_report({"map_depths": {"oxygen": bad}}, str(tmp_path))[1] == {
+                "map_depths": app_module.MAP_DEPTHS_NUMBERS}
+
+    def test_the_maps_at_depth_are_only_of_the_variables_ticked_through_the_water_column(self, tmp_path):
+        matchups = [
+            {"kind": "gridded", "variable": "oxygen", "source": "WOA23", "layer": None, "vertical": True, "key": "oxygen/WOA23"},
+            {"kind": "gridded", "variable": "nitrate", "source": "WOA23", "layer": None, "vertical": True, "key": "nitrate/WOA23"},
+            {"kind": "gridded", "variable": "temperature", "source": "COBE2", "layer": None, "vertical": False, "key": "temperature/COBE2"},
+        ]
+        form = {"map_depths": {"oxygen": ["100"], "nitrate": ["100"], "temperature": ["100"]}, "unticked": ["nitrate/WOA23"]}
+        chosen, _ = app_module.choose_matchups(form, matchups, {})
+        assert chosen["map_depths"] == {"oxygen": ["100"]}
 
     def test_the_matchups_are_found_as_their_directory_is_typed_in(self, app, tmp_path):
         assert get_json(app, "/api/matchups", data_dir="nowhere")[1] == {
@@ -2194,20 +2230,18 @@ class TestServer:
 
     def test_a_transect_that_cannot_be_used_is_refused(self, app, tmp_path, runs):
         self.report_step(app, tmp_path, runs, ["cobe2"])
-        diagonal = dict(TRANSECT_FORM, transect_end_lon="-20")
+        diagonal = with_row(end_lon="-20")
 
         status, reply = post(app, "/api/report", {"form": diagonal})
 
         assert status == 400
-        assert set(reply["errors"]) == {
-            "transect_start_lon", "transect_start_lat", "transect_end_lon", "transect_end_lat",
-        }
+        assert reply["errors"] == {"transects": "Transect 1: " + app_module.TRANSECT_RULE}
         # the step carries on being asked, and nothing was run or written with it
         assert app.view == "report_options"
         assert len(runs) == 1
         assert "transect=" not in open(tmp_path / "matchup.py").read()
         # the boxes are kept, to be put right
-        assert get_json(app, "/api/state")[1]["validate"]["form"]["transect_end_lon"] == "-20"
+        assert get_json(app, "/api/state")[1]["validate"]["form"]["transects"] == [["-30", "0", "-20", "65"]]
 
     def test_a_transect_is_not_asked_for_without_gridded_matchups(
         self, app, tmp_path, runs
@@ -3368,6 +3402,7 @@ class TestServer:
         # whether the matchups are gridded is only known from the recipes window's choices
         assert state["report"] == {
             "given": False, "dir": str(tmp_path), "gridded": None, "vertical": None, "matchups": None,
+            "global_model": None, "map_depth_variables": None,
         }
         time.sleep(0.5)
         assert "answer:" not in app.console.since(0, None)["text"]
@@ -5797,7 +5832,7 @@ def test_the_report_options_step_stores_the_script_in_a_browser(browser, tmp_pat
         pick_cores(page)
 
         # on the last page, after the options and whether to customize the output
-        page.click("#v-next")
+        to_customize(page)
         page.click("#v-customize-no")
         assert page.text_content("#save-script") == "Stop and store Python script for later"
         page.click("#save-script")
@@ -5848,27 +5883,30 @@ def test_the_report_options_in_a_browser(browser, tmp_path, monkeypatch):
         # the matchups and the report go where the output step said
         assert page.is_hidden("#v-group-data_dir")
         assert page.is_hidden("#v-group-out_dir")
-        assert page.text_content("#v-report-dir") == (
-            f"Matchups will be stored here: {tmp_path}/oceanval_matchups"
-            f"An interim validation report will be viewable here: {tmp_path}/oceanval_interim_report"
-            "/oceanval_report/_build/html/notebooks/summary.html"
-            f"The final validation report will be viewable here: {tmp_path}/oceanval_report.html"
-        )
-        assert page.evaluate("document.activeElement.id") == "v-lon_min"
-        # matchup's cores, which have no default, are asked for here
+        # first the required questions, on a page of their own: matchup's cores, which have no default
+        assert page.evaluate("document.activeElement.id") == "v-cores"
         assert page.is_visible("#v-cores") and page.input_value("#v-cores") == ""
+        assert page.is_hidden("#v-missing_from") and page.is_hidden("#v-lon_min")
         assert page.is_disabled("#v-next")
         pick_cores(page)
+        # then the rest of the options
+        assert page.is_hidden("#v-cores") and page.is_visible("#v-lon_min")
+        assert page.evaluate("document.activeElement.id") == "v-missing_from"
         assert page.is_enabled("#v-next")
         # the report is built, as matchup carries on, from the last page
-        page.click("#v-next")
+        to_customize(page)
         page.click("#v-customize-no")
         assert page.text_content("#build") == "Match up and validate"
-        # Back returns to the options
+        # Back returns to the options, through the transects (gridded data may be matched up)
         page.click("#back-open")
+        page.wait_for_selector("#v-page-transects:not([hidden])")
+        page.click("#back-open")
+        page.wait_for_selector("#validate-form[data-part='rest']")
         assert "matching up" not in page.text_content("#console-text")
 
-        # Back shows where the matchups go, and then the matchups again, to be answered afresh
+        # Back shows the required questions, where the matchups go, and then the matchups again, to be answered afresh
+        page.click("#back-open")
+        page.wait_for_selector("#validate-form[data-part='required']")
         page.click("#back-open")
         page.wait_for_selector("#view-output:not([hidden])")
         page.click("#back-open")
@@ -6073,6 +6111,8 @@ def test_the_dates_of_the_files_in_a_browser(browser, tmp_path, monkeypatch):
         page.wait_for_selector("#view-validate:not([hidden])")
         pick_cores(page)
         page.click("#back-open")
+        page.wait_for_selector("#validate-form[data-part='required']")
+        page.click("#back-open")
         page.wait_for_selector("#view-output:not([hidden])")
         page.click("#back-open")
         page.wait_for_selector("#review:not([hidden])")
@@ -6144,6 +6184,25 @@ def go_to_report_options(page, url):
     pick_cores(page)
 
 
+def pages_after_options(page):
+    """The pages Continue leads to from the report options, up to "How detailed…" (not
+    included): their kinds, as the ids name them (depth-bins, map-depths, transects). Back
+    returns to the options."""
+    shown = []
+    page.click("#v-next")
+    while True:
+        page.wait_for_selector(".report-page:not([hidden])")
+        current = page.locator(".report-page:not([hidden])").first.get_attribute("id")
+        if current == "v-page-customize":
+            break
+        shown.append(current.removeprefix("v-page-"))
+        page.click("#v-next")
+    for _ in range(len(shown) + 1):
+        page.click("#back-open")
+    page.wait_for_selector("#validate-form:not([hidden])")
+    return shown
+
+
 def test_the_matchups_to_validate_in_a_browser(browser, tmp_path, monkeypatch):
     """Building a report from matchups made before: the matchups directory is
     looked at as soon as it is there, and the options are only shown once
@@ -6172,9 +6231,9 @@ def test_the_matchups_to_validate_in_a_browser(browser, tmp_path, monkeypatch):
         assert page.text_content("#vm-data_dir") == "Found 1 gridded matchup."
         assert page.is_enabled("#v-next")
         # gridded only: no depth bins, and no point list
-        assert page.is_hidden("#v-group-depth_bins")
-        for shown in ("#v-group-subregions", "#v-group-transect", "#row-fixed_scale"):
+        for shown in ("#v-group-subregions", "#row-fixed_scale"):
             assert page.is_visible(shown)
+        assert pages_after_options(page) == ["transects"]
         assert page.text_content("#v-datasets-count") == "All 1"
         # closed, until it is opened
         assert page.is_hidden("#v-datasets-gridded-list")
@@ -6182,7 +6241,6 @@ def test_the_matchups_to_validate_in_a_browser(browser, tmp_path, monkeypatch):
         page.fill("#v-data_dir", str(tmp_path / "mixed"))
         page.wait_for_function("document.querySelector('#vm-data_dir').textContent.includes('point')")
         assert page.text_content("#vm-data_dir") == "Found 2 gridded matchups and 2 point matchups."
-        assert page.is_visible("#v-group-depth_bins")
         assert page.text_content("#v-datasets-count") == "All 4"
         page.click("#v-datasets summary")
         ticks = page.locator("#v-datasets input[data-key]")
@@ -6196,7 +6254,7 @@ def test_the_matchups_to_validate_in_a_browser(browser, tmp_path, monkeypatch):
         page.uncheck("#v-datasets input[data-key='temperature/COBE2']")
         page.uncheck("#v-datasets input[data-key='temperature/WOA23']")
         assert page.text_content("#v-datasets-count") == "2 of 4"
-        for hidden in ("#v-group-subregions", "#v-group-transect", "#row-fixed_scale"):
+        for hidden in ("#v-group-subregions", "#row-fixed_scale"):
             assert page.is_hidden(hidden)
         # and with none ticked, there is nothing to build
         page.click("#v-untick-all")
@@ -6206,7 +6264,7 @@ def test_the_matchups_to_validate_in_a_browser(browser, tmp_path, monkeypatch):
         assert page.get_attribute("#v-next", "title") == "Tick at least one dataset to validate."
         page.click("#v-tick-all")
         assert page.text_content("#v-datasets-count") == "All 4"
-        assert page.is_visible("#v-group-transect")
+        assert page.is_visible("#v-group-subregions")
 
         page.uncheck("#v-datasets input[data-key='nitrate/ICES/surface']")
         build_report(page)
@@ -6241,24 +6299,221 @@ def test_the_report_options_are_those_the_matchups_ticked_take_in_a_browser(brow
     app, page, validated = open_report_options_of_mixed_matchups(browser, tmp_path, monkeypatch)
     try:
         hidden = lambda: sorted(
-            name for name, box in [
-                ("subregions", "#v-group-subregions"), ("transect", "#v-group-transect"),
-                ("map_depths", "#v-group-map_depths"), ("fixed_scale", "#row-fixed_scale"),
-                ("depth_bins", "#v-group-depth_bins")]
+            name for name, box in [("subregions", "#v-group-subregions"), ("fixed_scale", "#row-fixed_scale")]
             if page.is_hidden(box))
         page.click("#v-datasets summary")
-        # the gridded temperatures are at the surface, so there are no maps at depth to ask about
-        assert hidden() == ["map_depths"]
+        # the gridded temperatures are at the surface, so there is no maps at depth page
+        assert hidden() == []
+        assert pages_after_options(page) == ["depth-bins", "transects"]
         page.uncheck("#v-datasets input[data-key='temperature/WOA23']")
-        assert hidden() == ["map_depths"]
+        assert hidden() == []
         # no gridded matchup: only the depth bins of the point matchup through the water column
         page.uncheck("#v-datasets input[data-key='temperature/COBE2']")
         page.wait_for_function("document.getElementById('v-group-subregions').hidden")
-        assert hidden() == ["fixed_scale", "map_depths", "subregions", "transect"]
-        # no matchup through the water column
+        assert hidden() == ["fixed_scale", "subregions"]
+        assert pages_after_options(page) == ["depth-bins"]
+        # no matchup through the water column: straight on to how detailed the report is
         page.uncheck("#v-datasets input[data-key='nitrate/glodap/all']")
-        page.wait_for_function("document.getElementById('v-group-depth_bins').hidden")
-        assert hidden() == ["depth_bins", "fixed_scale", "map_depths", "subregions", "transect"]
+        assert pages_after_options(page) == []
+    finally:
+        app.close()
+
+
+def test_the_depth_bins_page_in_a_browser(browser, tmp_path, monkeypatch):
+    """The depth bins have a page of their own after the options, for point matchups through
+    the water column: a bin that cannot be used keeps the page, and validate is given those
+    typed in."""
+    app, page, validated = open_report_options_of_mixed_matchups(browser, tmp_path, monkeypatch)
+    try:
+        page.click("#v-next")
+        page.wait_for_selector("#v-page-depth-bins:not([hidden])")
+        assert page.text_content("#v-page-depth-bins h2") == "Which depth bins do you want for vertical validation?"
+        lows = page.locator("#depth-bins-rows input[data-part='0']")
+        highs = page.locator("#depth-bins-rows input[data-part='1']")
+        highs.nth(0).fill("5")
+        lows.nth(1).fill("2")
+        page.wait_for_function("document.querySelector('#vm-depth_bins').textContent.includes('overlap')")
+        assert page.is_disabled("#v-next")
+        lows.nth(1).fill("5")
+        page.wait_for_function("!document.querySelector('#v-next').disabled")
+        page.click("#v-next")
+        page.wait_for_selector("#v-page-transects:not([hidden])")
+        to_customize(page)
+        page.click("#v-customize-no")
+        page.click("#build")
+        wait_for(lambda: validated)
+        assert json.loads(validated[0][1])["depth_bins"][:2] == [[0, 5], [5, 30]]
+    finally:
+        app.close()
+
+
+def write_global_gridded_matchup(directory):
+    """A gridded matchup through the water column whose grid goes all the way round the
+    globe, so the transects page offers the named sections."""
+    matchups = directory / "oceanval_matchups"
+    path = matchups / "gridded" / "temperature" / "WOA23_temperature_vertical.nc"
+    path.parent.mkdir(parents=True)
+    xr.Dataset(
+        {"model": (("lat", "lon"), np.zeros((3, 36)))},
+        coords={"lat": [-30.0, 0.0, 30.0], "lon": np.arange(-175.0, 180.0, 10.0)},
+    ).to_netcdf(path)
+    with open(matchups / "short_titles.pkl", "wb") as saved:
+        pickle.dump({"temperature": "Temperature"}, saved)
+    with open(matchups / "variables_matched.pkl", "wb") as saved:
+        pickle.dump(["temperature"], saved)
+
+
+def test_the_transects_page_in_a_browser(browser, tmp_path, monkeypatch):
+    """The transects page: the named sections, each a tick beside its map, for a global model
+    (the Equator and 155°W ticked to start with, through the water column); as many lines of
+    the user's own as they add, each checked as it is typed; None selected when there is
+    nothing; Back keeps it; and validate is given the sections and lines."""
+    write_global_gridded_matchup(tmp_path / "global")
+    app = App(cwd=str(tmp_path))
+    app.choose("validate_menu")
+    validated = []
+    monkeypatch.setattr(app, "start_run", lambda args, label: validated.append(args))
+    app.choose("validate", data_dir=str(tmp_path / "global"))
+    page = browser.new_page()
+    page.goto(app.start())
+    page.wait_for_selector("#view-validate:not([hidden])")
+    page.wait_for_function("document.querySelector('#vm-data_dir').textContent.includes('Found')")
+    tick = lambda key: f"#v-sections input[data-section='{key}']"
+    boxes = lambda row: page.locator("#transect-rows .own-transect").nth(row).locator("input")
+    try:
+        page.click("#v-next")
+        page.wait_for_selector("#v-page-map-depths:not([hidden])")
+        page.click("#v-next")
+        page.wait_for_selector("#v-page-transects:not([hidden])")
+        assert page.text_content("#v-page-transects h2") == (
+            "Do you want to compare the model with gridded datasets along transects?")
+        # the three sections, each with its map drawn in the page
+        assert page.locator("#v-sections .section-card").count() == 3
+        assert page.locator("#v-sections .section-card svg use.smap__land").count() >= 3
+        assert [page.is_checked(tick(key)) for key in ("equator", "pacific_155w", "atlantic_25w")] == [True, True, False]
+        assert page.is_hidden("#v-none-selected")
+        assert page.is_hidden("#transect-map")
+        # nothing ticked and no line
+        page.uncheck(tick("equator"))
+        page.uncheck(tick("pacific_155w"))
+        assert page.is_visible("#v-none-selected")
+        assert page.is_enabled("#v-next")
+        # two lines of the user's own: a diagonal one keeps the page
+        page.click("#transect-add")
+        # a row left empty is nothing chosen
+        assert page.is_visible("#v-none-selected")
+        for i, value in enumerate(["-30", "0", "-20", "65"]):
+            boxes(0).nth(i).fill(value)
+        page.wait_for_function("document.querySelector('#vm-transects').textContent.startsWith('Transect 1:')")
+        assert page.is_disabled("#v-next")
+        boxes(0).nth(2).fill("-30")
+        page.wait_for_function("!document.querySelector('#v-next').disabled")
+        assert page.is_visible("#transect-map")
+        page.click("#transect-add")
+        for i, value in enumerate(["-10", "55", "8", "55"]):
+            boxes(1).nth(i).fill(value)
+        page.check(tick("atlantic_25w"))
+        # Back keeps it
+        page.click("#back-open")
+        page.wait_for_selector("#v-page-map-depths:not([hidden])")
+        page.click("#v-next")
+        page.wait_for_selector("#v-page-transects:not([hidden])")
+        assert page.is_checked(tick("atlantic_25w")) and not page.is_checked(tick("equator"))
+        assert boxes(1).nth(0).input_value() == "-10"
+        to_customize(page)
+        page.click("#v-customize-no")
+        page.click("#build")
+        wait_for(lambda: validated)
+        assert json.loads(validated[0][1])["transect"] == [
+            "atlantic_25w", {"start": [-30, 0], "end": [-30, 65]}, {"start": [-10, 55], "end": [8, 55]}]
+    finally:
+        app.close()
+
+
+def test_the_maps_at_depth_page_gives_each_variable_its_depths_in_a_browser(browser, tmp_path, monkeypatch):
+    """Gridded matchups through the water column have a page after the options, a row for each
+    variable starting at its defaults: Enter adds a depth, its x removes it, Back keeps them,
+    and validate is given the rows changed. Remove all depths leaves the maps out, so the
+    customize pages do not offer them."""
+    directory = tmp_path / "vertical"
+    matchups = directory / "oceanval_matchups"
+    for name in ("gridded/oxygen/WOA23_oxygen_vertical.nc", "gridded/nitrate/WOA23_nitrate_vertical.nc",
+                 "gridded/temperature/COBE2_temperature_surface.nc"):
+        (matchups / name).parent.mkdir(parents=True, exist_ok=True)
+        (matchups / name).write_text("")
+    with open(matchups / "short_titles.pkl", "wb") as saved:
+        pickle.dump({"oxygen": "Oxygen", "nitrate": "Nitrate", "temperature": "Temperature"}, saved)
+    with open(matchups / "variables_matched.pkl", "wb") as saved:
+        pickle.dump(["nitrate", "oxygen", "temperature"], saved)
+    app = App(cwd=str(tmp_path))
+    app.choose("validate_menu")
+    validated = []
+    monkeypatch.setattr(app, "start_run", lambda args, label: validated.append(args))
+    app.choose("validate", data_dir=str(directory))
+    page = browser.new_page()
+    page.goto(app.start())
+    page.wait_for_selector("#view-validate:not([hidden])")
+    page.wait_for_function("document.querySelector('#vm-data_dir').textContent.includes('Found')")
+    row = lambda variable: f"#map-depths-rows .map-depth[data-variable='{variable}']"
+    depths_of = lambda variable: page.locator(f"{row(variable)} .word-list__word").all_text_contents()
+    box = lambda variable: f"#map-depths-rows input[data-variable='{variable}']"
+    try:
+        page.click("#v-next")
+        page.wait_for_selector("#v-page-map-depths:not([hidden])")
+        # the surface temperature has no row; the others start at their defaults
+        assert page.locator("#map-depths-rows .map-depth").count() == 2
+        assert depths_of("oxygen") == ["200 m", "500 m"]
+        assert depths_of("nitrate") == ["500 m"]
+        assert page.is_disabled("#map-depths-reset")
+        # a depth is added with Enter, in order, and removed by its x
+        page.fill(box("nitrate"), "1000")
+        assert page.is_disabled("#v-next")
+        page.press(box("nitrate"), "Enter")
+        page.fill(box("nitrate"), "50")
+        page.press(box("nitrate"), "Enter")
+        assert depths_of("nitrate") == ["50 m", "500 m", "1000 m"]
+        page.click(f"{row('oxygen')} button[aria-label='Remove 200 m']")
+        assert depths_of("oxygen") == ["500 m"]
+        # what is not a depth is marked, and keeps the page
+        page.fill(box("oxygen"), "deep")
+        page.press(box("oxygen"), "Enter")
+        assert "is-invalid" in page.get_attribute(box("oxygen"), "class")
+        assert page.text_content("#vm-map_depths") == "Depths must be numbers of metres, 0 or more."
+        assert page.is_disabled("#v-next")
+        page.fill(box("oxygen"), "")
+        assert page.is_enabled("#v-next")
+        # Back keeps them
+        page.click("#back-open")
+        page.wait_for_selector("#validate-form:not([hidden])")
+        page.click("#v-next")
+        page.wait_for_selector("#v-page-map-depths:not([hidden])")
+        assert depths_of("nitrate") == ["50 m", "500 m", "1000 m"]
+        assert page.is_hidden("#v-none-selected")
+        # with no depths, the customize pages offer no maps at depth
+        page.click("#map-depths-none")
+        assert page.locator(f"{row('oxygen')} .word-list__none").text_content() == "No maps"
+        assert page.is_disabled("#map-depths-none")
+        assert page.is_visible("#v-none-selected")
+        page.click("#v-next")
+        page.wait_for_selector("#v-page-transects:not([hidden])")
+        to_customize(page)
+        page.click("#v-customize-yes")
+        page.click("#v-each-no")
+        page.wait_for_selector("#v-page-items:not([hidden])")
+        assert page.locator(".report-item", has_text="Maps at depth").count() == 0
+        for _ in range(4):
+            page.click("#back-open")
+        page.wait_for_selector("#v-page-map-depths:not([hidden])")
+        page.click("#map-depths-reset")
+        assert depths_of("oxygen") == ["200 m", "500 m"]
+        page.click(f"{row('nitrate')} button[aria-label='Remove 500 m']")
+        page.click("#v-next")
+        page.wait_for_selector("#v-page-transects:not([hidden])")
+        to_customize(page)
+        page.click("#v-customize-no")
+        page.click("#build")
+        wait_for(lambda: validated)
+        assert json.loads(validated[0][1])["map_depths"] == {"nitrate": []}
     finally:
         app.close()
 
@@ -6276,7 +6531,7 @@ def test_customizing_the_output_for_every_matchup_together_in_a_browser(browser,
         assert page.locator("#v-concise").count() == 0
         assert page.text_content("#v-next") == "Continue" and page.locator("#build").count() == 0
         page.select_option("#v-subregions", "global")
-        page.click("#v-next")
+        to_customize(page)
 
         # the first question: boxed in red until answered, and no button
         page.wait_for_selector("#v-page-customize:not([hidden])")
@@ -6342,10 +6597,15 @@ def test_customizing_the_output_for_every_matchup_together_in_a_browser(browser,
         assert "is-chosen" in page.get_attribute("#v-each-no", "class")
         page.click("#back-open")
         page.wait_for_selector("#v-page-customize:not([hidden])")
+        # back through the transects and the depth bins
+        page.click("#back-open")
+        page.wait_for_selector("#v-page-transects:not([hidden])")
+        page.click("#back-open")
+        page.wait_for_selector("#v-page-depth-bins:not([hidden])")
         page.click("#back-open")
         page.wait_for_selector("#validate-form:not([hidden])")
         assert page.input_value("#v-subregions") == "global"
-        page.click("#v-next")
+        to_customize(page)
         page.click("#v-customize-yes")
         page.click("#v-each-no")
         assert "is-removed" in card("monthly_maps").get_attribute("class")
@@ -6372,7 +6632,7 @@ def test_customizing_the_output_variable_by_variable_in_a_browser(browser, tmp_p
         # one matchup is not ticked, so has no page
         page.click("#v-datasets summary")
         page.uncheck("#v-datasets input[data-key='nitrate/ICES/surface']")
-        page.click("#v-next")
+        to_customize(page)
         page.click("#v-customize-yes")
         page.click("#v-each-yes")
 
@@ -6500,17 +6760,16 @@ def test_the_matchups_to_be_made_in_a_browser(browser, tmp_path, monkeypatch):
         go_to_report_options(page, url)
         assert page.is_visible("#v-options")
         assert page.text_content("#v-datasets-count") == "All 2"
-        assert page.is_visible("#v-group-depth_bins")
-        assert page.is_visible("#v-group-transect")
+        assert pages_after_options(page) == ["depth-bins", "transects"]
         page.click("#v-datasets summary")
         page.uncheck("#v-datasets input[data-key='temperature/ICES/all']")
-        assert page.is_hidden("#v-group-depth_bins")
-        assert page.is_visible("#v-group-transect")
-        page.click("#v-next")
+        assert pages_after_options(page) == ["transects"]
+        to_customize(page)
         page.click("#v-customize-no")
         assert page.text_content("#build") == "Match up and validate"
-        # Back returns to the options
+        # Back returns to the transects
         page.click("#back-open")
+        page.wait_for_selector("#v-page-transects:not([hidden])")
         assert page.is_enabled("#v-next")
     finally:
         app.close()
@@ -6518,9 +6777,10 @@ def test_the_matchups_to_be_made_in_a_browser(browser, tmp_path, monkeypatch):
 
 @needs_to_transect
 def test_a_transect_in_a_browser(browser, tmp_path, monkeypatch):
-    """The report options ask whether to validate along a transect, which must
-    run north-south or east-west, and the report cannot be asked for until it
-    does."""
+    """The transects page of a matchup and validate run: a line of the user's own must run
+    north-south or east-west, each row says what it is or what is wrong with it, and the
+    report cannot be asked for until it can be used. A model not known to be global has
+    no named sections."""
     ink_bold = ["rgb(11, 37, 48)", "700"]
     app, validated = report_options_app(tmp_path, monkeypatch, gridded=True)
     url = app.start()
@@ -6529,90 +6789,67 @@ def test_a_transect_in_a_browser(browser, tmp_path, monkeypatch):
         posts = []
         page.on("request", lambda request: posts.append(request.url) if request.method == "POST" else None)
         go_to_report_options(page, url)
-
-        # no point matchups through the water column, so no depth bins
-        assert page.is_hidden("#v-group-depth_bins")
-        # asked in a group of its own, before the other options, and not ticked
-        assert page.is_visible("#v-group-transect")
-        assert page.text_content("#v-group-transect legend") == "Transect"
-        assert page.locator("#v-transect").evaluate("node => node.closest('label').textContent") == (
-            "Do you want to validate against gridded datasets along a transect of your own?"
-        )
-        assert not page.is_checked("#v-transect")
-        assert page.is_hidden("#row-transect")
-        assert page.is_enabled("#v-next")
-
-        # ticked, it says what a transect has to be, and asks for both ends
-        page.check("#v-transect")
-        assert page.is_visible("#row-transect")
+        # no point matchups through the water column, so no depth bins: straight to the transects
+        assert pages_after_options(page) == ["transects"]
+        page.click("#v-next")
+        page.wait_for_selector("#v-page-transects:not([hidden])")
+        assert page.is_hidden("#v-sections")
+        assert page.text_content("#v-own-transects-title") == "Add your own transect"
         rule = page.text_content(".transect-rule")
         assert "north–south" in rule and "east–west" in rule
         assert "same longitude" in rule and "same latitude" in rule
-        assert page.locator("#row-transect .span-row:not(.transect-heads) .span-row__label").all_text_contents() == [
-            "Start", "End",
-        ]
-        # and says which box is which, as the boxes' hints go once they are filled in
-        assert page.locator(".transect-head").all_text_contents() == ["Longitude (°E)", "Latitude (°N)"]
-        # empty, so the report cannot be asked for yet
-        assert page.is_disabled("#v-next")
-        assert page.get_attribute("#v-next", "title") == "Fill in both ends of the transect, or untick it"
+        assert page.locator("#transect-rows .own-transect").count() == 0
+        assert page.is_visible("#v-none-selected") and page.is_enabled("#v-next")
+
+        page.click("#transect-add")
+        boxes = page.locator("#transect-rows .own-transect").nth(0).locator("input")
+        what = page.locator("#transect-rows .own-transect__what").nth(0)
+        assert page.evaluate("document.activeElement === document.querySelector('#transect-rows input')")
+        # a row left empty is not used
+        assert page.is_enabled("#v-next")
 
         # a diagonal line is refused, in bold, and every box is marked
-        for name, value in [("start_lon", "-30"), ("start_lat", "0"), ("end_lon", "-20"), ("end_lat", "65")]:
-            page.fill(f"#v-transect_{name}", value)
-        problem = page.locator("#vm-transect .group__line")
-        assert problem.text_content() == (
-            "The transect must run north–south or east–west: give both ends the same "
-            "longitude, or the same latitude."
-        )
+        for i, value in enumerate(["-30", "0", "-20", "65"]):
+            boxes.nth(i).fill(value)
+        problem = page.locator("#vm-transects .group__line")
+        assert problem.text_content() == "Transect 1: " + app_module.TRANSECT_RULE
         assert problem.evaluate("node => [getComputedStyle(node).color, getComputedStyle(node).fontWeight]") == ink_bold
-        for name in ("start_lon", "start_lat", "end_lon", "end_lat"):
-            assert "is-invalid" in page.get_attribute(f"#v-transect_{name}", "class")
+        for i in range(4):
+            assert "is-invalid" in boxes.nth(i).get_attribute("class")
         assert page.is_disabled("#v-next")
         assert page.get_attribute("#v-next", "title") == "Fix what is marked in red first"
         # Enter in a box does not get past the disabled button
-        page.press("#v-transect_end_lat", "Enter")
+        boxes.nth(3).press("Enter")
         page.wait_for_timeout(300)
         assert not [url for url in posts if url.split("?")[0].endswith("api/report")]
         assert app.report_arguments is None
 
-        # north-south: the same longitude at both ends
-        page.fill("#v-transect_end_lon", "-30")
-        assert page.text_content("#vm-transect") == "North–south along 30°W, from 0° to 65°N."
-        assert "is-ok" in page.get_attribute("#vm-transect .group__line", "class")
-        assert page.locator("#v-transect_end_lon").evaluate("node => node.classList.contains('is-invalid')") is False
-        assert page.is_enabled("#v-next")
-        assert page.get_attribute("#v-next", "title") in ("", None)
+        # north-south: the same longitude at both ends, said under the row
+        boxes.nth(2).fill("-30")
+        assert what.text_content() == "North–south along 30°W, from 0° to 65°N."
+        assert "is-invalid" not in boxes.nth(2).get_attribute("class")
+        assert page.text_content("#vm-transects") == ""
+        assert page.is_enabled("#v-next") and page.is_hidden("#v-none-selected")
 
         # east-west: the same latitude at both ends
-        for name, value in [("start_lon", "-10"), ("start_lat", "55"), ("end_lon", "8"), ("end_lat", "55")]:
-            page.fill(f"#v-transect_{name}", value)
-        assert page.text_content("#vm-transect") == "East–west along 55°N, from 10°W to 8°E."
-        assert page.is_enabled("#v-next")
+        for i, value in enumerate(["-10", "55", "8", "55"]):
+            boxes.nth(i).fill(value)
+        assert what.text_content() == "East–west along 55°N, from 10°W to 8°E."
 
         # the other things that cannot be used
-        page.fill("#v-transect_end_lat", "95")
-        assert "Latitude must be between -90 and 90." in page.text_content("#vm-transect")
-        assert page.is_disabled("#v-next")
-        page.fill("#v-transect_end_lat", "north")
-        assert "Coordinates must be numbers." in page.text_content("#vm-transect")
-        page.fill("#v-transect_end_lat", "55")
-        page.fill("#v-transect_end_lon", "-10")
-        assert "The two ends are the same point." in page.text_content("#vm-transect")
-        assert page.is_disabled("#v-next")
-        page.fill("#v-transect_end_lon", "")
-        assert "Fill in the longitude and latitude of both ends." in page.text_content("#vm-transect")
+        for value, message in [("95", "Latitude must be between -90 and 90."), ("north", "Coordinates must be numbers.")]:
+            boxes.nth(3).fill(value)
+            assert page.text_content("#vm-transects") == f"Transect 1: {message}"
+            assert page.is_disabled("#v-next")
+        boxes.nth(3).fill("55")
+        boxes.nth(2).fill("-10")
+        assert page.text_content("#vm-transects") == "Transect 1: The two ends are the same point."
+        boxes.nth(2).fill("")
+        assert page.text_content("#vm-transects") == "Transect 1: Fill in the longitude and latitude of both ends."
         assert page.is_disabled("#v-next")
 
-        # unticked, whatever is in its boxes no longer matters
-        page.uncheck("#v-transect")
-        assert page.is_hidden("#row-transect")
-        assert page.text_content("#vm-transect") == ""
-        assert page.is_enabled("#v-next")
-
-        # a transect that can be used is sent with the rest of the options
-        page.check("#v-transect")
-        page.fill("#v-transect_end_lon", "8")
+        # a line that can be used is sent with the rest of the options
+        boxes.nth(2).fill("8")
         assert page.is_enabled("#v-next")
         build_report(page)
         wait_for(lambda: validated)
@@ -6638,6 +6875,9 @@ def test_depth_bins_in_a_browser(browser, tmp_path, monkeypatch):
     try:
         page = browser.new_page()
         go_to_report_options(page, url)
+        # no gridded matchups, so no transects: the depth bins only, on a page of their own
+        assert pages_after_options(page) == ["depth-bins"]
+        page.click("#v-next")
         group = page.locator("#v-group-depth_bins")
         rows = page.locator("#depth-bins-rows .depth-bin")
         box = lambda part, row: page.locator(f"[aria-label='{part} depth of bin {row}, in metres']")
@@ -6647,16 +6887,13 @@ def test_depth_bins_in_a_browser(browser, tmp_path, monkeypatch):
         ]
         focused = lambda: page.evaluate("document.activeElement.getAttribute('aria-label')")
 
-        # no gridded matchups, so no transect
-        assert page.is_hidden("#v-group-transect")
-        # below the report formats, with OceanVal's bins
-        assert group.is_visible()
-        assert group.bounding_box()["y"] > page.locator("#v-pdf").bounding_box()["y"]
-        assert page.text_content("#v-group-depth_bins legend") == (
+        # with OceanVal's bins
+        assert group.is_visible() and page.is_hidden("#validate-form")
+        assert page.text_content("#v-depth-bins-title") == (
             "Which depth bins do you want for vertical validation?"
         )
         # the x column's heading is for screen readers only
-        assert page.locator(".depth-bins__head [role=columnheader]").all_text_contents() == [
+        assert page.locator("#v-page-depth-bins .depth-bins__head [role=columnheader]").all_text_contents() == [
             "Bin", "From (metres)", "To (metres)", "Remove",
         ]
         assert values() == [
@@ -6716,7 +6953,11 @@ def test_depth_bins_in_a_browser(browser, tmp_path, monkeypatch):
         box("From", 2).fill("10")
         assert page.is_enabled("#v-next")
 
-        # Back keeps them
+        # Back keeps them, back through the options and the required questions
+        page.click("#back-open")
+        page.wait_for_selector("#validate-form[data-part='rest']")
+        page.click("#back-open")
+        page.wait_for_selector("#validate-form[data-part='required']")
         page.click("#back-open")
         page.wait_for_selector("#view-output:not([hidden])")
         page.click("#back-open")
@@ -6725,6 +6966,8 @@ def test_depth_bins_in_a_browser(browser, tmp_path, monkeypatch):
         through_output(page)
         page.wait_for_selector("#view-validate:not([hidden])")
         pick_cores(page)
+        page.click("#v-next")
+        page.wait_for_selector("#v-page-depth-bins:not([hidden])")
         assert values()[-3:] == [("600", "1000"), ("1000", "2000"), ("2000", "")]
 
         # sent with the rest of the options
@@ -8054,15 +8297,18 @@ def test_going_back_keeps_what_was_entered_in_a_browser(browser, tmp_path, monke
         assert page.is_disabled("#v-next")
         page.select_option("#v-cores", "1")
         assert page.is_enabled("#v-next")
-        # then the missing values, matchup's too, and its spatial subset
-        assert page.is_visible("#v-missing_from")
-        assert page.locator("#v-cores").bounding_box()["y"] < page.locator("#v-missing_from").bounding_box()["y"]
+        # then, on the next page, the missing values, matchup's too, and its spatial subset
+        assert page.is_hidden("#v-missing_from")
+        page.click("#v-next")
+        assert page.is_visible("#v-missing_from") and page.is_hidden("#v-cores")
         assert page.text_content("#v-subset-legend") == "Do you want a spatial subset?"
         assert "Empty: the whole domain." in page.text_content("#vm-subset")
         page.fill("#v-missing_from", "0")
         page.check("#v-pdf")
         page.select_option("#v-subregions", "global")
-        # Back keeps them, and where the matchups are saved
+        # Back keeps them, and where the matchups are saved: back to the required questions, then the output
+        page.locator("#back-open").click()
+        page.wait_for_selector("#validate-form[data-part='required']")
         page.locator("#back-open").click()
         to_output()
         assert page.input_value("#f-out") == "mine.py"
@@ -8076,12 +8322,14 @@ def test_going_back_keeps_what_was_entered_in_a_browser(browser, tmp_path, monke
         assert page.input_value("#f-out") == "mine.py"
         page.click("#output-run")
         page.wait_for_selector("#view-validate:not([hidden])")
+        assert page.input_value("#v-cores") == "1"
+        page.click("#v-next")
         assert page.is_checked("#v-pdf")
         assert page.input_value("#v-subregions") == "global"
-        assert page.input_value("#v-cores") == "1"
         assert page.input_value("#v-missing_from") == "0"
 
         # and back all the way to the simulation
+        page.locator("#back-open").click()
         page.locator("#back-open").click()
         to_output()
         # (two pages in the output step again)
@@ -8380,12 +8628,9 @@ def test_choosing_directories_in_a_browser(browser, tmp_path):
             "#v-data_dir-folders option", "options => options.map(o => o.value)"
         ) == ["sim/", "sim_old/"]
         # how detailed the report is is not asked with the options: the pages after them
-        # ask whether to customize it. The depth bins are the last option, as the
-        # matchups may be through the water column
+        # ask whether to customize it, as they ask the depth bins, maps at depth and transects
         assert page.locator("#v-concise").count() == 0
-        assert page.evaluate(
-            "[...document.querySelectorAll('#v-options > fieldset')].pop().id"
-        ) == "v-group-depth_bins"
+        assert page.locator("#validate-form #v-group-depth_bins").count() == 0
         page.click('[data-browse="v-data_dir"]')
         page.click('#picker-list .picker__row[title="run"]')
         page.wait_for_function(
@@ -9500,11 +9745,7 @@ def test_the_tiles_are_numbered_and_show_an_example_in_a_browser(browser, tmp_pa
     monkeypatch.setattr(app_module.report_examples, "example", example)
     app, page, validated = open_report_options_of_mixed_matchups(browser, tmp_path, monkeypatch)
     try:
-        # no named sections to tick, and no note that they are drawn without
-        assert page.locator("#v-section_equator").count() == 0
-        assert "Copernicus Marine quality documents" not in page.text_content("#v-group-transect")
-        page.click("#v-next")
-        page.wait_for_selector("#v-page-customize:not([hidden])")
+        to_customize(page)
         assert page.text_content("#v-customize-concise .choice__text") == "The core figures and tables."
         assert page.text_content("#v-customize-yes .choice__text") == (
             "Choose which figures and analyses to leave out of the report."

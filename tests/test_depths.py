@@ -100,7 +100,27 @@ class TestMapDepths:
         assert depths.check_map_depths([1000, 200, 200.0]) == [200, 1000]
         assert depths.map_depths_for("oxygen", [50]) == [50]
 
-    @pytest.mark.parametrize("value", ["200", {"a": 1}, [], [-5], ["deep"], 7])
+    def test_a_dict_gives_each_variable_its_own_and_the_rest_their_defaults(self):
+        checked = depths.check_map_depths({"Oxygen": [1000, 200, 200], "temperature": [], "nitrate": False})
+        assert checked == {"oxygen": [200, 1000], "temperature": [], "nitrate": []}
+        # the matchups' variables are not case sensitive
+        assert depths.map_depths_for("OXYGEN", checked) == [200, 1000]
+        # an empty list maps the variable at no depth
+        assert depths.map_depths_for("temperature", checked) == []
+        # a variable not named keeps its defaults
+        assert depths.map_depths_for("aou", checked) == [200, 500]
+        assert depths.map_depths_for("silicate", checked) == [500]
+        assert depths.map_depths_for("silicate", {}) == [500]
+
+    def test_the_defaults_are_the_window_s(self):
+        assert depths.MAP_DEPTH_DEFAULTS["oxygen"] == depths.map_depths_for("oxygen", None)
+        assert depths.MAP_DEPTH_DEFAULTS["o2sat"] == [200, 500]
+        assert depths.MAP_DEPTH_DEFAULTS["*"] == depths.map_depths_for("anything", None)
+
+    @pytest.mark.parametrize("value", [
+        "200", {"a": 1}, [], [-5], ["deep"], 7,
+        {"oxygen": ["deep"]}, {"oxygen": [-1]}, {"oxygen": "200"}, {3: [200]}, {" ": [200]}, [float("nan")],
+    ])
     def test_what_cannot_be_used_is_refused(self, value):
         with pytest.raises(ValueError):
             depths.check_map_depths(value)

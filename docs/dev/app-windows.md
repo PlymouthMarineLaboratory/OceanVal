@@ -208,13 +208,28 @@ order, which is the page's order), a `.report-item__remove` (× at the top right
 on disk; drawn once per session, one at a time under its `_LOCK`; `tests/test_report_examples.py` draws each once). **Map it**
 (`#v-subregions-map`, shown once a set is chosen or a file's path typed) opens the same pop-out with `GET /api/regions/map` →
 `App.regions_map` → `regions.panel_map` (the file read whole with xarray under `netcdf_lock.LOCK`, drawn with cartopy: nctoolkit's
-`panel_plot` took 16 s). The named transect sections are not asked for (2026-11-17): only a line of the user's own is passed.
+`panel_plot` took 16 s).
+**The required questions first (2026-12-07).** When the cores are asked (`coresAsked()`: report_options before matching), `reportPages()` starts with a `required` page: the same `#validate-form`, its `data-part` set by `renderReportPage` to `required` (`.part-required`: cores, history, figure code) or `rest` (`.part-rest`: missing values, `#v-options`, domain mask); the CSS hides the other part. Continue on it waits on those three only; a server error on one of them returns to it (`reportErrors`). Tests: `pick_cores` goes on past it.
+**Pages after the options (2026-12-07).** `reportPages()` puts, between the options and "How detailed…", only those that apply:
+`depth_bins` (`#v-page-depth-bins`, a ticked point matchup through the water column, not stratification: `option_profiles.options_for`;
+before matching, `state.report.vertical`), `map_depths` (`#v-page-map-depths`, a row per gridded variable through the water column,
+`report.map_depth_variables` before matching) and `transects` (`#v-page-transects`, any ticked gridded matchup). `#v-none-selected`
+("None selected", left of Continue) shows on the last two when nothing will be drawn. **Maps at depth**: `form.map_depths` is
+`{variable: [depth as typed]}`, each added with Enter as the word lists are; `check_map_depths_rows` passes only rows changed from
+`depths.MAP_DEPTH_DEFAULTS`, an empty row as `[]`; **Remove all depths** empties them, and the `depth_maps` tile is then not offered.
+**Transects**: `form.sections` (None until changed: validate's default, the Equator and 155°W for a global run through the water column;
+else the keys ticked) and `form.transects` (rows of four boxes). `check_transect_rows` checks each row as `check_transect_boxes` did
+(`errors["transects"] = "Transect N: …"`) and gives `[*sections, *{"start","end"}]`, `False` for none, or None for the default. The
+named sections are offered only for a global run (`report.global_model` from `domain_detect.is_global` before matching;
+`matchups_global` for made matchups: a gridded file's longitudes go round). Their maps are SVG drawn in the page (`sectionMapSvg`, no
+server call), the land one `<path id="smap-land">` inlined from `data/land_path.txt` (`scripts/make_land_path.py`; no coastlines);
+**Map it** draws the user's own lines with cartopy (`GET /api/transects/map?lines=` → `App.transect_map` → `transects.plot_lines`).
 Both questions are required: the server's `check_customize` refuses them unanswered (`DEFAULT_CUSTOMIZE`, which the tests' autouse fixture
 `customize_question_answered` sets to "no"; mark a test `customize_question` to meet it empty), and `.report-question.needs-answer` boxes them
 in red. `concise=True` leaves out `release_figures.detailed_only()` (every figure not in `release_figures.ALWAYS`) through `report_items.with_ids`, in `validate()` and the interim report (`live.py`). Which boxes a page has comes from what the server says each matchup can show (`items`, from `oceanval/option_profiles.py`: a built-in variable and
 dataset know their months, total and depth) and the options typed (`itemApplies`); a seasonal box says it needs more than one month only for the
-user's own data, whose months are not known until matched up. The report options page likewise shows a group (subregions, transect, maps at depth,
-fixed scale, depth bins) only if a ticked matchup's `options` has it.
+user's own data, whose months are not known until matched up. The report options page likewise shows a group (subregions, fixed scale) or a page of
+its own (depth bins, maps at depth, transects) only if a ticked matchup's `options` has it.
 **Staging a release: `oceanval/release_figures.csv`** (Kind, Figure name = the item id, In release Y/N; one row per `report_items.ITEMS`
 id, checked by `release_figures.problems()` and `tests/test_release_figures.py`). An N figure is not offered (`REPORT_ITEMS` in `app.py` and
 `option_profiles.items_for` leave it out) and `app._with_unreleased` adds it to the `omit` the window gives `validate()`, so it is not drawn;

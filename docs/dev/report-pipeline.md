@@ -64,7 +64,7 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
    `ds_levels` and `level_rows` the profiles use and then delete). Every value is nctoolkit's: `zonal_mean`/`zonpctl` (a curvilinear
    grid goes `to_latlon` first), `skill.paired` for the masks and log10, the peak month as `tmax` of `cmonth()` where the field equals
    its `tmax` (the last such month on a tie), its lag wrapped to -5..6 in `expr`, `sellevidx` for the maps at depth (`validate(map_depths=)`,
-   `depths.check_map_depths`/`map_depths_for`/`nearest_level`, a level with no cell matched is skipped without a figure number).
+   a list for every variable or a dict by variable, an empty list for none of it, `depths.check_map_depths`/`map_depths_for`/`nearest_level`, a level with no cell matched is skipped without a figure number).
    `oceanval/gridded_plots.py` only draws what they give it; the density scatter is the one figure that bins values (numpy, a time
    step at a time, the user's exception), and its numbers and line are `skill`'s. Files written whatever is shown:
    `oceanval_results/zonal_mean/zonalmean_{variable}_{source}.csv` (for compare) and `peak_month/peakmonth_{variable}_{source}.nc`.

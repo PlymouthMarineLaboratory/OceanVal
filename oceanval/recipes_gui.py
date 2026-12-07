@@ -807,6 +807,8 @@ def render_page(template, state):
                 json.dumps(model_expr.tables()).replace("<", "\\u003c"),
             ),
         )
+        # the land of the app's small section maps (scripts/make_land_path.py): letters, numbers and spaces only
+        .replace("__OCEANVAL_LAND_PATH__", read("land_path.txt").strip())
         # last, so nothing inlined above can be mistaken for it
         .replace("__OCEANVAL_STATE__", state)
     )

@@ -630,6 +630,64 @@ def map_extent(transect):
     return [west, east, max(south, -90.0), min(north, 90.0)]
 
 
+def plot_lines(lines, numbers=None):
+    """Where several transects run, on one map, for the oceanval window's Map it:
+    each line with its ends, numbered at its middle (numbers, one for each line,
+    else 1, 2, ... in the order given), over a map of the land. lines are as
+    check_transect gives them."""
+    import cartopy.crs as ccrs
+    import matplotlib.pyplot as plt
+
+    ends = [line_ends(line) for line in lines]
+    extents = [map_extent(line) for line in lines]
+    central = 180 if any(max(start[0], end[0]) > 180 for start, end in ends) else 0
+    if any(extent is None for extent in extents):
+        bounds = None
+    else:
+        bounds = [
+            min(extent[0] for extent in extents), max(extent[1] for extent in extents),
+            min(extent[2] for extent in extents), max(extent[3] for extent in extents),
+        ]
+        if bounds[1] - bounds[0] >= 300:
+            bounds = None
+    width = 7.0
+    if bounds is None:
+        height = width / 2
+    else:
+        west, east, south, north = bounds
+        height = min(max(width * (north - south) / (east - west), 3.0), 8.0)
+    fig = plt.figure(figsize=(width, height))
+    ax = fig.add_subplot(1, 1, 1, projection=ccrs.PlateCarree(central_longitude=central))
+    if bounds is None:
+        ax.set_global()
+    else:
+        ax.set_extent(bounds, crs=ccrs.PlateCarree())
+    ax.add_geometries(
+        [_land()], crs=ccrs.PlateCarree(),
+        facecolor=LAND, edgecolor="black", linewidth=0.5, zorder=1,
+    )
+    grid = ax.gridlines(
+        draw_labels=True, linewidth=0.5, color="grey", linestyle="--", alpha=0.8, zorder=2
+    )
+    grid.right_labels = False
+    grid.bottom_labels = False
+    numbers = list(numbers) if numbers is not None else list(range(1, len(ends) + 1))
+    for number, (start, end) in zip(numbers, ends):
+        lons, lats = [start[0], end[0]], [start[1], end[1]]
+        ax.plot(lons, lats, transform=ccrs.PlateCarree(), color=LINE, linewidth=2.5, zorder=10)
+        ax.scatter(
+            lons, lats, transform=ccrs.PlateCarree(),
+            color=LINE, s=45, edgecolor="white", linewidth=1.2, zorder=11,
+        )
+        ax.text(
+            (start[0] + end[0]) / 2, (start[1] + end[1]) / 2, str(number),
+            transform=ccrs.PlateCarree(), color=LINE, fontsize=11, fontweight="bold",
+            ha="center", va="center", zorder=12,
+            bbox={"boxstyle": "circle,pad=0.3", "facecolor": "white", "edgecolor": LINE, "linewidth": 1.2},
+        )
+    return fig
+
+
 def plot_map(transect):
     """Where the transect runs: the line, its ends and their latitudes or
     longitudes, over a map of the land, as nctoolkit's transect gallery

@@ -114,7 +114,7 @@
       <li>Give the directory the simulation&rsquo;s output is in. OceanVal reads the years it covers from the files&rsquo; time axes.</li>
       <li>Choose the observations to validate against, first gridded then point datasets. OceanVal finds the simulation variable for each observed variable and ticks the datasets it can use; each needs the simulation years to validate (<strong>From</strong> and <strong>To</strong>). Add observations of your own if you have them.</li>
       <li>Check the units, and say you are happy with the matchups OceanVal found.</li>
-      <li>Choose where the matchups are saved and what to do with any that exist already, then set the report options, the number of cores and what counts as a missing value.</li>
+      <li>Choose where the matchups are saved and what to do with any that exist already, then answer the three required questions (the number of cores, whether to add the validation to your history, and whether the report holds code to reproduce its figures) on a page of their own, and set the rest of the report options and what counts as a missing value on the next.</li>
       <li>Watch the run: a grid shows each variable and data source as it is matched up, and an interim report grows as each is finished.</li>
     </ol>
     <p>The result is an HTML report you can share, optionally exported to PDF and Word. The full steps are in <a href="app.html">the OceanVal app</a>; to validate from a script instead, see <a href="how-to-use.html">How to use in Python</a>. Downloaded observations can be kept for later runs in a <a href="app.html#data-store">data store</a>.</p>

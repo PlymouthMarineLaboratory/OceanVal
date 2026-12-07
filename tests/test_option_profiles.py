@@ -137,8 +137,8 @@ class TestTheReportOptions:
             "subregions": False, "transect": False, "map_depths": False, "fixed_scale": False, "depth_bins": True}
         assert applies([gridded("temperature", "oisst")]) == {
             "subregions": True, "transect": True, "map_depths": False, "fixed_scale": True, "depth_bins": False}
-        # a gridded matchup through the water column also takes the depth bins
-        assert applies([gridded("temperature", "woa23", True)])["depth_bins"]
+        # the depth bins are asked for with point matchups through the water column only
+        assert not applies([gridded("temperature", "woa23", True)])["depth_bins"]
         assert applies([gridded("temperature", "woa23", True)])["map_depths"]
 
     def test_the_fixed_scale_is_of_the_monthly_maps(self):

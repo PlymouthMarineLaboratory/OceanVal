@@ -272,7 +272,7 @@ def annotate(matchups, data_dir=None):
 # the report options that are about one kind of matchup, with the form's boxes each is made of
 OPTION_BOXES = {
     "subregions": ("subregions", "subregions_file"),
-    "transect": ("transect",),
+    "transect": ("sections", "transects"),
     "map_depths": ("map_depths",),
     "fixed_scale": ("fixed_scale",),
     "depth_bins": ("depth_bins",),
@@ -285,9 +285,13 @@ def options_for(matchup):
     Regional summaries and transects are of gridded matchups. Maps at depth
     are of gridded matchups through the water column. The fixed scale is of the
     monthly maps, which a gridded matchup with a seasonal cycle has. The depth
-    bins summarise any matchup through the water column, point or gridded."""
+    bins are asked for with point matchups through the water column (not
+    stratification, whose casts are measures of their own); a gridded matchup
+    through the water column is summarised in them too, but by the defaults
+    unless there is a point one to ask them for."""
     gridded = matchup.get("kind") == GRIDDED
     vertical = bool(matchup.get("vertical"))
+    point_vertical = matchup.get("kind") == POINT and vertical and matchup.get("variable") != "stratification"
     return [
         option
         for option, applies in (
@@ -295,7 +299,7 @@ def options_for(matchup):
             ("transect", gridded),
             ("map_depths", gridded and vertical),
             ("fixed_scale", gridded and _holds("seasonal", matchup, profile_for(matchup))),
-            ("depth_bins", vertical),
+            ("depth_bins", point_vertical),
         )
         if applies
     ]

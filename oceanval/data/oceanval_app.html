@@ -1415,7 +1415,6 @@
   .datasets__list .tick-label { color: var(--ink); }
   .datasets__source { color: var(--muted); }
   .datasets__foot { display: flex; gap: 4px; padding: 8px 0 4px; border-top: 1px solid var(--line-soft); }
-  #v-report-dir code { color: var(--ink); font-size: 13.5px; overflow-wrap: anywhere; }
   /* the depth bins: a row for each */
   .depth-bins { max-width: 560px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); box-shadow: var(--shadow-sm); }
   .depth-bin {
@@ -1465,6 +1464,53 @@
   @media (max-width: 760px) {
     .depth-bin { grid-template-columns: 26px minmax(0, 1fr) 8px minmax(0, 1fr) 30px; gap: 8px; padding-left: 10px; padding-right: 10px; }
   }
+  /* the depth bins and transects pages, each a question with its grid */
+  .option-page { width: 100%; max-width: 860px; }
+  .option-page .report-question__title { margin-bottom: 22px; }
+  .option-page .depth-bins { margin: 0 auto; }
+  #v-page-depth-bins .group__intro { max-width: 560px; margin: 0 auto 14px; }
+  #v-page-depth-bins .group__msg { max-width: 560px; margin-left: auto; margin-right: auto; }
+  .section-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 0 0 30px; }
+  .section-card {
+    display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+    border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg);
+    box-shadow: var(--shadow-sm); cursor: pointer;
+    transition: border-color 0.15s, background-color 0.15s, transform 0.15s;
+  }
+  .section-card:hover { transform: translateY(-2px) scale(1.05); border-color: var(--line-strong); }
+  .section-card.is-ticked { border-color: var(--teal-500); background: var(--teal-50); }
+  .section-card .tick { flex: none; }
+  .section-card__body { display: grid; gap: 8px; min-width: 0; flex: 1; }
+  .section-card__name { color: var(--ink); font-weight: 600; font-size: 14px; }
+  .section-card__map { display: grid; place-items: center; height: 150px; border-radius: var(--radius-sm); background: var(--bg-alt); overflow: hidden; }
+  .smap, .smap svg { display: block; width: 100%; height: 150px; }
+  .smap__sea { fill: var(--teal-50); }
+  .smap__land { fill: var(--land); }
+  #validate-form[data-part="required"] .part-rest, #validate-form[data-part="rest"] .part-required { display: none !important; }
+  .smap-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .smap__frame { fill: none; stroke: var(--line-strong); stroke-width: 1; }
+  .smap__grid { stroke: var(--line); stroke-width: 0.8; stroke-dasharray: 2 3; }
+  .smap__label { fill: var(--muted); font: 500 9px/1 var(--font-body); }
+  .smap__line { stroke: var(--teal-700); stroke-width: 2.5; stroke-linecap: round; }
+  .smap__end { fill: var(--teal-700); stroke: var(--bg); stroke-width: 1.2; }
+  @media (prefers-reduced-motion: reduce) { .section-card { transition: none; } }
+  @media (max-width: 860px) { .section-cards { grid-template-columns: minmax(0, 1fr); } }
+  .own-transects__title { margin: 0 0 4px; font: 600 19px/1.3 var(--font-head); color: var(--ink); }
+  .option-page .transect-rule { margin-top: 0; }
+  .own-transects { max-width: none; }
+  .own-transect {
+    display: grid;
+    grid-template-columns: 70px repeat(4, minmax(0, 1fr)) 32px;
+    gap: 10px;
+    align-items: center;
+    padding: 7px 12px;
+    border-top: 1px solid var(--line-soft);
+  }
+  .own-transects .depth-bins__head { padding-top: 9px; padding-bottom: 9px; border-top: 0; }
+  .own-transect__what { grid-column: 2 / 6; margin: -2px 0 2px; color: var(--muted); font-size: 12.5px; }
+  .own-transect__what.is-ok { color: var(--teal-700); }
+  /* beside Continue, when a page's options leave nothing chosen */
+  .actions__none { align-self: center; margin-right: 6px; color: var(--muted); font-size: 13.5px; font-weight: 600; }
   /* the maps at depth page: a row for each variable, its depths as a word list (gui.css), added with Enter */
   .map-depths-page { width: 100%; max-width: 860px; }
   .map-depths-page .report-question__title { margin-bottom: 22px; }
@@ -2108,13 +2154,15 @@
         <div class="g-row"><label class="g-label" for="v-out_dir">Which directory do you want to build the report in?</label><div class="path-field"><input class="s-input is-mono" id="v-out_dir" list="v-out_dir-folders" spellcheck="false" autocapitalize="off" autocomplete="oceanval-none"><button type="button" class="btn btn--ghost btn--field" data-browse="v-out_dir">Browse…</button></div><datalist id="v-out_dir-folders"></datalist></div>
         <p class="group__msg" id="vm-out_dir"></p>
       </fieldset>
+      <!-- before anything is matched up, the form is two pages (data-part, see renderReportPage): the three required
+           questions (the cores, the history, the figure code: .part-required), then the rest (.part-rest) -->
       <!-- matchup's, before anything is matched up (see oceanval.app.check_cores) -->
-      <fieldset class="group form__wide cores-field" id="v-group-cores" hidden>
+      <fieldset class="group form__wide cores-field part-required" id="v-group-cores" hidden>
         <div class="g-row"><label class="g-label is-required" for="v-cores">How many cores do you want to use? <span class="own-req">Required</span></label><select class="s-select" id="v-cores"><option value="">Choose the number of cores</option></select></div>
         <p class="group__msg" id="vm-cores"></p>
       </fieldset>
       <!-- matchup's too, asked with the cores -->
-      <fieldset class="group form__wide missing-field" id="v-group-missing" hidden>
+      <fieldset class="group form__wide missing-field part-rest" id="v-group-missing" hidden>
         <div class="g-row"><span class="g-label">What should be treated as missing values?</span>
           <div class="span-row">
             <input class="s-input is-num" id="v-missing_from" placeholder="value" aria-label="Treat as missing: the value, or the start of a range" spellcheck="false" autocomplete="oceanval-none" autocapitalize="off">
@@ -2125,11 +2173,11 @@
         <p class="group__msg" id="vm-missing"></p>
       </fieldset>
       <!-- whether to add the report to the user's history (see oceanval.history_forms) -->
-      <fieldset class="group form__wide" id="v-history-group"></fieldset>
+      <fieldset class="group form__wide part-required" id="v-history-group"></fieldset>
       <!-- whether each figure has a button that copies the code that draws it (validate's figure_code) -->
-      <fieldset class="group form__wide" id="v-code-group"></fieldset>
+      <fieldset class="group form__wide part-required" id="v-code-group"></fieldset>
       <!-- the options, shown once there are matchups to validate, and only those for the matchups ticked -->
-      <div class="form__contents" id="v-options">
+      <div class="form__contents part-rest" id="v-options">
       <fieldset class="group form__wide" id="v-group-variables">
         <legend>Datasets</legend>
         <details class="datasets" id="v-datasets">
@@ -2189,29 +2237,6 @@
           <label class="g-row" id="row-subregions_file" hidden><span class="g-label">Path to the file</span><input class="s-input is-mono" id="v-subregions_file" placeholder="/path/to/regions.nc" spellcheck="false" autocapitalize="off" autocomplete="oceanval-none"></label>
           <p class="group__msg" id="vm-subregions"></p>
         </fieldset>
-        <fieldset class="group" id="v-group-transect">
-          <legend>Transect</legend>
-          <div class="g-row"><label class="tick-label"><input type="checkbox" class="tick" id="v-transect">Do you want to validate against gridded datasets along a transect of your own?</label></div>
-          <div id="row-transect" hidden>
-            <p class="group__intro transect-rule">The transect must run <strong>north–south</strong>, with the same longitude at both ends, or <strong>east–west</strong>, with the same latitude at both ends.</p>
-            <div class="g-row span-row transect-heads" aria-hidden="true">
-              <span class="span-row__label"></span>
-              <span class="transect-head">Longitude (°E)</span>
-              <span class="transect-head">Latitude (°N)</span>
-            </div>
-            <div class="g-row span-row">
-              <span class="span-row__label">Start</span>
-              <input class="s-input is-num" id="v-transect_start_lon" placeholder="e.g. -30" aria-label="Longitude of the start" spellcheck="false" autocomplete="oceanval-none">
-              <input class="s-input is-num" id="v-transect_start_lat" placeholder="e.g. 0" aria-label="Latitude of the start" spellcheck="false" autocomplete="oceanval-none">
-            </div>
-            <div class="g-row span-row">
-              <span class="span-row__label">End</span>
-              <input class="s-input is-num" id="v-transect_end_lon" placeholder="e.g. -30" aria-label="Longitude of the end" spellcheck="false" autocomplete="oceanval-none">
-              <input class="s-input is-num" id="v-transect_end_lat" placeholder="e.g. 65" aria-label="Latitude of the end" spellcheck="false" autocomplete="oceanval-none">
-            </div>
-          </div>
-          <p class="group__msg" id="vm-transect"></p>
-        </fieldset>
       </div>
       <fieldset class="group form__wide">
         <legend>Options</legend>
@@ -2225,28 +2250,9 @@
         </div>
         <div class="g-row"><label class="tick-label">Do you want a zipped version of report files?<input type="checkbox" class="tick" id="v-zip"></label></div>
       </fieldset>
-      <fieldset class="group form__wide" id="v-group-depth_bins">
-        <legend>Which depth bins do you want for vertical validation?</legend>
-        <p class="group__intro">Point datasets validated through the water column are summarised in these depth ranges. Leave <strong>To</strong> empty on the deepest bin for everything below it. Observations outside every bin are left out.</p>
-        <div class="depth-bins" role="table" aria-label="Depth bins" aria-describedby="vm-depth_bins">
-          <div class="depth-bin depth-bins__head" role="row">
-            <span role="columnheader">Bin</span>
-            <span role="columnheader">From (metres)</span>
-            <span aria-hidden="true"></span>
-            <span role="columnheader">To (metres)</span>
-            <span role="columnheader"><span class="compare-rows__hide">Remove</span></span>
-          </div>
-          <div id="depth-bins-rows" role="rowgroup"></div>
-          <div class="depth-bins__foot">
-            <button type="button" class="depth-bins__add" id="depth-add"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Add a bin</button>
-            <button type="button" class="btn btn--text btn--small" id="depth-reset">Restore defaults</button>
-          </div>
-        </div>
-        <p class="group__msg" id="vm-depth_bins"></p>
-      </fieldset>
       </div>
       <!-- matchup's, a file masking out part of the domain (see oceanval.domain_mask) -->
-      <fieldset class="group form__wide" id="v-group-domain-mask" hidden>
+      <fieldset class="group form__wide part-rest" id="v-group-domain-mask" hidden>
         <div class="g-row">
           <span class="g-label" id="v-dm-question">Do you want to mask part of the domain?</span>
           <div class="analyze-code" role="radiogroup" aria-labelledby="v-dm-question">
@@ -2266,7 +2272,29 @@
       </fieldset>
       <button type="submit" hidden></button>
     </form>
-    <p class="lede" id="v-report-dir" hidden></p>
+    <!-- the page after the report options, for point matchups through the water column: the depth bins they are
+         summarised in (validate's depth_bins) -->
+    <div class="report-page" id="v-page-depth-bins" hidden>
+      <div class="option-page" id="v-group-depth_bins">
+        <h2 class="report-question__title" id="v-depth-bins-title">Which depth bins do you want for vertical validation?</h2>
+        <p class="group__intro">Point datasets validated through the water column are summarised in these depth ranges. Leave <strong>To</strong> empty on the deepest bin for everything below it. Observations outside every bin are left out.</p>
+        <div class="depth-bins" role="table" aria-labelledby="v-depth-bins-title" aria-describedby="vm-depth_bins">
+          <div class="depth-bin depth-bins__head" role="row">
+            <span role="columnheader">Bin</span>
+            <span role="columnheader">From (metres)</span>
+            <span aria-hidden="true"></span>
+            <span role="columnheader">To (metres)</span>
+            <span role="columnheader"><span class="compare-rows__hide">Remove</span></span>
+          </div>
+          <div id="depth-bins-rows" role="rowgroup"></div>
+          <div class="depth-bins__foot">
+            <button type="button" class="depth-bins__add" id="depth-add"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Add a bin</button>
+            <button type="button" class="btn btn--text btn--small" id="depth-reset">Restore defaults</button>
+          </div>
+        </div>
+        <p class="group__msg" id="vm-depth_bins"></p>
+      </div>
+    </div>
     <!-- the page after the report options, for gridded matchups through the water column: the depths each variable
          is mapped at (validate's map_depths), a row for each, starting at OceanVal's defaults -->
     <div class="report-page" id="v-page-map-depths" hidden>
@@ -2289,6 +2317,36 @@
       </div>
     </div>
     <!-- the pages after the report options: a detailed report, or one customized by leaving figures out (see oceanval.report_items) -->
+    <!-- the page after the maps at depth, for gridded matchups: the named sections and the user's own lines
+         (validate's transect), as many as they want -->
+    <!-- the land, once, for the named sections' small maps (scripts/make_land_path.py writes it, in degrees: x the
+         longitude, y the latitude upside down) -->
+    <svg class="smap-defs" aria-hidden="true" focusable="false"><defs><path id="smap-land" d="__OCEANVAL_LAND_PATH__"/></defs></svg>
+    <div class="report-page" id="v-page-transects" hidden>
+      <div class="option-page">
+        <h2 class="report-question__title" id="v-transects-title">Do you want to compare the model with gridded datasets along transects?</h2>
+        <!-- the named sections, each a tick beside its map, offered only for a global model -->
+        <div class="section-cards" id="v-sections" role="group" aria-labelledby="v-transects-title"></div>
+        <h3 class="own-transects__title" id="v-own-transects-title">Add your own transect</h3>
+        <p class="transect-rule">Each transect of your own must run <strong>north–south</strong>, with the same longitude at both ends, or <strong>east–west</strong>, with the same latitude at both ends.</p>
+        <div class="depth-bins own-transects" role="table" aria-labelledby="v-own-transects-title" aria-describedby="vm-transects">
+          <div class="own-transect depth-bins__head" role="row">
+            <span role="columnheader">Transect</span>
+            <span role="columnheader">Start longitude (°E)</span>
+            <span role="columnheader">Start latitude (°N)</span>
+            <span role="columnheader">End longitude (°E)</span>
+            <span role="columnheader">End latitude (°N)</span>
+            <span role="columnheader"><span class="compare-rows__hide">Remove</span></span>
+          </div>
+          <div id="transect-rows" role="rowgroup"></div>
+          <div class="depth-bins__foot">
+            <button type="button" class="depth-bins__add" id="transect-add"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Add a transect</button>
+            <button type="button" class="btn btn--ghost btn--small" id="transect-map" hidden>Map it</button>
+          </div>
+        </div>
+        <p class="group__msg" id="vm-transects"></p>
+      </div>
+    </div>
     <div class="report-page" id="v-page-customize" hidden>
       <div class="report-question" id="v-customize-question">
         <h2 class="report-question__title" id="v-customize-title">How detailed do you want the validation report to be?</h2>
@@ -3749,7 +3807,10 @@
       // the two questions go on as they are answered, so they have no Continue
       const answering = ["customize", "each"].includes(reportPageNow().kind);
       if (!onLastReportPage()) {
-        if (!answering) actions.push(button("Continue", "primary", () => reportTo(reportPage.index + 1), { id: "v-next" }));
+        if (!answering) {
+          actions.push(el("span", { class: "actions__none", id: "v-none-selected", hidden: true, text: "None selected" }));
+          actions.push(button("Continue", "primary", () => reportTo(reportPage.index + 1), { id: "v-next" }));
+        }
       } else {
         if (waiting) actions.push(button("Stop and store Python script for later", "ghost", submitSaveScript, { id: "save-script" }));
         actions.push(button(view === "report_options" && waiting ? "Match up and validate" : "Build the report",
@@ -5271,7 +5332,7 @@
       $("c-name_1").focus();
     } else if (view === "validate" || view === "report_options") {
       fillValidate();
-      $(view === "validate" ? "v-data_dir" : "v-lon_min").focus();
+      $(view === "validate" ? "v-data_dir" : coresAsked() ? "v-cores" : "v-lon_min").focus();
     } else if (view === "preferences") {
       fillPreferences();
       $("settings-data-store").focus();
@@ -9697,18 +9758,14 @@
   }
 
   // ---- 2: the report options ----
-  // the transect's start and end, each longitude then latitude
-  const TRANSECT_BOXES = ["transect_start_lon", "transect_start_lat", "transect_end_lon", "transect_end_lat"];
-  const VALIDATE_TEXT = ["data_dir", "out_dir", ...SUBSET_BOXES, ...MISSING_BOXES, "subregions", "subregions_file",
-    ...TRANSECT_BOXES];
-  const VALIDATE_TICKS = ["fixed_scale", "pdf", "word", "zip", "transect"];
+  const VALIDATE_TEXT = ["data_dir", "out_dir", ...SUBSET_BOXES, ...MISSING_BOXES, "subregions", "subregions_file"];
+  const VALIDATE_TICKS = ["fixed_scale", "pdf", "word", "zip"];
   const VALIDATE_GROUPS = {
     "vm-data_dir": ["data_dir"],
     "vm-out_dir": ["out_dir"],
     "vm-subset": SUBSET_BOXES,
     "vm-missing": MISSING_BOXES,
     "vm-subregions": ["subregions", "subregions_file"],
-    "vm-transect": ["transect", ...TRANSECT_BOXES],
     "vm-cores": ["cores"],
   };
   const validateForm = {};
@@ -9747,46 +9804,40 @@
     return text === "0" || text === "180" ? `${text}°` : `${text}°${lon > 0 ? "E" : "W"}`;
   }
 
-  // what is wrong with the transect, box by box; what it is, once it can be
-  // used; and whether it keeps the report from being built ("empty" or
-  // "invalid"). Nothing, if no transect is asked for
-  function transectCheck() {
-    const result = { errors: {}, ok: null, block: null };
-    if (!validateForm.transect || $("v-group-transect").hidden) return result;
-    const text = (name) => String(validateForm[name] ?? "").trim();
-    const given = TRANSECT_BOXES.filter((name) => text(name));
-    if (!given.length) {
-      result.block = "empty";
+  // one line of the user's own on the transects page, as typed ([start lon, start lat, end lon, end lat]): the boxes
+  // that are wrong (by their place), what is wrong, and what the line is once it can be used. A row left empty is
+  // not used. The same rules as app.check_transect_boxes
+  function transectRowCheck(row) {
+    const result = { bad: new Set(), problem: null, ok: null, empty: false };
+    const text = (row || []).map((box) => String(box ?? "").trim());
+    if (!text.some(Boolean)) {
+      result.empty = true;
       return result;
     }
-    const values = {};
-    for (const name of given) {
-      values[name] = toNumber(text(name));
-      if (Number.isNaN(values[name])) result.errors[name] = "Coordinates must be numbers.";
-    }
-    for (const name of TRANSECT_BOXES) {
-      if (!given.includes(name)) result.errors[name] = TRANSECT_EMPTY;
-    }
-    if (!Object.keys(result.errors).length) {
-      for (const name of TRANSECT_BOXES) {
-        const [label, low, high] = name.endsWith("_lon") ? ["Longitude", -180, 360] : ["Latitude", -90, 90];
-        if (values[name] < low || values[name] > high) result.errors[name] = `${label} must be between ${low} and ${high}.`;
-      }
-    }
-    if (!Object.keys(result.errors).length) {
-      const [lon0, lat0, lon1, lat1] = TRANSECT_BOXES.map((name) => values[name]);
-      if (lon0 === lon1 && lat0 === lat1) {
-        result.errors.transect_end_lon = result.errors.transect_end_lat = "The two ends are the same point.";
-      } else if (lon0 !== lon1 && lat0 !== lat1) {
-        for (const name of TRANSECT_BOXES) result.errors[name] = TRANSECT_RULE;
-      } else if (lon0 === lon1) {
-        result.ok = `North–south along ${formatLon(lon0)}, from ${formatLat(lat0)} to ${formatLat(lat1)}.`;
-      } else {
-        result.ok = `East–west along ${formatLat(lat0)}, from ${formatLon(lon0)} to ${formatLon(lon1)}.`;
-      }
-    }
-    if (Object.keys(result.errors).length) result.block = "invalid";
+    const fail = (problem, ...boxes) => {
+      if (!result.problem) result.problem = problem;
+      for (const box of boxes) result.bad.add(box);
+    };
+    const values = text.map(toNumber);
+    values.forEach((value, k) => { if (Number.isNaN(value)) fail("Coordinates must be numbers.", k); });
+    values.forEach((value, k) => { if (value === null) fail(TRANSECT_EMPTY, k); });
+    if (result.problem) return result;
+    values.forEach((value, k) => {
+      const [label, low, high] = k % 2 === 0 ? ["Longitude", -180, 360] : ["Latitude", -90, 90];
+      if (value < low || value > high) fail(`${label} must be between ${low} and ${high}.`, k);
+    });
+    if (result.problem) return result;
+    const [lon0, lat0, lon1, lat1] = values;
+    if (lon0 === lon1 && lat0 === lat1) fail("The two ends are the same point.", 2, 3);
+    else if (lon0 !== lon1 && lat0 !== lat1) fail(TRANSECT_RULE, 0, 1, 2, 3);
+    else if (lon0 === lon1) result.ok = `North–south along ${formatLon(lon0)}, from ${formatLat(lat0)} to ${formatLat(lat1)}.`;
+    else result.ok = `East–west along ${formatLat(lat0)}, from ${formatLon(lon0)} to ${formatLon(lon1)}.`;
     return result;
+  }
+  // each line's check, and whether any keeps the report from being built
+  function transectsCheck() {
+    const rows = (validateForm.transects || []).map(transectRowCheck);
+    return { rows, blocked: rows.some((row) => row.problem) };
   }
 
   // ---- the depth bins ----
@@ -9808,7 +9859,7 @@
   // depth bins are not asked for
   function depthCheck() {
     const result = { boxes: new Set(), problems: [], labels: [], bins: [] };
-    if ($("v-group-depth_bins").hidden) return result;
+    if (!reportPages().some((page) => page.kind === "depth_bins")) return result;
     const problem = (text, ...boxes) => {
       if (!result.problems.includes(text)) result.problems.push(text);
       for (const box of boxes) result.boxes.add(box);
@@ -9967,6 +10018,11 @@
       ? Object.fromEntries(Object.entries(mapDepths).map(([variable, list]) => [variable, [...list]])) : {};
     for (const variable of Object.keys(mapDepthTyped)) delete mapDepthTyped[variable];
     mapDepthsShown = null;
+    // the transects page: the named sections ticked (null until changed) and the lines of the user's own
+    const sections = state.validate.form.sections;
+    validateForm.sections = Array.isArray(sections) ? [...sections] : null;
+    validateForm.transects = (state.validate.form.transects || []).map((row) => [...row]);
+    transectsShown = null;
     // matchup's missing values, asked with its cores, before anything is matched up
     if (coresAsked()) assumeMissing(validateForm);
     renderDepthBins();
@@ -9985,7 +10041,6 @@
     const before = state.view === "report_options";
     $("v-group-data_dir").hidden = before;
     $("v-group-out_dir").hidden = before;
-    $("v-report-dir").hidden = !before;
     // matchup's cores, missing values and spatial subset, asked for here
     // before anything is matched up: the subset is then matchup's, not validate's
     $("v-group-cores").hidden = !coresAsked();
@@ -9995,14 +10050,6 @@
     $("v-subset-legend").textContent = coresAsked()
       ? "Do you want a spatial subset?" : "Do you only want to validate a subregion?";
     if (coresAsked()) coreOptions($("v-cores"), validateForm.cores);
-    if (before) {
-      const where = state.report.dir || state.cwd;
-      $("v-report-dir").replaceChildren(...[
-        ["Matchups will be stored here:", "oceanval_matchups"],
-        ["An interim validation report will be viewable here:", "oceanval_interim_report/oceanval_report/_build/html/notebooks/summary.html"],
-        ["The final validation report will be viewable here:", "oceanval_report.html"],
-      ].map(([label, folder]) => el("div", {}, `${label} `, el("code", { text: `${where}/${folder}` }))));
-    }
     validateErrors = {};
     // the matchups to validate are looked for as soon as their directory is there
     if (!before) {
@@ -10112,14 +10159,19 @@
     // the options only some matchups take, as the server says of each (oceanval.option_profiles: for a built-in
     // variable and dataset, what it can show; for the user's own data, what its kind and layer allow). If the matchups
     // are not known, as the recipes chosen say
-    const takes = (option) => ticked ? ticked.some((matchup) => !matchup.options || matchup.options.includes(option))
-      : option === "depth_bins" ? !(state.report && state.report.vertical === false)
-        : !(state.report && state.report.gridded === false);
-    $("v-group-subregions").hidden = !takes("subregions");
-    $("v-group-transect").hidden = !takes("transect");
-    $("row-fixed_scale").hidden = !takes("fixed_scale");
-    $("v-group-depth_bins").hidden = !takes("depth_bins");
+    $("v-group-subregions").hidden = !takesOption("subregions");
+    $("row-fixed_scale").hidden = !takesOption("fixed_scale");
     return none;
+  }
+
+  // whether a matchup ticked takes an option, as the server says of each (oceanval.option_profiles: for a built-in
+  // variable and dataset, what it can show; for the user's own data, what its kind and layer allow). If the matchups
+  // are not known, as the recipes chosen say: the depth bins only with point data chosen with Vertical
+  function takesOption(option) {
+    const ticked = tickedMatchups();
+    if (ticked) return ticked.some((matchup) => !matchup.options || matchup.options.includes(option));
+    if (option === "depth_bins") return Boolean(state.report && state.report.vertical === true);
+    return !(state.report && state.report.gridded === false);
   }
 
   // what the live check says about the matchups directory
@@ -10138,16 +10190,10 @@
     return [line(`Found ${parts.join(" and ")}.`, "ok")];
   }
 
-  // the server's view of the transect is out of date once any part of it changes
-  function clearTransectErrors() {
-    for (const name of VALIDATE_GROUPS["vm-transect"]) delete validateErrors[name];
-  }
-
   for (const name of VALIDATE_TEXT) {
     $(`v-${name}`).addEventListener(name === "subregions" ? "change" : "input", (event) => {
       validateForm[name] = event.target.value;
       delete validateErrors[name];
-      if (TRANSECT_BOXES.includes(name)) clearTransectErrors();
       if (name === "data_dir") askMatchups(300);
       refreshValidate();
     });
@@ -10155,10 +10201,6 @@
   for (const name of VALIDATE_TICKS) {
     $(`v-${name}`).addEventListener("change", (event) => {
       validateForm[name] = event.target.checked;
-      if (name === "transect") {
-        clearTransectErrors();
-        refreshValidate();
-      }
     });
   }
   $("v-cores").addEventListener("change", (event) => {
@@ -10196,8 +10238,7 @@
     $("v-subregions-map").hidden = !validateForm.subregions
       || (validateForm.subregions === "file" && !String(validateForm.subregions_file || "").trim());
     const noneTicked = refreshDatasets();
-    $("row-transect").hidden = !validateForm.transect;
-    const transect = transectCheck();
+    const transect = transectsCheck();
     const depthBlocked = refreshDepthBins();
     const hints = {
       "vm-data_dir": matchupsMessage(),
@@ -10205,14 +10246,9 @@
       "vm-missing": coresAsked() ? missingLines("v", validateForm) : [],
     };
     for (const [id, names] of Object.entries(VALIDATE_GROUPS)) {
-      // the transect is checked as it is typed, as well as by the server
-      const errors = id !== "vm-transect" ? validateErrors
-        : validateForm.transect ? { ...transect.errors, ...validateErrors } : {};
-      const problems = [...new Set(names.filter((name) => errors[name]).map((name) => errors[name]))];
-      for (const name of names) $(`v-${name}`).classList.toggle("is-invalid", Boolean(errors[name]));
+      const problems = [...new Set(names.filter((name) => validateErrors[name]).map((name) => validateErrors[name]))];
+      for (const name of names) $(`v-${name}`).classList.toggle("is-invalid", Boolean(validateErrors[name]));
       if (problems.length) message(id, problems.map((text) => line(text, "error")), true);
-      else if (id === "vm-transect" && transect.ok) message(id, [line(transect.ok, "ok")]);
-      else if (id === "vm-transect" && transect.block === "empty") message(id, [line(TRANSECT_EMPTY)]);
       else message(id, hints[id] || []);
     }
     validateHistory.show(validateErrors);
@@ -10225,24 +10261,40 @@
     renderReportPage();
     // there is nothing to build until there are matchups to validate
     const noMatchups = state.view === "validate" && !validateMatchups();
-    const blocked = validateBusy || transect.block !== null || depthBlocked || noneTicked || noMatchups || coresMissing() || codeBlocked() || historyBlocked();
+    // the options page waits on its own boxes; the report, on the pages after it too
+    const optionsBlocked = validateBusy || noneTicked || noMatchups || coresMissing() || codeBlocked() || historyBlocked();
+    const blocked = optionsBlocked || transect.blocked || depthBlocked;
     const why = noMatchups ? (matchupsFound ? matchupsFound.error : "Looking for the matchups…")
       : coresMissing() ? "Choose the number of cores"
       : noneTicked ? NONE_TICKED
       : codeBlocked() ? "Say whether the report should have code to reproduce its figures"
       : historyBlocked() ? (validateHistory.read().add_to_history ? "Name the validation to add it to your history" : "Say whether to add this validation to your history")
-      : transect.block === "empty" ? "Fill in both ends of the transect, or untick it"
-      : transect.block || depthBlocked ? "Fix what is marked in red first" : "";
+      : transect.blocked || depthBlocked ? "Fix what is marked in red first" : "";
     const maskWhy = maskBlocked() ? "Give a domain mask file that can be used, or answer No" : "";
+    // the page of the required questions waits on those only
+    const requiredBlocked = validateBusy || coresMissing() || codeBlocked() || historyBlocked();
+    const requiredWhy = coresMissing() ? "Choose the number of cores"
+      : codeBlocked() ? "Say whether the report should have code to reproduce its figures"
+      : historyBlocked() ? (validateHistory.read().add_to_history ? "Name the validation to add it to your history" : "Say whether to add this validation to your history")
+      : "";
     // Continue: from the options, as the report would be built; from a question, once it is answered
     const next = $("v-next");
     if (next) {
       const page = reportPageNow();
       const unanswered = (page.kind === "customize" && !reportAnswer("customize")) || (page.kind === "each" && !reportAnswer("per_matchup"));
       const depthsWaiting = page.kind === "map_depths" && mapDepthsBlocked();
-      next.disabled = page.kind === "options" ? blocked || maskBlocked() : unanswered || depthsWaiting;
-      next.title = page.kind === "options" ? why || maskWhy : unanswered ? "Answer the question first"
-        : depthsWaiting ? "Press ↵ to add each depth typed, or clear its box" : "";
+      const marked = (page.kind === "depth_bins" && depthBlocked) || (page.kind === "transects" && transect.blocked);
+      next.disabled = page.kind === "required" ? requiredBlocked
+        : page.kind === "options" ? optionsBlocked || maskBlocked() : unanswered || depthsWaiting || marked;
+      next.title = page.kind === "required" ? requiredWhy : page.kind === "options" ? why || maskWhy : unanswered ? "Answer the question first"
+        : depthsWaiting ? "Press ↵ to add each depth typed, or clear its box"
+        : marked ? "Fix what is marked in red first" : "";
+    }
+    // beside Continue, when the page leaves nothing chosen
+    const none = $("v-none-selected");
+    if (none) {
+      const kind = reportPageNow().kind;
+      none.hidden = !((kind === "map_depths" && !anyMapDepths()) || (kind === "transects" && !transectsChosen()));
     }
     // the report is not built along a transect that cannot be used
     const build = $("build");
@@ -10259,15 +10311,22 @@
 
   async function submitValidate() {
     // Enter in a box sends the form too, past the disabled button
-    if (validateBusy || transectCheck().block !== null || depthCheck().problems.length || coresMissing() || codeBlocked() || historyBlocked()) return;
+    if (validateBusy || coresMissing() || codeBlocked() || historyBlocked()) return;
+    // Enter on the required questions goes on to the rest of the options
+    if (reportPageNow().kind === "required") {
+      reportTo(reportPage.index + 1);
+      return;
+    }
+    if (transectsCheck().blocked || depthCheck().problems.length) return;
     const ticked = tickedMatchups();
     if (ticked && !ticked.length) return;
     // Enter on the options goes on to the next page, rather than building the report
     if (!onLastReportPage()) {
-      if (reportPage.index === 0) reportTo(1);
+      if (reportPageNow().kind === "options") reportTo(reportPage.index + 1);
       return;
     }
     validateBusy = true;
+    keepOfferedSections();
     refreshValidate();
     // the report options of a matchup and validate run, or the report from matchups made earlier
     const path = state.view === "report_options" ? "api/report" : "api/validate";
@@ -10288,11 +10347,12 @@
 
   // stops before anything is matched up, keeping the script with the report options as they are
   async function submitSaveScript() {
-    if (validateBusy || transectCheck().block !== null || depthCheck().problems.length || coresMissing() || codeBlocked() || historyBlocked()) return;
+    if (validateBusy || transectsCheck().blocked || depthCheck().problems.length || coresMissing() || codeBlocked() || historyBlocked()) return;
     if (!onLastReportPage()) return;
     const ticked = tickedMatchups();
     if (ticked && !ticked.length) return;
     validateBusy = true;
+    keepOfferedSections();
     refreshValidate();
     const reply = await post("api/save_script", { form: validateForm });
     validateBusy = false;
@@ -10306,8 +10366,12 @@
     if (reply.error) toast(reply.error);
     const first = Object.keys(validateErrors)[0];
     // the maps at depth have a page of their own
-    if (first === "map_depths") reportPage.index = Math.max(0, reportPages().findIndex((page) => page.kind === "map_depths"));
-    else if (first && !REPORT_PAGE_ERRORS.includes(first)) reportPage.index = 0;
+    const own = { map_depths: "map_depths", depth_bins: "depth_bins", transects: "transects" }[first];
+    const required = ["cores", "figure_code", "add_to_history", "work_name"].includes(first) && coresAsked() ? "required" : null;
+    if (own || required) reportPage.index = Math.max(0, reportPages().findIndex((page) => page.kind === (own || required)));
+    else if (first && !REPORT_PAGE_ERRORS.includes(first)) {
+      reportPage.index = Math.max(0, reportPages().findIndex((page) => page.kind === "options"));
+    }
     render();
     refreshValidate();
     if (first && REPORT_PAGE_ERRORS.includes(first)) {
@@ -10316,9 +10380,233 @@
     }
     // the depth bins are a grid of boxes, rather than one
     const box = first === "depth_bins" ? $("depth-bins-rows").querySelector("input")
-      : first === "map_depths" ? $("map-depths-rows").querySelector("input") : first && $(`v-${first}`);
+      : first === "map_depths" ? $("map-depths-rows").querySelector("input")
+      : first === "transects" ? $("transect-rows").querySelector("input") : first && $(`v-${first}`);
     if (box) box.focus();
   }
+
+  // ---- the transects: the page after the maps at depth, for gridded matchups ----
+  // The named sections (state.validate.sections) are ticks: until one is changed (validateForm.sections null), those
+  // validate draws by default are ticked if a matchup ticked would have them (a global one through the water column),
+  // and validate is left to its default. Below them, the user's own lines, as many as they want, each a row of its
+  // two ends. The same rules as app.check_transect_rows.
+  let transectsShown = null;
+
+  // whether the model is global (app.matchups_global, or the recipes page's domain_detect.is_global): the named
+  // sections are offered only then
+  function globalRun() {
+    if (state.view === "report_options") return Boolean(state.report && state.report.global_model);
+    return Boolean(matchupsFound && matchupsFound.global);
+  }
+
+  // whether validate's default sections would be drawn: a global model, with a gridded matchup ticked through the
+  // water column, or, if the matchups are not known, gridded data chosen with Vertical
+  function defaultSectionsApply() {
+    if (!globalRun()) return false;
+    const ticked = tickedMatchups();
+    if (ticked) return ticked.some((matchup) => matchup.kind === "gridded" && matchup.vertical && matchup.default_sections !== false);
+    const rows = state.report && state.report.map_depth_variables;
+    return Boolean(rows && rows.length);
+  }
+  // the named sections are only sent for a global model, which they are offered for
+  function keepOfferedSections() {
+    if (!globalRun() && Array.isArray(validateForm.sections)) validateForm.sections = [];
+  }
+  function sectionsTicked() {
+    if (!globalRun()) return [];
+    if (Array.isArray(validateForm.sections)) return validateForm.sections;
+    return defaultSectionsApply() ? [...(state.validate.default_sections || [])] : [];
+  }
+  const ownTransects = () => (validateForm.transects || []).filter((row) => row.some((box) => String(box ?? "").trim()));
+  // whether the report has any transect: a section ticked or a line of the user's own
+  const transectsChosen = () => sectionsTicked().length > 0 || ownTransects().length > 0;
+
+  function setSections(keys) {
+    validateForm.sections = keys;
+    delete validateErrors.transects;
+    refreshValidate();
+  }
+
+  const OWN_LINE_PLACEHOLDERS = ["e.g. -30", "e.g. 0", "e.g. -30", "e.g. 65"];
+  const OWN_LINE_PARTS = ["Start longitude", "Start latitude", "End longitude", "End latitude"];
+  function transectRow(row, i) {
+    const boxes = OWN_LINE_PARTS.map((part, k) => el("input", {
+      class: "s-input is-num",
+      inputmode: "decimal",
+      spellcheck: "false",
+      autocomplete: "oceanval-none",
+      value: row[k],
+      placeholder: OWN_LINE_PLACEHOLDERS[k],
+      "aria-label": `${part} of transect ${i + 1}`,
+      "data-part": k,
+      oninput: (event) => {
+        validateForm.transects[i][k] = event.target.value;
+        delete validateErrors.transects;
+        refreshValidate();
+      },
+    }));
+    return el("div", { class: "own-transect", role: "row" },
+      el("span", { role: "cell" }, el("span", { class: "depth-bin__n", text: String(i + 1) })),
+      ...boxes.map((box) => el("span", { role: "cell" }, box)),
+      el("span", { role: "cell" }, el("button", {
+        type: "button",
+        class: "depth-bin__remove",
+        title: "Remove this transect",
+        "aria-label": `Remove transect ${i + 1}`,
+        html: CROSS,
+        onclick: () => {
+          validateForm.transects.splice(i, 1);
+          delete validateErrors.transects;
+          transectsShown = null;
+          refreshValidate();
+          const rows = $("transect-rows").children;
+          if (rows.length) rows[Math.min(i, rows.length - 1)].querySelector(".depth-bin__remove").focus();
+          else $("transect-add").focus();
+        },
+      })),
+      el("p", { class: "own-transect__what" }));
+  }
+
+  // the ticks and rows, made again only when the sections offered or the number of lines change, so a box being
+  // typed in keeps its place; then each line's check
+  // a named section's map, drawn here at once as a small SVG: the sea and land (no coastlines) over the frame transects.map_extent
+  // gives the line (the whole globe for one most of the way round it), a 30° grid with a few degree labels, and the line
+  // with its ends
+  function sectionMapSvg(section) {
+    const [lon0, lat0] = section.start;
+    const [lon1, lat1] = section.end;
+    const lons = [lon0, lon1].sort((a, b) => a - b);
+    const lats = [lat0, lat1].sort((a, b) => a - b);
+    const length = Math.max(lons[1] - lons[0], lats[1] - lats[0]);
+    const along = Math.max(5, 0.2 * length);
+    const across = Math.max(10, 0.5 * length);
+    const northSouth = lon0 === lon1;
+    let [west, east, south, north] = northSouth
+      ? [lons[0] - across, lons[1] + across, lats[0] - along, lats[1] + along]
+      : [lons[0] - along, lons[1] + along, lats[0] - across, lats[1] + across];
+    if (lons[1] <= 180) [west, east] = [Math.max(west, -180), Math.min(east, 180)];
+    const whole = east - west >= 300;
+    if (whole) [west, east, south, north] = [-180, 180, -90, 90];
+    [south, north] = [Math.max(south, -90), Math.min(north, 90)];
+    // the frame fills the box as far as its shape allows, with room to the left and below for the labels
+    const width = 260, height = 150, left = 30, bottom = 16, top = 6, right = 14;
+    const scale = Math.min((width - left - right) / (east - west), (height - top - bottom) / (north - south));
+    const w = (east - west) * scale, h = (north - south) * scale;
+    const x0 = left + (width - left - right - w) / 2, y0 = top + (height - top - bottom - h) / 2;
+    const x = (lon) => (x0 + (lon - west) * scale).toFixed(1);
+    const y = (lat) => (y0 + (north - lat) * scale).toFixed(1);
+    const box = `x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}"`;
+    const clip = `smap-clip-${section.key}`;
+    const parts = [`<clipPath id="${clip}"><rect ${box}/></clipPath>`, `<rect class="smap__sea" ${box}/>`];
+    // the land, filled with no outline, clipped to the frame; once more a turn either side for a frame past ±180°
+    parts.push(`<g clip-path="url(#${clip})">`);
+    for (const turn of [-360, 0, 360]) {
+      if (west > 180 + turn || east < -180 + turn) continue;
+      const dx = x0 + (turn - west) * scale, dy = y0 + north * scale;
+      parts.push(`<use class="smap__land" href="#smap-land" transform="matrix(${scale.toFixed(4)} 0 0 ${scale.toFixed(4)} ${dx.toFixed(2)} ${dy.toFixed(2)})"/>`);
+    }
+    parts.push("</g>");
+    // the grid every 30°, labelled where there is room between labels
+    const grid = (low, high) => {
+      const found = [];
+      for (let value = Math.ceil(low / 30) * 30; value <= high; value += 30) found.push(value);
+      return found;
+    };
+    let shown = -Infinity;
+    for (const lon of grid(west, east)) {
+      parts.push(`<line class="smap__grid" x1="${x(lon)}" y1="${y0.toFixed(1)}" x2="${x(lon)}" y2="${(y0 + h).toFixed(1)}"/>`);
+      if (Number(x(lon)) - shown >= 44) {
+        shown = Number(x(lon));
+        parts.push(`<text class="smap__label" x="${x(lon)}" y="${(y0 + h + 11).toFixed(1)}" text-anchor="middle">${formatLon(lon)}</text>`);
+      }
+    }
+    // from the north down, so a label is shown at least 16 px below the last
+    shown = -Infinity;
+    for (const lat of grid(south, north).reverse()) {
+      parts.push(`<line class="smap__grid" x1="${x0.toFixed(1)}" y1="${y(lat)}" x2="${(x0 + w).toFixed(1)}" y2="${y(lat)}"/>`);
+      if (Number(y(lat)) - shown >= 16) {
+        shown = Number(y(lat));
+        parts.push(`<text class="smap__label" x="${(x0 - 4).toFixed(1)}" y="${(Number(y(lat)) + 3).toFixed(1)}" text-anchor="end">${formatLat(lat)}</text>`);
+      }
+    }
+    parts.push(`<rect class="smap__frame" ${box}/>`);
+    // the line: one round the globe runs edge to edge, with no ends to mark
+    const ends = whole && !northSouth ? [[west, lat0], [east, lat1]] : [[lon0, lat0], [lon1, lat1]];
+    parts.push(`<line class="smap__line" x1="${x(ends[0][0])}" y1="${y(ends[0][1])}" x2="${x(ends[1][0])}" y2="${y(ends[1][1])}"/>`);
+    if (!(whole && !northSouth)) {
+      for (const [lon, lat] of ends) parts.push(`<circle class="smap__end" cx="${x(lon)}" cy="${y(lat)}" r="3.5"/>`);
+    }
+    return el("span", { class: "smap", html: `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Map of ${section.label}">${parts.join("")}</svg>` });
+  }
+
+  function renderTransects() {
+    // the named sections, only for a global model
+    const offered = globalRun() ? state.validate.sections || [] : [];
+    const ticked = sectionsTicked();
+    const shown = JSON.stringify([offered, ticked, (validateForm.transects || []).length]);
+    if (shown !== transectsShown) {
+      transectsShown = shown;
+      $("v-sections").hidden = !offered.length;
+      $("v-sections").replaceChildren(...offered.map((section) => {
+        const tick = el("input", { type: "checkbox", class: "tick", "data-section": section.key, "aria-label": section.label });
+        tick.checked = ticked.includes(section.key);
+        tick.addEventListener("change", () => {
+          const now = new Set(sectionsTicked());
+          if (tick.checked) now.add(section.key);
+          else now.delete(section.key);
+          setSections(offered.map((one) => one.key).filter((key) => now.has(key)));
+          // the ticks are made again, so the new one takes the focus
+          const again = [...$("v-sections").querySelectorAll("input")].find((one) => one.dataset.section === section.key);
+          if (again) again.focus();
+        });
+        // the tick to the left of the map, the whole card ticking it
+        return el("label", { class: `section-card${tick.checked ? " is-ticked" : ""}` }, tick,
+          el("span", { class: "section-card__body" },
+            el("span", { class: "section-card__name", text: section.label }),
+            el("span", { class: "section-card__map" }, sectionMapSvg(section))));
+      }));
+      $("transect-rows").replaceChildren(...(validateForm.transects || []).map(transectRow));
+    }
+    const check = transectsCheck();
+    [...$("transect-rows").children].forEach((node, i) => {
+      const result = check.rows[i];
+      for (const box of node.querySelectorAll("input")) {
+        const invalid = result.bad.has(Number(box.dataset.part));
+        box.classList.toggle("is-invalid", invalid);
+        box.setAttribute("aria-invalid", String(invalid));
+      }
+      const what = node.querySelector(".own-transect__what");
+      what.textContent = result.ok || "";
+      what.classList.toggle("is-ok", Boolean(result.ok));
+      what.hidden = !result.ok;
+    });
+    // Map it, once a line of the user's own can be drawn
+    $("transect-map").hidden = !check.rows.some((result) => result.ok);
+    const problems = check.rows.map((result, i) => result.problem && `Transect ${i + 1}: ${result.problem}`).filter(Boolean);
+    if (validateErrors.transects && !problems.length) problems.push(validateErrors.transects);
+    message("vm-transects", problems.map((text) => line(text, "error")), problems.length > 0);
+  }
+
+  // the user's own lines that can be drawn, on one map, each numbered as in the table
+  $("transect-map").addEventListener("click", (event) => {
+    const check = transectsCheck();
+    const rows = (validateForm.transects || [])
+      .map((row, i) => [i + 1, ...row.map((box) => Number(String(box).trim()))])
+      .filter((row, i) => check.rows[i].ok);
+    openFigure("Your transects", "Each numbered as in the table", `api/transects/map?${query({ lines: JSON.stringify(rows) })}`, event.currentTarget);
+  });
+
+  // a new line: the ticks are kept as they are shown, so the defaults ticked are drawn beside it
+  $("transect-add").addEventListener("click", () => {
+    if (!Array.isArray(validateForm.sections)) validateForm.sections = sectionsTicked();
+    validateForm.transects = [...(validateForm.transects || []), ["", "", "", ""]];
+    delete validateErrors.transects;
+    transectsShown = null;
+    refreshValidate();
+    const row = $("transect-rows").lastElementChild;
+    row.classList.add("is-new");
+    row.querySelector("input").focus();
+  });
 
   // ---- the maps at depth: the page after the report options, for gridded matchups through the water column ----
   // A row for each variable (validate's map_depths, by variable), with its depths: OceanVal's defaults until it is
@@ -10505,8 +10793,7 @@
     return item.when.every((condition) => {
       if (condition === "subregions") return Boolean(validateForm.subregions);
       // a transect of the user's own, or the default sections of a global matchup through the water column
-      if (condition === "transect") return Boolean(validateForm.transect)
-        || gridded.some((matchup) => matchup.vertical && matchup.default_sections !== false);
+      if (condition === "transect") return transectsChosen();
       // maps at depth, only of a variable with depths on the maps at depth page (a known matchup's, or, if the
       // matchups are not known, any of those to be matched up)
       if (condition === "vertical" && item.id === "depth_maps") {
@@ -10537,8 +10824,18 @@
   }
 
   function reportPages() {
-    // the maps at depth come straight after the options, if a matchup ticked has them
-    const pages = [{ kind: "options" }, ...(mapDepthRows().length ? [{ kind: "map_depths" }] : []), { kind: "customize" }];
+    // after the options, the pages of the options only some matchups take: the depth bins (point data through the
+    // water column), the maps at depth (gridded through the water column) and the transects (gridded)
+    // before anything is matched up, the three required questions (cores, history, figure code) come first, on a page
+    // of their own
+    const pages = [
+      ...(coresAsked() ? [{ kind: "required" }] : []),
+      { kind: "options" },
+      ...(takesOption("depth_bins") ? [{ kind: "depth_bins" }] : []),
+      ...(mapDepthRows().length ? [{ kind: "map_depths" }] : []),
+      ...(takesOption("transect") ? [{ kind: "transects" }] : []),
+      { kind: "customize" },
+    ];
     if (reportAnswer("customize") !== "yes") return pages;
     pages.push({ kind: "each" });
     if (!reportAnswer("per_matchup")) return pages;
@@ -10560,7 +10857,7 @@
     const pages = reportPages();
     const page = reportPageNow();
     if (reportPage.index < pages.length - 1) return false;
-    return page.kind === "customize" ? ["no", "concise"].includes(reportAnswer("customize")) : page.kind !== "options" && page.kind !== "each";
+    return page.kind === "customize" ? ["no", "concise"].includes(reportAnswer("customize")) : !["required", "options", "each"].includes(page.kind);
   }
 
   function reportTo(index) {
@@ -10569,12 +10866,15 @@
     refreshValidate();
     window.scrollTo(0, 0);
     const page = reportPageNow();
-    const focus = page.kind === "options" ? (state.view === "validate" ? "v-data_dir" : "v-lon_min")
+    const focus = page.kind === "required" ? "v-cores"
+      : page.kind === "options" ? (state.view === "validate" ? "v-data_dir" : coresAsked() ? "v-missing_from" : "v-lon_min")
       : page.kind === "customize" ? (reportAnswer("customize") === "no" ? "v-customize-no" : reportAnswer("customize") === "concise" ? "v-customize-concise" : "v-customize-yes")
       : page.kind === "each" ? (reportAnswer("per_matchup") === "no" ? "v-each-no" : "v-each-yes") : null;
     if (focus) $(focus).focus();
-    else if (page.kind === "map_depths") {
-      const box = $("map-depths-rows").querySelector("input");
+    else if (["map_depths", "depth_bins", "transects"].includes(page.kind)) {
+      const box = page.kind === "map_depths" ? $("map-depths-rows").querySelector("input")
+        : page.kind === "depth_bins" ? $("depth-bins-rows").querySelector("input")
+          : $("v-sections").querySelector("input") || $("transect-add");
       if (box) box.focus();
     } else {
       const first = document.querySelector("#v-items-groups .report-item__remove");
@@ -10731,8 +11031,12 @@
     const pages = reportPages();
     reportPage.index = Math.max(0, Math.min(reportPage.index, pages.length - 1));
     const page = pages[reportPage.index];
-    $("validate-form").hidden = page.kind !== "options";
-    $("v-report-dir").hidden = page.kind !== "options" || state.view !== "report_options";
+    $("validate-form").hidden = !["required", "options"].includes(page.kind);
+    // the form's two parts, when the cores are asked: its required questions, then the rest
+    $("validate-form").dataset.part = !coresAsked() ? "" : page.kind === "required" ? "required" : "rest";
+    $("v-page-depth-bins").hidden = page.kind !== "depth_bins";
+    $("v-page-transects").hidden = page.kind !== "transects";
+    if (page.kind === "transects") renderTransects();
     $("v-page-map-depths").hidden = page.kind !== "map_depths";
     if (page.kind === "map_depths") renderMapDepths();
     else mapDepthsShown = null;
