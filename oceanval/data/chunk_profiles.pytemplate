@@ -32,7 +32,7 @@ if vertical_stats and wanted("mean_profiles"):
         profile_unit = transects.unit_text(ff_vertical, variable)
     except:
         profile_unit = ""
-    _fig = figures.call(gridded_plots.profiles, profile_depths, profile_lines, f"{vv_name} ({profile_unit})" if profile_unit else vv_name)
+    _fig = figures.call(gridded_plots.profiles, profile_depths, profile_lines, figure_labels.label(vv_figname, profile_unit))
     figures.show(i_figure)
     profiles_shown = True
 

@@ -1295,8 +1295,11 @@ def _check_report_options(
 def _point_notebook_text(source, layer, variable, title, n_levels, data_dir, out_dir):
     """point_template.ipynb, filled in for the matchup of variable with the
     point observations of source, at layer: stratification_template.ipynb for
-    stratification, whose matchup is the measures of each cast."""
-    template = "stratification_template.ipynb" if variable == "stratification" else "point_template.ipynb"
+    stratification, whose matchup is the measures of each cast, and
+    iron_template.ipynb for dissolved iron, the point page with figures of its own."""
+    template = {"stratification": "stratification_template.ipynb", "iron": "iron_template.ipynb"}.get(
+        variable, "point_template.ipynb"
+    )
     file1 = importlib.resources.files(__name__).joinpath(f"data/{template}")
     with open(file1, "r") as file:
         filedata = file.read()
@@ -1390,15 +1393,6 @@ def _gridded_notebook_text(
     filedata = filedata.replace("template_title", title)
     filedata = filedata.replace("data_dir_value", data_dir)
     filedata = filedata.replace("source_name", source)
-    # the zonal sections are drawn for each region and the full domain, so the figure grows with them
-    from oceanval.plotnine_figures import zonal_height
-    if region_file is not None:
-        filedata = filedata.replace("zonal_height", str(zonal_height(n_regions)))
-    elif regions.is_built_in(subregions):
-        n_built_in = len(nc.open_data(regions.path(subregions), checks=False).variables)
-        filedata = filedata.replace("zonal_height", str(zonal_height(n_built_in)))
-    else:
-        filedata = filedata.replace("zonal_height", str(zonal_height(0)))
     # make every letter a capital
     source_capital = source.upper()
     filedata = filedata.replace("source_title", source_capital)
@@ -1584,7 +1578,7 @@ def validate(
     depth_bins : list or None
         The depth ranges, in metres, that point matchups made through the water column (vertical=True) are summarised in, as a list of [min, max] pairs, e.g. [[0, 20], [20, 200], [200, None]]. A depth is in a bin if it is deeper than min and no deeper than max (the shallowest bin also takes its min). The deepest bin can have a max of None, for everything below its min. Bins can leave gaps, and observations in a gap are left out, but cannot overlap. The same bins are used for every point dataset, and in the summary. Default is None, which uses 0-10, 10-30, 30-60, 60-100, 100-150, 150-300, 300-600, 600-1000 and >1000 m.
     map_depths : list, dict, bool or None
-        The depths, in metres, that gridded matchups made through the water column (vertical=True) are mapped at: the model, the observations and the bias of the annual mean, at the observations' depth level nearest each (a depth with no level within 20 m, or a fifth of the depth, is left out). A list, e.g. [200, 1000], gives the same depths for every variable. A dict gives each variable its own, e.g. {"oxygen": [200, 1000], "temperature": [100]}: the keys are variables as named in the matchups (not case sensitive), an empty list maps that variable at no depth, and a variable it does not name keeps the defaults. Default is None, which maps oxygen (and AOU and oxygen saturation) at 200 m, near the oxygen minimum zones, and 500 m, and every other variable at 500 m. False maps none (as omit=["depth_maps"] does).
+        The depths, in metres, that gridded matchups made through the water column (vertical=True) are mapped at: the model, the observations and the bias of the annual mean, interpolated linearly to each depth from the observations' depth levels (a depth above the shallowest level or below the deepest is left out, and a cell missing at either level either side of it is missing). A list, e.g. [200, 1000], gives the same depths for every variable. A dict gives each variable its own, e.g. {"oxygen": [200, 1000], "temperature": [100]}: the keys are variables as named in the matchups (not case sensitive), an empty list maps that variable at no depth, and a variable it does not name keeps the defaults. Default is None, which maps oxygen (and AOU and oxygen saturation) at 200 m, near the oxygen minimum zones, and 500 m, and every other variable at 500 m. False maps none (as omit=["depth_maps"] does).
     variables : list or None
         The matchups to validate, if not all of them. Each entry is a variable, which validates it against all its sources, or "variable/source", for one, e.g. ["temperature", "nitrate/WOA23"]. Both are as named in the matchups (oceanval_matchups), and are not case sensitive. Each entry must match at least one matchup. The summary covers only the matchups validated. Default is None, which validates every matchup.
     previous : bool or list
@@ -1592,7 +1586,7 @@ def validate(
     name : str or None
         A name for this validation, to add it to your OceanVal history, where the window's Tools & info > View previous work lists it with a link to its report. It must not be the name of another validation there. Default is None, which does not add the validation to the history.
     omit : list, dict or None
-        Figures and analyses to leave out of the report, by id, on top of what concise leaves out. A list leaves them out of every page they are on, e.g. ["monthly_maps", "regression_table", "taylor"]. A dict leaves them out of some pages: each key is a matchup, as for variables ("temperature" for all its sources, or "variable/source"), or "summary" for the summary page, e.g. {"temperature/COBE2": ["bias_map"], "summary": ["taylor"]}. The ids are, on a gridded matchup's page, clim_map, bias_map, density_scatter, seasonal_cor_map, monthly_maps, peak_month, spatial_cor_table, zonal_lines, hovmoller_clim, hovmoller_years, global_series, regional_map, regional_cycle, regional_table, zonal_sections, depth_level_table, mean_profiles, depth_maps, transect_map, transect_surface and transect_section; on a point matchup's page, locations_map, mean_map, point_bias_map, scatter, stats_table, regression_table, depth_locations_map, depth_table and point_profiles; on a stratification matchup's page, strat_locations_map, strat_seasonal, strat_maps, strat_scatter and strat_table; and on the summary page, taylor, bias_table, spatial_table, temporal_maps, temporal_table, global_totals and depth_performance (see oceanval.report_items). What other pages read is still calculated, so the summary is unchanged by what a matchup's page leaves out. Default is None, which leaves nothing else out.
+        Figures and analyses to leave out of the report, by id, on top of what concise leaves out. A list leaves them out of every page they are on, e.g. ["monthly_maps", "regression_table", "taylor"]. A dict leaves them out of some pages: each key is a matchup, as for variables ("temperature" for all its sources, or "variable/source"), or "summary" for the summary page, e.g. {"temperature/COBE2": ["bias_map"], "summary": ["taylor"]}. The ids are, on a gridded matchup's page, clim_map, bias_map, density_scatter, seasonal_cor_map, monthly_maps, peak_month, spatial_cor_table, zonal_lines, hovmoller_clim, hovmoller_years, global_series, regional_map, regional_cycle, regional_table, zonal_sections, depth_level_table, mean_profiles, depth_maps, transect_map, transect_surface and transect_section; on a point matchup's page, locations_map, mean_map, point_bias_map, scatter, stats_table, regression_table, depth_locations_map, depth_table and point_profiles; on a stratification matchup's page, strat_locations_map, strat_seasonal, strat_maps, strat_scatter and strat_table; on a dissolved iron matchup's page, iron_sampling, iron_profiles and iron_layer_maps, beside the point page's; and on the summary page, taylor, bias_table, spatial_table, temporal_maps, temporal_table, global_totals and depth_performance (see oceanval.report_items). What other pages read is still calculated, so the summary is unchanged by what a matchup's page leaves out. Default is None, which leaves nothing else out.
     figure_code : bool
         Give each figure in the report a "Copy code to reproduce figure" button, which copies Python code that draws the figure again. The data each figure is drawn from is saved in oceanval_results/figure_data (tables as .csv, maps as .nc), and the code reads it from there: run it in the conda environment OceanVal ran in. Default is False.
 

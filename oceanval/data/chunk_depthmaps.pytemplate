@@ -1,9 +1,10 @@
 # %% tags=["remove-cell"]
 # maps of the matchup through the water column at fixed depths (the gap report's option 1):
 # validate()'s map_depths (a list for every variable, or a dict of lists by variable), by
-# default 200 m and 500 m for oxygen and 500 m for the rest. Each is
-# the observations' level nearest the depth, of the annual mean of the monthly climatology, worked
-# out and drawn by nctoolkit
+# default 200 m and 500 m for oxygen and 500 m for the rest. Each is the annual mean of the
+# monthly climatology, interpolated linearly to the depth from the observations' depth levels
+# (the model was put on those levels by the matchup), worked out and drawn by nctoolkit. A depth
+# above the shallowest or below the deepest level is left out: nothing is extrapolated
 from oceanval import depths as depth_helpers, skill
 import matplotlib.pyplot as plt
 try:
@@ -23,18 +24,24 @@ if os.path.exists(ff_vertical) and wanted("depth_maps") and len(depthmap_targets
     depthmap_axis = [x for x in depthmap_coords["observation"].dims if x not in depthmap_coords["observation"].dims[-2:] and "time" not in x.lower()][0]
     depthmap_all = [float(x) for x in depthmap_coords[depthmap_axis].values]
     for target in depthmap_targets:
-        k = depth_helpers.nearest_level(depthmap_all, target)
-        if k is not None and k not in [x[1] for x in depthmap_levels]:
-            depthmap_levels.append((target, k))
+        if depth_helpers.within_levels(depthmap_all, target) and target not in depthmap_levels:
+            depthmap_levels.append(target)
 
 # %% tags=["remove-input"]
-def depth_level(k):
-    """The level k of the annual mean, paired, with the bias, and its colour scale
-    (from the 2nd to the 98th percentile of the model and the observations, by
-    nctoolkit); None if no cell has both there (below the sea floor of each)."""
+def depth_level(target):
+    """The annual mean at target m, interpolated linearly between the observations'
+    depth levels, paired, with the bias, and its colour scale (from the 2nd to the
+    98th percentile of the model and the observations, by nctoolkit); None if no
+    cell has both there (below the sea floor of each)."""
     ds_level = ds_depthmaps.copy()
-    # CDO's level index counts from 1; the model and the observations share the observations' levels
-    ds_level.cdo_command(f"sellevidx,{k + 1}")
+    # the model and the observations share the observations' levels, which are depths
+    # (positive down), so they are interpolated as fixed z levels. CDO's intlevel takes
+    # the one level with a value when the other is missing, which would put a value at
+    # the depth in a cell whose sea floor is above it: missing is set far below any
+    # value first, so a cell missing at either level is missing at the depth
+    ds_level.cdo_command("setmisstoc,-1e30")
+    ds_level.vertical_interp(levels = [target], fixed = True)
+    ds_level.as_missing([-1e40, -1e20])
     skill.paired(ds_level)
     ds_level.cdo_command("aexpr,'bias=model-observation;'")
     ds_level.run()
@@ -52,15 +59,20 @@ def depth_level(k):
     return ds_level, limits
 
 depthmap_intro = False
-for target, k in depthmap_levels:
-    found = depth_level(k)
+for level in depthmap_levels:
+    found = depth_level(level)
     if found is None:
         continue
     ds_level, limits = found
-    level = depthmap_all[k]
     if not depthmap_intro:
-        md(f"The maps below show {vv_longname} at fixed depths in the model and the observations, and the model minus the observations, from the annual mean of the monthly climatology.{annual_note} Each is the depth level of the observations nearest the depth asked for.")
+        md(f"The maps below show {vv_longname} at fixed depths in the model and the observations, and the model minus the observations, from the annual mean of the monthly climatology.{annual_note} Each is interpolated linearly to the depth from the depth levels of the observations.")
         depthmap_intro = True
+    # the matchup file keeps the model's own long_name (an ERSEM nitrate is "pelagic nitrogen
+    # nutrient"): the colour bar names the variable as every figure of the page does
+    try:
+        depthmap_unit = units
+    except NameError:
+        depthmap_unit = None
     _fig = figures.call(
         nc.panel_plot,
         {"Model": ds_level, "Observation": ds_level},
@@ -69,15 +81,19 @@ for target, k in depthmap_levels:
         norm = "log10" if skill.is_log(variable) else None,
         land = "lightgrey",
         grid_labels = False,
+        legend = figure_labels.label(vv_figname, depthmap_unit),
     )
     land_below()
     figures.show(i_figure)
-    md(f"**Figure {i_figure}**: Annual mean {vv_longname} at {level:g} m (the observations' level nearest {target:g} m) in the model and the observations. The colour scale runs from the 2nd to the 98th percentile of the two.", gallery=f"Annual mean at {level:g} m: model and observations")
+    md(f"**Figure {i_figure}**: Annual mean {vv_longname} at {level:g} m, interpolated linearly between the depth levels of the observations, in the model and the observations. The colour scale runs from the 2nd to the 98th percentile of the two, and values beyond it are shown in the colour at its end.", gallery=f"Annual mean at {level:g} m: model and observations")
     i_figure += 1
-    _fig = figures.method(ds_level, "pub_plot", "bias", robust = True, land = "lightgrey")
+    # the bias is made by CDO's aexpr, with no long name or units for pub_plot to label
+    # its colour bar from: labelled as the surface's bias map is, in the page's units
+    _fig = figures.method(ds_level, "pub_plot", "bias", robust = True, land = "lightgrey",
+                          legend = figure_labels.label("Model bias", depthmap_unit))
     land_below()
     figures.show(i_figure)
-    md(f"**Figure {i_figure}**: Bias of annual mean {vv_longname} at {level:g} m, the model minus the observations.", gallery=f"Bias at {level:g} m: model minus observations")
+    md(f"**Figure {i_figure}**: Bias of annual mean {vv_longname} at {level:g} m, the model minus the observations, interpolated linearly between the depth levels of the observations. The colour scale runs from the 2nd to the 98th percentile of the bias, widened to be symmetric about zero if it spans zero, and values beyond it are shown in the colour at its end.", gallery=f"Bias at {level:g} m: model minus observations")
     i_figure += 1
     del ds_level
 if os.path.exists(ff_vertical) and wanted("depth_maps") and len(depthmap_targets) > 0:

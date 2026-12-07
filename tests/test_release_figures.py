@@ -66,8 +66,9 @@ def test_a_concise_report_leaves_out_every_figure_added_since_the_first_release(
         set(report_items.ids()) - set(release_figures.ALWAYS) - set(release_figures.CONCISE_NEW_PAGES)
     ) | set(release_figures.DETAILED_ONLY)
     assert "strat_locations_map" in left_out
+    # the stratification page's but its map, and dissolved iron's own figures
     assert set(release_figures.CONCISE_NEW_PAGES) == {
-        item.id for item in report_items.ITEMS if "stratification" in item.when
+        item.id for item in report_items.ITEMS if "stratification" in item.when or "iron" in item.when
     } - {"strat_locations_map"}
     # none of the figures the report always had is among them, but those out of development
     # that are the detailed report's alone, such as the density scatter

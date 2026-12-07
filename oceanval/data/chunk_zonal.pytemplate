@@ -11,7 +11,7 @@ try:
     zonal_unit = transects.unit_text(zonal_file, variable)
 except:
     zonal_unit = ""
-zonal_label = f"{vv_name} ({zonal_unit})" if zonal_unit else vv_name
+zonal_label = figure_labels.label(vv_figname, zonal_unit)
 
 def zonal_of(ds_in):
     """The zonal means of a matchup's model and observation and their difference, by
@@ -86,7 +86,7 @@ if os.path.exists(zonal_file):
     }).to_csv(f"../../oceanval_results/zonal_mean/zonalmean_{variable}_{source}.csv", index = False)
     if wanted("zonal_lines"):
         _fig = figures.call(gridded_plots.zonal_lines,
-            zonal_lats, zonal_obs[0], zonal_model[0], f"log10 {zonal_label}" if zonal_log else zonal_label,
+            zonal_lats, zonal_obs[0], zonal_model[0], figure_labels.label("log10 " + figure_labels.inside(vv_figname), zonal_unit) if zonal_log else zonal_label,
             obs_low = zonal_quartiles[0], obs_high = zonal_quartiles[1],
         )
         figures.show(i_figure)

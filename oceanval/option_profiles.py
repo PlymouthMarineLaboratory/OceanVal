@@ -27,8 +27,11 @@ show everything its kind and its layer allow: nothing that might apply is
 hidden. Only its total is judged from its units, when they are known (annotate
 reads them from a gridded matchup's file): the total over the area matched is
 of a flux per area (oceanval.totals.kind_of), so a concentration is never
-offered one. The boxes that hang on what the user has typed (subregions, transect)
-are the page's, as they are not about the matchup.
+offered one. The figures of many years (the series condition) are also only for
+a matchup of more than one year: by the years matchup's question gives a gridded
+one, or else the time steps of its surface file (more than 12); if neither is
+known, they are offered. The boxes that hang on what the user has typed (subregions,
+transect) are the page's, as they are not about the matchup.
 """
 
 import os
@@ -125,6 +128,8 @@ PROFILES = {
     (POINT, "silicate", "glodapv3"): _POINT,
     (POINT, "doc", "hansell"): _POINT,
     (POINT, "poc", "hansell"): _POINT,
+    # dissolved iron, matched by month through the water column, its statistics of log10 values
+    (POINT, "iron", "geotraces"): _profile(PROFILE, DATED, log=True),
     (POINT, "temperature", "ices"): _POINT_REGIONAL,
     (POINT, "salinity", "ices"): _POINT_REGIONAL,
     (POINT, "alkalinity", "ices"): _POINT_REGIONAL,
@@ -158,11 +163,26 @@ def profile_for(matchup):
     return PROFILES.get(key)
 
 
+def _many_years(matchup):
+    """Whether a matchup is of more than one year: by its years (matchup's
+    question gives a gridded one's, [first, last]), else by the time steps of
+    its surface file (more than 12, as the report's zonal means ask), else True,
+    as it is not known."""
+    years = matchup.get("years")
+    if isinstance(years, (list, tuple)) and len(years) == 2 and None not in years:
+        return int(years[1]) > int(years[0])
+    times = matchup.get("times")
+    if isinstance(times, int):
+        return times > 12
+    return True
+
+
 def _holds(condition, matchup, profile):
     """Whether a condition of a report item (report_items.WHEN) is true of one
     matchup. Those that hang on what the user has typed (subregions and
     transect) are the page's, so they are true here. Without a profile, what is
-    not known is taken to be true."""
+    not known is taken to be true. series also needs the matchup to be of more
+    than one year (_many_years)."""
     gridded = matchup.get("kind") == GRIDDED
     vertical = bool(matchup.get("vertical"))
     if condition == "gridded":
@@ -174,6 +194,8 @@ def _holds(condition, matchup, profile):
     stratification = matchup.get("kind") == POINT and matchup.get("variable") == "stratification"
     if condition == "stratification":
         return stratification
+    if condition == "iron":
+        return matchup.get("kind") == POINT and matchup.get("variable") == "iron"
     if condition == "values":
         # the page of any other point matchup, of the values matched
         return not stratification
@@ -183,7 +205,7 @@ def _holds(condition, matchup, profile):
     if condition == "seasonal":
         return profile is None or profile["months"] != ANNUAL
     if condition == "series":
-        return profile is None or profile["months"] == SERIES
+        return (profile is None or profile["months"] == SERIES) and _many_years(matchup)
     if condition in ("flux", "totals"):
         if profile is not None:
             total = profile["total"]
@@ -225,22 +247,48 @@ def default_sections(matchup):
     return profile is None or profile["region"] == GLOBAL
 
 
+def _surface_file(matchup, data_dir):
+    """The path of a gridded matchup's surface file in data_dir, or None if
+    there is none."""
+    if not data_dir or matchup.get("kind") != GRIDDED:
+        return None
+    variable, source = matchup.get("variable", ""), matchup.get("source", "")
+    path = os.path.join(data_dir, "oceanval_matchups", GRIDDED, variable, f"{source}_{variable}_surface.nc")
+    return path if os.path.exists(path) else None
+
+
 def _gridded_units(matchup, data_dir):
     """The units of the model in a gridded matchup's surface file in data_dir,
     from its header, or None if there is no such file or it has none."""
-    if not data_dir or matchup.get("kind") != GRIDDED:
+    path = _surface_file(matchup, data_dir)
+    if path is None:
         return None
     import netCDF4
 
     from oceanval import netcdf_lock
 
-    variable, source = matchup.get("variable", ""), matchup.get("source", "")
-    path = os.path.join(data_dir, "oceanval_matchups", GRIDDED, variable, f"{source}_{variable}_surface.nc")
-    if not os.path.exists(path):
-        return None
     try:
         with netcdf_lock.LOCK, netCDF4.Dataset(path) as ds:
             return getattr(ds.variables["model"], "units", None)
+    except Exception:
+        return None
+
+
+def _gridded_times(matchup, data_dir):
+    """The number of time steps in a gridded matchup's surface file in
+    data_dir, from its header, or None if there is no such file or it has no
+    time dimension."""
+    path = _surface_file(matchup, data_dir)
+    if path is None:
+        return None
+    import netCDF4
+
+    from oceanval import netcdf_lock
+
+    try:
+        with netcdf_lock.LOCK, netCDF4.Dataset(path) as ds:
+            found = [dim for name, dim in ds.dimensions.items() if "time" in name.lower()]
+            return len(found[0]) if found else None
     except Exception:
         return None
 
@@ -249,12 +297,20 @@ def annotate(matchups, data_dir=None):
     """The matchups (as selection.on_disk gives them), each with its items (see
     items_for), the report options it takes (options_for) and whether it has the default sections, for the window. None
     stays None. With data_dir, the folder of the matchups, a gridded matchup
-    of the user's own data has its model's units read, to judge its total."""
+    of the user's own data has its model's units read, to judge its total, and
+    a gridded matchup without its years has the time steps of its surface file
+    counted, to judge whether it is of more than one year (_many_years)."""
     if matchups is None:
         return None
     matchups = [
         matchup if profile_for(matchup) is not None or "units" in matchup
         else dict(matchup, units=_gridded_units(matchup, data_dir))
+        for matchup in matchups
+    ]
+    matchups = [
+        dict(matchup, times=_gridded_times(matchup, data_dir))
+        if matchup.get("kind") == GRIDDED and "years" not in matchup and "times" not in matchup
+        else matchup
         for matchup in matchups
     ]
     return [

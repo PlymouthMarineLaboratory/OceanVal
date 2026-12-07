@@ -145,7 +145,13 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   `domain` key are gone). `create_recipes(domain=None)` calls `oceanval/domain_detect.detect`: `nwes` when more than 80% (`SHARE`) of the cells
   with values of one level of one time step of the model lie inside the `FullDomain` ("Full Domain") variable of `data/nwes_subdomains.nc`, else `global`
   (anything unreadable too; it never raises). As `domain_mask` does it, nctoolkit puts the shelf on the model's grid (`nn`, `domain_mask._no_extrapolation`
-  so a global model is not stretched over) and multiplies; raw FVCOM is looked up node by node. An explicit `domain=` is still honoured. Tests'
+  so a global model is not stretched over) and multiplies; raw FVCOM is looked up node by node. An explicit `domain=` is still honoured.
+  The file read is the first that holds the mapping's first model variable (`_file_with`; NEMO lists its daily `grid_T` before the tracers),
+  else the first file and its biggest field (`extent.field_of`, which never takes the cells' areas, `cell_area`/`area`/`standard_name`
+  `cell_area`, and of two fields as big takes the one with more dimensions: cut to one level and time step, SENEMO's `cell_area` was
+  as big as its temperature, has a value on land too, and made a global ORCA025 run `nwes`, 2026-12-04). `domain_detect.is_global`
+  (global-only datasets: dissolved iron) reads the same file: the cells with values reach 45°S and 45°N and span 300° of longitude
+  (360 less the widest gap, so a coarse grid is not short of it). Tests'
   autouse `domain_global` fixture makes `detect` return `global` (mark a test `real_domain`, or patch `detect`, for another).
 - **The ICES point recipes are the "European" datasets** (the user's rule, 2026-11-11): their catalogue region is `European` (tag `EUR`, tooltip
   "European and neighbouring seas"), not "Northwest European Shelf" (NSBC keeps that, tag `NWES`). The domain key stays `nwes`:

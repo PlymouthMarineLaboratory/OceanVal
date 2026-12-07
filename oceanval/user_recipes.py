@@ -39,7 +39,7 @@ WHERE_LABELS = {
 
 # the keys of the recipes OceanVal comes with, which cannot be used for your own
 BUILTIN_SOURCES = (
-    "cobe2", "copepod", "coraltemp", "en4", "glodap", "glodapv3", "hansell", "ices", "mpisom", "nsbc", "nsbs",
+    "cobe2", "copepod", "coraltemp", "en4", "geotraces", "glodap", "glodapv3", "hansell", "ices", "mpisom", "nsbc", "nsbs",
     "nsidc", "occci", "oisst", "ostia", "socat", "woa23",
 )
 
@@ -74,6 +74,7 @@ VARIABLE_LABELS = {
     "stratification": ("stratification", "stratification of the water column", "Stratification"),
     "macrobenthos": ("macrobenthos biomass", "macrobenthos carbon biomass", "Macrobenthos"),
     "siconc": ("sea-ice concentration", "sea-ice area fraction", "Sea-ice concentration"),
+    "iron": ("dissolved iron", "dissolved iron concentration", "Dissolved iron"),
 }
 
 # what the variables are called in the window's tables of datasets (the
@@ -91,6 +92,7 @@ DISPLAY_NAMES = {
     "chlorophyll": "Chlorophyll a concentration in sea water",
     "dic": "Dissolved inorganic carbon concentration in sea water",
     "doc": "Dissolved organic carbon concentration in sea water",
+    "iron": "Dissolved iron concentration in sea water",
     "poc": "Particulate organic carbon concentration in sea water",
     "kd490": "Diffuse attenuation coefficient at 490 nm",
     "mesozooplankton": "Mesozooplankton carbon biomass in sea water",
@@ -108,6 +110,43 @@ DISPLAY_NAMES = {
     "siconc": "Sea-ice concentration",
     "stratification": "Stratification of the water column",
     "temperature": "Sea water temperature",
+}
+
+# what the variables are called on the report's colour bars and axes, the same
+# in every figure (oceanval.figure_labels, which writes chlorophyll's a in
+# italics and CO2's 2 as a subscript): sentence case, "concentration" for the
+# nutrients, oxygen, iron and chlorophyll, "carbon biomass" for plankton and
+# benthos, the carbon pools by their own names, and never "sea water"
+FIGURE_NAMES = {
+    "alkalinity": "Total alkalinity",
+    "aou": "Apparent oxygen utilization",
+    "ammonium": "Ammonium concentration",
+    "bacteria": "Bacterial carbon biomass",
+    "chlorophyll": "Chlorophyll a concentration",
+    "co2flux": "Air-sea CO2 flux",
+    "diatoms": "Diatom carbon biomass",
+    "dic": "Dissolved inorganic carbon",
+    "doc": "Dissolved organic carbon",
+    "iron": "Dissolved iron concentration",
+    "kd490": "Diffuse attenuation coefficient at 490 nm",
+    "macrobenthos": "Macrobenthos carbon biomass",
+    "mesozooplankton": "Mesozooplankton carbon biomass",
+    "microzooplankton": "Microzooplankton carbon biomass",
+    "nitrate": "Nitrate concentration",
+    "o2sat": "Oxygen saturation",
+    "omegaaragonite": "Aragonite saturation state",
+    "omegacalcite": "Calcite saturation state",
+    "oxygen": "Dissolved oxygen concentration",
+    "ph": "pH",
+    "pco2": "pCO2",
+    "phosphate": "Phosphate concentration",
+    "picophytoplankton": "Picophytoplankton carbon biomass",
+    "poc": "Particulate organic carbon",
+    "salinity": "Salinity",
+    "siconc": "Sea-ice concentration",
+    "silicate": "Silicate concentration",
+    "stratification": "Stratification",
+    "temperature": "Temperature",
 }
 
 

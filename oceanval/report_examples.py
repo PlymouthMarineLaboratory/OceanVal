@@ -33,7 +33,8 @@ _DRAWN = {}
 LON = np.arange(-178.0, 180.0, 4.0)
 LAT = np.arange(-78.0, 80.0, 4.0)
 MONTHS = np.arange(1, 13)
-NAME = "nitrate"
+# named as the report names nitrate on its figures (oceanval.figure_labels)
+NAME = "Nitrate concentration"
 UNIT = "mmol m-3"
 
 
@@ -84,10 +85,18 @@ def _stats(model, obs):
     }
 
 
-def _label():
-    from oceanval import unit_display
+def _label(text=NAME):
+    """A colour bar or axis title as the report writes it (oceanval.figure_labels)."""
+    from oceanval import figure_labels
 
-    return f"{NAME} ({unit_display.mathtext(UNIT)})"
+    return figure_labels.label(text, UNIT)
+
+
+def _inside(prefix):
+    """prefix, then the name as it is written within a label ("Observed nitrate concentration")."""
+    from oceanval import figure_labels
+
+    return _label(f"{prefix} {figure_labels.inside(NAME)}")
 
 
 # ---- drawing ----
@@ -103,9 +112,12 @@ def _png(fig):
 
 
 def _plotnine(plot, width, height):
+    # drawn as the report draws it, its colour bars fitted to their panels (plotnine_figures._drawn)
     from plotnine import theme
 
-    return _png((plot + theme(figure_size=(width / 72, height / 72), dpi=72)).draw())
+    from oceanval import plotnine_figures
+
+    return _png(plotnine_figures._drawn(plot, theme(figure_size=(width / 72, height / 72), dpi=72)))
 
 
 def _table(frame):
@@ -217,11 +229,11 @@ def _clim_map():
 
 def _bias_map():
     obs, model = _annual()
-    return _maps([("Model minus observations", model - obs)], f"Bias in {_label()}", cmap="RdBu_r", centred=True)
+    return _maps([("Model minus observations", model - obs)], _label("Model bias"), cmap="RdBu_r", centred=True)
 
 
 def _density_scatter():
-    from oceanval import gridded_plots
+    from oceanval import figure_labels, gridded_plots
 
     obs, model = _field()
     obs_year, model_year = obs.mean(axis=0), model.mean(axis=0)
@@ -230,7 +242,8 @@ def _density_scatter():
     every.add(model, obs)
     annual.add(model_year, obs_year)
     return gridded_plots.density_panels(
-        [("All months", every, _stats(model, obs)), ("Annual means", annual, _stats(model_year, obs_year))], _label(),
+        [("All months", every, _stats(model, obs)), ("Annual means", annual, _stats(model_year, obs_year))],
+        _label(figure_labels.inside(NAME)),
     )
 
 
@@ -301,7 +314,7 @@ def _regional_map():
 def _regional_cycle():
     from oceanval import plotnine_figures
 
-    return _plotnine(plotnine_figures.regional_cycles(_regional_frame(), f"Spatial average {_label()}"), 1000, 700)
+    return _plotnine(plotnine_figures.regional_cycles(_regional_frame(), _inside("Spatial average")), 1000, 700)
 
 
 def _regional_table():
@@ -318,8 +331,9 @@ def _regional_table():
 def _zonal_sections():
     from oceanval import plotnine_figures, unit_display
 
-    return _plotnine(plotnine_figures.zonal_sections(_sections_frame(), NAME, unit_display.mathtext(UNIT)),
-                     1000, 1300)
+    frame = _sections_frame()
+    return _plotnine(plotnine_figures.zonal_sections(frame, NAME, unit_display.mathtext(UNIT)),
+                     1000, plotnine_figures.zonal_height(frame.region.nunique()))
 
 
 def _depth_level_table():
@@ -383,20 +397,20 @@ def _mean_map():
     from oceanval import plotnine_figures
 
     df = _points().drop(columns="month")
-    return _plotnine(plotnine_figures.mean_map(df, f"Sea Surface {_label()}"), 1000, 700)
+    return _plotnine(plotnine_figures.mean_map(df, _label()), 1000, 700)
 
 
 def _point_bias_map():
     from oceanval import plotnine_figures
 
     df, high = plotnine_figures.capped_bias(_points())
-    return _plotnine(plotnine_figures.bias_map(df, high, f"Bias in sea surface {_label()}"), 1000, 1200)
+    return _plotnine(plotnine_figures.bias_map(df, high, _label("Model bias")), 1000, 1200)
 
 
 def _scatter():
     from oceanval import plotnine_figures
 
-    return _plotnine(plotnine_figures.scatter(_points(), f"Model {_label()}", f"Observed {_label()}"), 1000, 1200)
+    return _plotnine(plotnine_figures.scatter(_points(), _inside("Modelled"), _inside("Observed")), 1000, 1200)
 
 
 def _stats_table():
@@ -458,6 +472,45 @@ def _strat_measures(n=240):
         rows.append(casts.assign(measure=measure, observation=observed, model=np.clip(model, 0, None), water_depth=water))
     df = pd.concat(rows, ignore_index=True)
     return df.loc[df.measure.isin(stratification.MEASURES)]
+
+
+def _iron_points(n=3000):
+    """Made-up dissolved iron samples (nmol/l) over the globe: low at the surface, near 0.6
+    below 1000 m, and the model too high at depth, with each sample's region (oceanval.iron_regions)
+    and the shelf left out."""
+    from oceanval import iron_regions
+
+    rng = np.random.default_rng(13)
+    depth = rng.choice([5, 30, 75, 150, 400, 800, 1500, 2500, 3500, 4500], n).astype(float)
+    typical = 0.1 + 0.55 * np.tanh(depth / 400)
+    obs = np.exp(rng.normal(np.log(typical), 0.5))
+    model = np.exp(rng.normal(np.log(typical * 1.25), 0.3))
+    frame = pd.DataFrame({"lon": rng.uniform(-180, 180, n), "lat": rng.uniform(-75, 80, n),
+                          "year": rng.integers(1990, 2021, n), "month": rng.integers(1, 13, n),
+                          "depth": depth, "observation": obs, "model": model,
+                          "source": np.where(rng.random(n) < 0.6, "GEOTRACES IDP2025", "Tagliabue 2015")})
+    frame = iron_regions.label(frame)
+    return frame.loc[~frame.shelf].reset_index(drop=True)
+
+
+def _iron_sampling():
+    from oceanval import plotnine_figures
+
+    return plotnine_figures.sized(plotnine_figures.iron_sampling(_iron_points()), 1000, 380)
+
+
+def _iron_profiles():
+    from oceanval import figure_labels, iron_regions, plotnine_figures
+
+    plot = plotnine_figures.iron_profiles(_iron_points(), list(iron_regions.REGIONS), figure_labels.label(figure_labels.name("iron"), "nmol/l"))
+    return plotnine_figures.sized(plot, 1000, 680)
+
+
+def _iron_layer_maps():
+    from oceanval import figure_labels, plotnine_figures
+
+    plot = plotnine_figures.iron_layer_maps(_iron_points(), figure_labels.name("iron"), figure_labels.units("nmol/l"))
+    return plotnine_figures.sized(plot, 1000, 1000)
 
 
 def _strat_locations_map():
@@ -578,6 +631,9 @@ DRAW = {
     "depth_locations_map": _depth_locations_map,
     "depth_table": _depth_table,
     "point_profiles": _point_profiles,
+    "iron_sampling": _iron_sampling,
+    "iron_profiles": _iron_profiles,
+    "iron_layer_maps": _iron_layer_maps,
     "strat_locations_map": _strat_locations_map,
     "strat_seasonal": _strat_seasonal,
     "strat_maps": _strat_maps,

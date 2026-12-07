@@ -11,7 +11,7 @@ by its area) or depth levels (by the thickness of the layer each stands for).
 Point matchups are tables, so their statistics stay with pandas on the point
 pages, using weighted_stats.
 
-Chlorophyll and kd490 are roughly log-normal, so their statistics are also
+Chlorophyll, kd490 and dissolved iron are roughly log-normal, so their statistics are also
 given on log10 values (LOG_VARIABLES), as the CMEMS quality documents and most
 papers give them; values that are not positive have no log and are left out.
 """
@@ -22,7 +22,7 @@ import warnings
 import numpy as np
 
 # variables whose statistics are also given on log10 values
-LOG_VARIABLES = ("chlorophyll", "kd490")
+LOG_VARIABLES = ("chlorophyll", "kd490", "iron")
 
 # the statistics, in the order the tables show them
 NAMES = (

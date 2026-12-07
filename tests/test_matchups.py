@@ -416,9 +416,10 @@ class TestMatchupsQuestion:
             {"years": [2000, 2004], "sources": ["foo"], "gridded": True},
             {"years": [2004, 2004], "sources": ["bar (point)"], "gridded": False},
         ]
+        # a gridded matchup with its years, for the window to judge whether it is of more than one
         assert details["matchups"] == [
             {"kind": "gridded", "variable": "temperature", "source": "foo", "layer": None,
-             "vertical": False, "title": "Temperature", "key": "temperature/foo"},
+             "vertical": False, "title": "Temperature", "key": "temperature/foo", "years": [2000, 2004]},
             {"kind": "point", "variable": "temperature", "source": "bar", "layer": "all",
              "vertical": True, "title": "Temperature", "key": "temperature/bar/all"},
         ]

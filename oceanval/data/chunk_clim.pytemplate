@@ -113,21 +113,11 @@ z_max = (
 )
 # fix the units
 
-ds_both.set_units({"observation": celsius(str(ds_both.contents.query("variable == 'model'").reset_index().unit.values[0]))})
-# chang longname
-# try:
-#     ds_both.set_longnames({"observation": ds_both.contents.query("variable == 'model'").reset_index().long_name.values[0]}) 
-# except:
-#     ds_both.set_longnames({"observation": ds_both.contents.query("variable == 'observation'").reset_index().long_name.values[0]})  
-# ditch #Modelled and Observed from long names
-the_contents = ds_both.contents
-for vv in the_contents.variable:
-    long_name = the_contents.query(f"variable == '{vv}'").reset_index().long_name.values[0]
-    if "Modelled" in long_name:
-        long_name = long_name.replace("Modelled", "").strip().replace("surface", "Surface")
-    if "Observed" in long_name:
-        long_name = long_name.replace("Observed", "").strip().replace("surface", "Surface")
-    ds_both.set_longnames({vv: new_name})
+clim_unit = celsius(str(ds_both.contents.query("variable == 'model'").reset_index().unit.values[0]))
+ds_both.set_units({"observation": clim_unit})
+ds_both.set_longnames({"model": vv_figname, "observation": vv_figname})
+# the colour bar names the variable as every figure of the page does (oceanval.figure_labels)
+clim_legend = figure_labels.label(vv_figname, clim_unit)
 
 # one call draws both maps on the same colour scale, with one colour bar; for
 # sea ice, the model and the observations of the Arctic and of the Antarctic
@@ -145,6 +135,7 @@ def plot_clim():
             norm = transformation,
             land = "lightgrey",
             grid_labels = False,
+            legend = clim_legend,
         )
     else:
         figures.call(
@@ -155,6 +146,7 @@ def plot_clim():
             norm = transformation,
             land = "lightgrey",
             grid_labels = False,
+            legend = clim_legend,
         )
     land_below()
 if wanted("clim_map"):

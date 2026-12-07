@@ -125,12 +125,16 @@ class TestMapDepths:
         with pytest.raises(ValueError):
             depths.check_map_depths(value)
 
-    def test_the_nearest_level_must_be_near(self):
+    def test_a_depth_is_mapped_only_between_the_levels(self):
+        # maps at depth are interpolated between two levels, never extrapolated
         levels = [3.0, 9.4, 23.3, 102.8, 454.1]
-        assert depths.nearest_level(levels, 20) == 2
-        assert depths.nearest_level(levels, 500) == 4  # 46 m off, within a fifth of 500 m
-        assert depths.nearest_level(levels, 2000) is None
-        assert depths.nearest_level([], 20) is None
+        assert depths.within_levels(levels, 20)
+        assert depths.within_levels(levels, 23.3)  # on a level
+        assert depths.within_levels(levels, 3.0) and depths.within_levels(levels, 454.1)
+        assert not depths.within_levels(levels, 500)  # below the deepest
+        assert not depths.within_levels(levels, 2)  # above the shallowest
+        assert not depths.within_levels([], 20)
+        assert not depths.within_levels([float("nan")], 20)
 
 
 class TestTableLevels:

@@ -207,17 +207,13 @@ def map_depths_for(variable, map_depths):
     return list(map_depths)
 
 
-def nearest_level(levels, depth, tolerance=0.2):
-    """The index of the level nearest depth, or None if the nearest is further than
-    tolerance times the depth (or 20 m, whichever is more), so a map is not labelled
-    with a depth it is far from."""
-    if len(levels) == 0:
-        return None
-    gaps = [abs(float(x) - depth) for x in levels]
-    k = gaps.index(min(gaps))
-    if gaps[k] > max(20.0, tolerance * depth):
-        return None
-    return k
+def within_levels(levels, depth):
+    """Whether depth (m) lies between the shallowest and the deepest of levels, so a map
+    at it can be interpolated linearly between two of them (nothing is extrapolated)."""
+    found = [float(x) for x in levels if x is not None and math.isfinite(float(x))]
+    if not found:
+        return False
+    return min(found) <= float(depth) <= max(found)
 
 
 def table_levels(levels):

@@ -41,11 +41,13 @@ from oceanval.create_recipes import (
     _is_climatology,
     _model_variable_names,
     _unknown_variables,
+    always_vertical,
     climatology_years,
     default_selection,
     gridded_catalogue,
     matchup_defaults,
     point_catalogue,
+    point_offered,
     recipe_variables,
     validate_defaults,
 )
@@ -62,6 +64,7 @@ DATASET_LABELS = {
     "en4": "EN4",
     "glodapv3": "GLODAPv3",
     "hansell": "Hansell",
+    "geotraces": "GEOTRACES + Tagliabue",
     "ices": "ICES",
     "mpisom": "MPI-SOM-FFN",
     "nsbc": "NSBC",
@@ -421,6 +424,8 @@ FIXED_TIME_RES_WHY = {
     STRATIFICATION: "Each cast is compared with the simulation on the day it was made: "
     "matched by month or year, casts of different days would be mixed into one profile, and the stratification "
     "worked out from it would be unreliable.",
+    "iron": "Dissolved iron has been measured on too few cruises for the years to be told apart, so each sample "
+    "is compared with the simulation's same month of every year, as the published validations of global models do.",
 }
 
 
@@ -638,7 +643,7 @@ def _description(entry):
     return source, details
 
 
-def recipe_rows(mapping, domain, cwd=None, replaced=(), own_data=None, model_type=None):
+def recipe_rows(mapping, domain, cwd=None, replaced=(), own_data=None, model_type=None, global_model=None):
     """One row of the window per observational variable, alphabetically.
 
     A dataset starts ticked where the script would register it were nothing
@@ -660,7 +665,9 @@ def recipe_rows(mapping, domain, cwd=None, replaced=(), own_data=None, model_typ
 
     For a physics-only model (model_type, see oceanval.model_types), the
     variables of biogeochemistry are left out, but for one the user's own
-    data is for.
+    data is for. A point dataset only for a global model (dissolved iron) is
+    left out for any other (see create_recipes.point_offered: global_model is
+    whether the model covers the globe), and so its row.
     """
     replaced = {tuple(pair) for pair in replaced}
     own = {}
@@ -686,8 +693,8 @@ def recipe_rows(mapping, domain, cwd=None, replaced=(), own_data=None, model_typ
             )
     variables = recipe_variables(cwd)
     variables += tuple(variable for variable in own if variable not in variables)
-    ticked = default_selection(mapping, domain, cwd)
-    defaults = default_selection({variable: variable for variable in variables}, domain, cwd)
+    ticked = default_selection(mapping, domain, cwd, global_model)
+    defaults = default_selection({variable: variable for variable in variables}, domain, cwd, global_model)
 
     def shown(entry):
         return not (entry.get("user") and (entry["variable"], entry["recipe"]) in replaced)
@@ -711,8 +718,9 @@ def recipe_rows(mapping, domain, cwd=None, replaced=(), own_data=None, model_typ
             # whether the page offers Vertical, and makes the years sit
             # inside one WOA23 decade
             "vertical_option": _has_vertical_option(entry),
-            # always through the water column, with nothing to tick: stratification, worked out from whole casts
-            "always_vertical": entry["variable"] == STRATIFICATION,
+            # always through the water column, with nothing to tick: stratification, worked out from whole
+            # casts, and dissolved iron
+            "always_vertical": always_vertical(entry),
             "decadal": bool(entry.get("decadal")),
             # [top, bottom] in metres if the observations are a mean over them: the simulation's
             # is taken over them too, which needs the cell thickness
@@ -751,7 +759,7 @@ def recipe_rows(mapping, domain, cwd=None, replaced=(), own_data=None, model_typ
             "point": [
                 dataset(entry, entry.get("region", POINT_REGION))
                 for entry in point_catalogue(cwd)
-                if entry["variable"] == variable and shown(entry)
+                if entry["variable"] == variable and shown(entry) and point_offered(entry, domain, global_model)
             ],
             "own": [
                 {key: value for key, value in item.items() if key != "arguments"}
@@ -1206,8 +1214,11 @@ class RecipePage:
                     options.get("vertical")
                     for options in [*gridded_options.values(), *point_options.values()]
                 ) or any(
-                    # stratification is always through the water column
-                    variable == STRATIFICATION for variable, _ in selection
+                    # stratification and dissolved iron are always through the water column
+                    dataset["always_vertical"]
+                    for variable, recipe in selection
+                    for dataset in rows.get(variable, {}).get("point", [])
+                    if dataset["recipe"] == recipe
                 ) or any(
                     dataset["depth_mean"]
                     for variable, recipe in selection
@@ -1462,6 +1473,7 @@ def choose_recipes(mapping, domain, available, context, write, open_browser=True
             context.get("replaced") or (),
             context.get("own_data"),
             context.get("model_type"),
+            context.get("global_model"),
         ),
         available,
         context,

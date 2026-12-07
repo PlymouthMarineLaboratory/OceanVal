@@ -9,6 +9,10 @@ nctoolkit's: the shelf is put on the model's own grid (nearest neighbour, no
 extrapolation beyond the shelf's grid) and multiplied with one level of one
 time step of the model, so the model is never read whole. Raw FVCOM output,
 which CDO cannot read, is looked up node by node instead.
+
+A "global" simulation is only one that is not of the shelf. is_global says whether
+it covers the globe, which a dataset only for global models (dissolved iron, see
+create_recipes.point_offered) needs: a regional model elsewhere is not.
 """
 
 import importlib.resources
@@ -21,6 +25,10 @@ from oceanval import extent, model_expr, netcdf_lock
 from oceanval.quiet_nc import nc
 
 SHARE = 0.8
+# a simulation covers the globe when its cells with values reach both of these
+# latitudes and span this many degrees of longitude
+GLOBAL_LATITUDE = 45.0
+GLOBAL_LONGITUDES = 300
 VARIABLE = "FullDomain"
 METHOD = "nn"
 
@@ -105,24 +113,77 @@ def share_of_mesh(path):
         return None
 
 
+def _file_with(files, name):
+    """The first of files that holds the variable name, else the first of files.
+
+    A simulation's first file need not hold the variable the domain is read by
+    (NEMO's daily grid_T is listed before its tracers), and its biggest field is
+    then read in its place."""
+    if name:
+        for path in files:
+            try:
+                with netcdf_lock.LOCK, xr.open_dataset(path, decode_times=False) as data:
+                    if name in data.data_vars:
+                        return path
+            except Exception:
+                continue
+    return files[0]
+
+
+def _first_name(variable):
+    """The variable a model variable (a sum of them is read by its first) is read by."""
+    found = model_expr.names(variable) if variable else []
+    return found[0] if found else None
+
+
 def detect(files, variable=None, fvcom=False):
     """"nwes" if more than SHARE of the cells with values of the simulation
-    (the first of files, and variable, a model variable name, if given) lie
-    inside the northwest European Shelf, else "global". Never raises: output
-    that can not be read is global."""
+    (the file of files holding variable, a model variable name, if given, else
+    the first) lie inside the northwest European Shelf, else "global". Never
+    raises: output that can not be read is global."""
     try:
         if not files:
             return "global"
-        path = files[0]
         if fvcom:
-            share = share_of_mesh(path)
+            share = share_of_mesh(files[0])
         else:
-            # a sum of variables is read by its first
-            found = model_expr.names(variable) if variable else []
-            name = found[0] if found else None
+            name = _first_name(variable)
+            path = _file_with(files, name)
             share = share_of_grid(path, name)
             if share is None and name:
                 share = share_of_grid(path)
         return "nwes" if share is not None and share > SHARE else "global"
     except Exception:
         return "global"
+
+
+def covers_globe(lon, lat):
+    """Whether cells at lon and lat (flat arrays) cover the globe: they reach
+    GLOBAL_LATITUDE north and south, and span GLOBAL_LONGITUDES degrees of longitude
+    (360 less the widest gap between them, so a coarse grid is not short of it)."""
+    lon = np.asarray(lon, dtype="float64")
+    lat = np.asarray(lat, dtype="float64")
+    if lon.size == 0:
+        return False
+    found = np.unique(np.mod(lon, 360.0))
+    gaps = np.diff(np.append(found, found[0] + 360.0))
+    span = 360.0 - gaps.max()
+    return bool(lat.min() <= -GLOBAL_LATITUDE and lat.max() >= GLOBAL_LATITUDE and span >= GLOBAL_LONGITUDES)
+
+
+def is_global(files, variable=None, fvcom=False):
+    """Whether the simulation (the file of files holding variable, a model
+    variable name, if given, else the first) covers the globe (see covers_globe), from its cells with values
+    at the first time step and top level. Never raises: FVCOM output, which is of
+    coasts, and output that can not be read are not global."""
+    try:
+        if fvcom or not files:
+            return False
+        name = _first_name(variable)
+        path = _file_with(files, name)
+        cells = extent.of_file(path, name)
+        if cells is None and name:
+            cells = extent.of_file(path)
+        return cells is not None and covers_globe(*cells)
+    except Exception:
+        return False

@@ -17,7 +17,8 @@ mistake here could cost you files of your own, it keeps to four rules:
 What is replaced is not removed for a day, as another run may be reading it.
 
 Only OceanVal's own datasets are kept (WOA23, NSBC, OCCCI, COBE2, OISST, CoralTemp, OSTIA, NSIDC, GLODAP, the
-GLODAPv3 and Hansell bottle data and ICES), never data of yours. The store is used in one of two ways:
+GLODAPv3 and Hansell bottle data, ICES, and the GEOTRACES and Tagliabue iron), never data of yours.
+The store is used in one of two ways:
 
 - ``"always"``: what is in the store is used, and only what is missing is
   downloaded;
@@ -51,6 +52,9 @@ What the store holds is in pieces, listed in ``oceanval_data_store.json``:
   downloaded.
 - North Sea Benthos Survey: the macrobenthos biomass of every sample, as the
   rows OceanVal keeps of it (see oceanval.nsbs), from its one archive.
+- Dissolved iron: GEOTRACES IDP2025 and the Tagliabue et al. compilation merged,
+  the rows OceanVal keeps of them (see oceanval.iron), about 3 MB. The 260 MB
+  GEOTRACES package they come from is not kept.
 
 Anything asked for inside a piece is taken from it: cropping a crop gives the
 same cells as cropping once, so the matchups are the same either way.
@@ -107,7 +111,7 @@ DOMAINS = {"nsbc": [-15, 15, 48, 65]}
 GRIDDED = ("woa23", "nsbc", "occci", "cobe2", "oisst", "coraltemp", "ostia", "glodap", "mpisom", "socat", "copepod",
            "nsidc")
 # the point datasets the store keeps, each in a folder of its own
-POINT_KINDS = ("ices", "glodapv3", "hansell", "nsbs")
+POINT_KINDS = ("ices", "glodapv3", "hansell", "nsbs", "geotraces")
 # a gridded dataset kept a year at a time, as its server has every year in one
 # file (CoralTemp's ERDDAP server and Copernicus Marine, for OSTIA, are asked
 # for a year at a time)
@@ -144,6 +148,7 @@ BUILTIN_HOSTS = (
     "data.marine.copernicus.eu",
     "ipt.vliz.be",
     "noaadata.apps.nsidc.org",
+    "www.bodc.ac.uk",
 )
 # the names OceanVal gives the pieces' files: no other file is ever used or
 # removed, whatever the index says
@@ -1357,6 +1362,21 @@ def hansell(variables, download, store_only=False, on_piece=None):
 
 
 # --------------------------------------------------------------------------
+# dissolved iron: GEOTRACES IDP2025 and the Tagliabue et al. compilation
+
+
+def geotraces(variables, download, store_only=False, on_piece=None):
+    """The merged dissolved iron by way of the data store, as {variable: DataFrame
+    of its rows}, or None when there is no store. See _whole_file and
+    oceanval.iron.VARIABLES."""
+    from oceanval.iron import VARIABLES
+
+    return _whole_file("geotraces", "GEOTRACES and Tagliabue iron",
+                       "the GEOTRACES and Tagliabue et al. dissolved iron", list(VARIABLES),
+                       variables, download, store_only, on_piece)
+
+
+# --------------------------------------------------------------------------
 # the North Sea Benthos Survey
 
 
@@ -1477,6 +1497,8 @@ def _describe(entry):
         return f"Hansell {entry.get('variable')}"
     if entry.get("kind") == "nsbs":
         return f"NSBS {entry.get('variable')}"
+    if entry.get("kind") == "geotraces":
+        return f"GEOTRACES and Tagliabue {entry.get('variable')}"
     last = str(entry.get("url")).rsplit("/", 1)[-1]
     year = f" {entry['year']}" if entry.get("year") is not None else ""
     return f"{str(entry.get('dataset')).upper()} {entry.get('variable')}{year} ({last})"
@@ -1662,7 +1684,7 @@ def check(root_dir):
         if kind == "ices":
             continue
         why = None
-        if kind in ("glodapv3", "hansell", "nsbs"):
+        if kind in ("glodapv3", "hansell", "nsbs", "geotraces"):
             url = entry.get("url")
             parsed = urllib.parse.urlparse(url) if isinstance(url, str) else None
             if parsed is None or parsed.scheme not in ("http", "https") or parsed.hostname not in BUILTIN_HOSTS:

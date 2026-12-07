@@ -26,7 +26,7 @@ LEVELLED = ("woa23",)
 # a plain file, which is downloaded and kept whole, whatever the area: the
 # GLODAPv3 and Hansell bottle data are one file of every variable, kept a variable at a time,
 # the North Sea Benthos Survey one archive, and NSIDC's sea ice both polar regions in one file
-WHOLE = ("glodap", "glodapv3", "hansell", "nsbs", "mpisom", "socat", "copepod", "nsidc")
+WHOLE = ("glodap", "glodapv3", "hansell", "nsbs", "geotraces", "mpisom", "socat", "copepod", "nsidc")
 
 _decadal = {(e["variable"], e["recipe"]) for e in RECIPE_CATALOGUE if e.get("decadal")}
 
@@ -200,7 +200,7 @@ def run(datasets, years, lon_lim, lat_lim, levels, builtin=None, progress=None):
     elif any(not needs_area(x["recipe"]) for x in datasets):
         box = tuple(data_store.GLOBAL)
 
-    items, codes, glodapv3, hansell_names, nsbs_names = [], {}, [], [], []
+    items, codes, glodapv3, hansell_names, nsbs_names, iron_names = [], {}, [], [], [], []
     for each in datasets:
         name, recipe = each["name"], each["recipe"]
         if recipe == "ices":
@@ -216,6 +216,9 @@ def run(datasets, years, lon_lim, lat_lim, levels, builtin=None, progress=None):
             continue
         if recipe == "nsbs":
             nsbs_names.append(name)
+            continue
+        if recipe == "geotraces":
+            iron_names.append(name)
             continue
         item = {"key": f"{name}/{recipe}", "label": _label(name, recipe, builtin), "name": name, "recipe": recipe}
         try:
@@ -243,6 +246,11 @@ def run(datasets, years, lon_lim, lat_lim, levels, builtin=None, progress=None):
 
         items.append({"key": "nsbs", "label": "North Sea Benthos Survey",
                       "nsbs": nsbs_names, "total": len(NSBS_VARIABLES), "jobs": []})
+    if iron_names:
+        from oceanval.iron import VARIABLES as IRON_VARIABLES
+
+        items.append({"key": "geotraces", "label": "GEOTRACES and Tagliabue et al. dissolved iron",
+                      "geotraces": iron_names, "total": len(IRON_VARIABLES), "jobs": []})
     tell({"kind": "expand", "items": [{"key": i["key"], "label": i["label"], "total": i["total"]} for i in items]})
 
     def reporter(item):
@@ -294,6 +302,13 @@ def run(datasets, years, lon_lim, lat_lim, levels, builtin=None, progress=None):
             elif "nsbs" in item:
                 counts = data_store.nsbs(
                     item["nsbs"], _nsbs_download(), store_only=True, on_piece=on_piece,
+                )
+                if counts is None:
+                    raise ValueError("The data store could not be used for it.")
+                failed += counts["failed"]
+            elif "geotraces" in item:
+                counts = data_store.geotraces(
+                    item["geotraces"], _iron_download(), store_only=True, on_piece=on_piece,
                 )
                 if counts is None:
                     raise ValueError("The data store could not be used for it.")
@@ -363,6 +378,12 @@ def _nsbs_download():
     from oceanval import nsbs
 
     return nsbs.download_all
+
+
+def _iron_download():
+    from oceanval import iron
+
+    return iron.download_all
 
 
 def _ices_waves():

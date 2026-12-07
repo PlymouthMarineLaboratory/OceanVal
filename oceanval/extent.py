@@ -43,8 +43,13 @@ def lonlat(data):
 
 def field_of(data, name=None):
     """The DataArray of the field in an xarray dataset: name if it has it, else
-    the data variable that is not a bounds variable and has the most cells, or
-    None if there is none."""
+    the data variable that is not a bounds variable or the cells' areas and has
+    the most cells (of two as big, the one with more dimensions), or None if
+    there is none.
+
+    The areas are left out as they have a value in every cell, land too: once a
+    NEMO file is cut to one level of one time step, its cell_area is as big as
+    its temperature, and took the whole grid for the model's domain."""
     if name is not None and name in data.data_vars:
         return data[name]
     candidates = [
@@ -53,8 +58,17 @@ def field_of(data, name=None):
         if variable.ndim >= 1
         and not any(word in key.lower() for word in ("bnds", "bounds"))
         and not any(word in dim.lower() for dim in variable.dims for word in ("bnds", "bounds"))
+        and not _is_area(key, variable)
     ]
-    return max(candidates, key=lambda variable: variable.size) if candidates else None
+    return max(candidates, key=lambda variable: (variable.size, variable.ndim)) if candidates else None
+
+
+def _is_area(key, variable):
+    """Whether a data variable is the cells' areas (CF's cell_area), not a field."""
+    return (
+        str(variable.attrs.get("standard_name", "")).lower() == "cell_area"
+        or key.lower() in ("area", "cell_area", "areacello")
+    )
 
 
 def valid_lonlat(data, name=None):

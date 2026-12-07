@@ -182,7 +182,7 @@ CAPTIONS = {
     "hovmoller_clim": "in each month of the climatology, by latitude",
     "hovmoller_years": "in every month matched up, by latitude",
     "mean_profiles": "Mean profiles of",
-    "depth_maps": "(the observations' level nearest 20 m)",
+    "depth_maps": "at 20 m, interpolated linearly between the depth levels of the observations",
 }
 
 
@@ -192,8 +192,8 @@ def test_each_new_figure_is_shown_and_left_out_by_omit(reports):
     for item, caption in CAPTIONS.items():
         assert caption in temperature, item
         assert caption not in page(omitted, "foo_temperature"), item
-    # the depth with no level near it is not mapped
-    assert "nearest 5000 m" not in temperature
+    # a depth below the deepest level is not mapped (nothing is extrapolated)
+    assert "at 5000 m" not in temperature
     # 12 months of chlorophyll: no figure of every month, and nothing through the water column
     chlorophyll = page(detailed, "bar_chlorophyll")
     assert CAPTIONS["hovmoller_clim"] in chlorophyll
@@ -289,13 +289,40 @@ def test_the_peak_month_agrees_with_xarray(reports):
         assert np.all(lag[ok] == lag_wanted), variable
 
 
-def test_the_maps_at_depth_are_at_the_nearest_level(reports):
+def test_the_maps_at_depth_are_interpolated_to_the_depth(reports):
+    # the annual mean of the monthly climatology, interpolated linearly to 20 m from the
+    # observations' levels by xarray, with a cell missing at either level missing at 20 m,
+    # is what the 20 m map draws (the data figure_code saves for it)
     folder, detailed, _ = reports
-    vertical = xr.open_dataset(folder / "oceanval_matchups/gridded/temperature/foo_temperature_vertical.nc")
-    depth_name = [x for x in vertical["observation"].dims if "dep" in x][0]
-    levels = vertical[depth_name].values
-    nearest = levels[np.argmin(np.abs(levels - 20))]
-    assert f"at {nearest:g} m (the observations' level nearest 20 m)" in page(detailed, "foo_temperature")
+    text = page(detailed, "foo_temperature")
+    found = re.search(r"Figure (\d+) ?: Annual mean [^.]*? at 20 m, interpolated linearly between the depth levels", text)
+    assert found, "no map at 20 m"
+    # the bias map's caption says how its colour scale is capped
+    bias = re.search(r"Figure (\d+) ?: Bias of annual mean [^.]*? at 20 m[^.]*\. ([^.]*)\.", text)
+    assert bias and int(bias.group(1)) == int(found.group(1)) + 1, "no bias map at 20 m"
+    # the report writes the ordinals as superscripts (tidiers), read from the page as "2 nd"
+    caption = re.sub(r"(\d) (st|nd|rd|th)\b", r"\1\2", bias.group(2))
+    assert caption.startswith("The colour scale runs from the 2nd to the 98th percentile of the bias")
+    with xr.open_dataset(folder / "oceanval_matchups/gridded/temperature/foo_temperature_vertical.nc") as vertical:
+        depth_name = [x for x in vertical["observation"].dims if "dep" in x][0]
+        time_name = [x for x in vertical["observation"].dims if "time" in x][0]
+        assert 20 not in vertical[depth_name].values  # so it is interpolated, not a level
+        clim = vertical[["model", "observation"]].load().groupby(f"{time_name}.month").mean(skipna=True).mean("month", skipna=True)
+    # the model and the observations are on the same levels, but each may have a depth dimension of its own
+    # (the model's "depth", the observations' "deptht"): each is interpolated on its own
+    wanted = {
+        name: clim[name].interp({[x for x in clim[name].dims if "dep" in x][0]: 20.0}, method="linear")
+        for name in ("model", "observation")
+    }
+    both = np.isfinite(wanted["model"].values) & np.isfinite(wanted["observation"].values)
+    saved = glob.glob(str(detailed / f"oceanval_results/figure_data/*foo_temperature*/figure_{found.group(1)}_*.nc"))
+    assert len(saved) == 1, saved
+    with xr.open_dataset(saved[0]) as got:
+        for name in ("model", "observation"):
+            values = np.squeeze(got[name].values)
+            assert np.array_equal(np.isfinite(values), both), name
+            assert np.allclose(values[both], np.squeeze(wanted[name].values)[both], rtol=1e-5), name
+
 
 
 def test_the_point_depth_summary_has_the_means_of_the_profiles(reports):

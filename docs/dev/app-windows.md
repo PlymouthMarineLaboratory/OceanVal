@@ -228,7 +228,10 @@ Both questions are required: the server's `check_customize` refuses them unanswe
 `customize_question_answered` sets to "no"; mark a test `customize_question` to meet it empty), and `.report-question.needs-answer` boxes them
 in red. `concise=True` leaves out `release_figures.detailed_only()` (every figure not in `release_figures.ALWAYS`) through `report_items.with_ids`, in `validate()` and the interim report (`live.py`). Which boxes a page has comes from what the server says each matchup can show (`items`, from `oceanval/option_profiles.py`: a built-in variable and
 dataset know their months, total and depth) and the options typed (`itemApplies`); a seasonal box says it needs more than one month only for the
-user's own data, whose months are not known until matched up. The report options page likewise shows a group (subregions, fixed scale) or a page of
+user's own data, whose months are not known until matched up. The box of many years (`hovmoller_years`, condition `series`) is only for a
+matchup of more than one year (`option_profiles._many_years`): by the `years` matchup's question gives a gridded matchup
+(`matchall`: the run's start and end within the dataset's own), or else by the time steps of its surface file (`times`, read from the header by `annotate`;
+more than 12, as `chunk_zonal` asks); if neither is known it is shown. The report options page likewise shows a group (subregions, fixed scale) or a page of
 its own (depth bins, maps at depth, transects) only if a ticked matchup's `options` has it.
 **Staging a release: `oceanval/release_figures.csv`** (Kind, Figure name = the item id, In release Y/N; one row per `report_items.ITEMS`
 id, checked by `release_figures.problems()` and `tests/test_release_figures.py`). An N figure is not offered (`REPORT_ITEMS` in `app.py` and

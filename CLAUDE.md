@@ -47,6 +47,15 @@ marked with a bold red box around it while it is still empty** (the user's conve
 Do not confuse this with the red-and-bold convention for values OceanVal fills in (see the memory on OceanVal changes): a required
 box is an empty box that the user must act on; filled-in values are shown red and bold once OceanVal has set them. Colours are tokens.
 
+## Report figures: one name per variable, colour bars on the right
+
+In the validate and compare reports (the user's rules, 2026-12-07): **every colour bar and axis names a variable by
+`oceanval/figure_labels.py`** (`name`, `label`, `inside`), one name per built-in variable (`user_recipes.FIGURE_NAMES`), never
+from `short_name`/`long_name` directly or a file's `long_name`; and **a colour bar on the right is 80% as tall as the panels it
+belongs to, centred, its title on its right reading from top to bottom** (`oceanval/colour_bars.bars_right`, run by
+`Figures.show()` and written into map scripts; plotnine's by `plotnine_figures._bar_theme` and `_drawn`). A new figure must follow
+both. Details in [docs/dev/report-pipeline.md](docs/dev/report-pipeline.md).
+
 ## Environment setup
 
 Conda is the supported environment (`oceanval.yml`) — `cdo`/`nco` are required and not pip-installable.

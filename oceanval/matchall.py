@@ -45,6 +45,7 @@ from oceanval import cdo_watch
 from oceanval import extent
 from oceanval import glodap
 from oceanval import hansell
+from oceanval import iron
 from oceanval import nsbs
 from oceanval import ices
 from oceanval import en4
@@ -63,7 +64,7 @@ from oceanval import user_cache
 
 # the module that downloads each built-in point source, by the "kind" of the
 # recipe dict add_point_comparison keeps
-POINT_SOURCES = {"ices": ices, "glodapv3": glodap, "hansell": hansell, "nsbs": nsbs, "en4": en4}
+POINT_SOURCES = {"ices": ices, "glodapv3": glodap, "hansell": hansell, "nsbs": nsbs, "en4": en4, "geotraces": iron}
 
 
 def climatological(point_time_res):
@@ -2367,6 +2368,13 @@ def matchup(
             sim_end if end is None else min(sim_end, int(end)),
         ]
 
+    def gridded_years(kind, vv, source):
+        # {"years": [first, last]} of a gridded matchup (start and end are always given)
+        if kind != "gridded":
+            return {}
+        first, last = own_years(definitions[vv].gridded_comparisons[source])
+        return {"years": [int(first), int(last)]}
+
     for vv, source in gridded:
         observations.setdefault(vv, []).append(source)
         datasets.setdefault(vv, []).append(
@@ -2417,7 +2425,10 @@ def matchup(
             pattern: [os.path.relpath(path, sim_dir) for path in paths]
             for pattern, paths in files.items()
         },
-        # each matchup, which the window lists to choose those the report validates
+        # each matchup, which the window lists to choose those the report validates;
+        # a gridded one with the years it is matched up for, so
+        # the window offers the figures of many years only for more than one
+        # (oceanval.option_profiles)
         "matchups": [
             {
                 "kind": kind,
@@ -2427,6 +2438,7 @@ def matchup(
                 "vertical": layer == "all" or (vv, source) in gridded_vertical,
                 "title": definitions[vv].short_title,
                 "key": selection.key(vv, source, layer),
+                **gridded_years(kind, vv, source),
             }
             for kind, vv, source, layer in items
         ],
@@ -2767,6 +2779,11 @@ def matchup(
                                     recipe_lon,
                                     recipe_lat,
                                 )
+                                if comparison["recipe"].get("kind") == "geotraces":
+                                    # matched by month, which drops the year, and the source is dropped
+                                    # too: both are kept beside the matchup, for its page's figure of
+                                    # when the observations were taken
+                                    df = iron.save_sampling(domain_mask_mod.mask_points(df, session_info["domain_mask"]), out)
                             except Exception as error:
                                 # the window says so at the bottom of its page
                                 server_trouble.tell(

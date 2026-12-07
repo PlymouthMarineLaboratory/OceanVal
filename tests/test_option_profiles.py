@@ -38,8 +38,9 @@ class TestProfilesAgreeWithTheCatalogues:
     def test_what_the_catalogue_can_say_is_the_profiles(self, variable, recipe, entry):
         kind = "point" if entry in [e for _, _, e in POINT_ENTRIES] else "gridded"
         found = option_profiles.PROFILES[(kind, variable, recipe)]
-        # through the water column: by choice, or always (stratification, worked out from whole casts)
-        always = variable == "stratification"
+        # through the water column: by choice, or always (stratification, worked out from whole casts,
+        # and dissolved iron)
+        always = create_recipes.always_vertical(entry)
         assert (found["depth"] == "profile") == (create_recipes._has_vertical_option(entry) or always)
         # log10 statistics
         assert found["log"] == skill.is_log(variable)
@@ -78,6 +79,19 @@ class TestWhatAMatchupCanShow:
 
     def test_a_series_has_latitude_by_time(self):
         assert "hovmoller_years" in option_profiles.items_for(gridded("chlorophyll", "occci"))
+
+    def test_latitude_by_time_is_only_for_more_than_one_year(self):
+        one = dict(gridded("temperature", "cobe2"), years=[2010, 2010])
+        two = dict(gridded("temperature", "cobe2"), years=[2010, 2011])
+        assert "hovmoller_years" not in option_profiles.items_for(one)
+        assert "hovmoller_years" in option_profiles.items_for(two)
+        # the rest of a series' figures are kept for one year
+        assert {"monthly_maps", "hovmoller_clim"} <= set(option_profiles.items_for(one))
+        # the time steps of its file, when its years are not known: more than 12
+        assert "hovmoller_years" not in option_profiles.items_for(dict(gridded("temperature", "cobe2"), times=12))
+        assert "hovmoller_years" in option_profiles.items_for(dict(gridded("temperature", "cobe2"), times=24))
+        # the user's own data of one year
+        assert "hovmoller_years" not in option_profiles.items_for(dict(gridded("mine", "myobs"), years=[2010, 2010]))
 
     def test_a_surface_matchup_has_no_figures_through_the_water_column(self):
         items = option_profiles.items_for(gridded("temperature", "oisst"))
@@ -162,6 +176,54 @@ class TestAnnotate:
 
     def test_none_stays_none(self):
         assert option_profiles.annotate(None) is None
+
+
+class TestTheYearsOfAMatchup:
+    """Latitude by time is of a matchup of more than one year: by the years matchup's question
+    gives, or else by the time steps of its surface file, as the report counts them."""
+
+    def _write(self, data_dir, variable, source, steps):
+        import numpy as np
+        import pandas as pd
+        import xarray as xr
+
+        folder = data_dir / "oceanval_matchups" / "gridded" / variable
+        folder.mkdir(parents=True, exist_ok=True)
+        values = np.ones((steps, 2, 2))
+        ds = xr.Dataset(
+            {"model": (("time", "lat", "lon"), values), "observation": (("time", "lat", "lon"), values)},
+            coords={"time": pd.date_range("2010-01-15", periods=steps, freq="MS"),
+                    "lat": [50.0, 51.0], "lon": [-4.0, -3.0]},
+        )
+        ds.to_netcdf(folder / f"{source}_{variable}_surface.nc")
+
+    def test_one_year_of_months_has_no_latitude_by_time(self, tmp_path):
+        self._write(tmp_path, "temperature", "cobe2", 12)
+        found = option_profiles.annotate([gridded("temperature", "cobe2")], str(tmp_path))[0]
+        assert found["times"] == 12
+        assert "hovmoller_years" not in found["items"]
+
+    def test_two_years_of_months_have_it(self, tmp_path):
+        self._write(tmp_path, "temperature", "cobe2", 24)
+        found = option_profiles.annotate([gridded("temperature", "cobe2")], str(tmp_path))[0]
+        assert found["times"] == 24
+        assert "hovmoller_years" in found["items"]
+
+    def test_a_file_that_cannot_be_read_hides_nothing(self, tmp_path):
+        folder = tmp_path / "oceanval_matchups" / "gridded" / "temperature"
+        folder.mkdir(parents=True)
+        (folder / "cobe2_temperature_surface.nc").write_bytes(b"")
+        for data_dir in (str(tmp_path), str(tmp_path / "nowhere"), None):
+            found = option_profiles.annotate([gridded("temperature", "cobe2")], data_dir)[0]
+            assert found["times"] is None
+            assert "hovmoller_years" in found["items"]
+
+    def test_the_years_given_are_used_over_the_file(self, tmp_path):
+        # a file of an earlier run, which this one will overwrite
+        self._write(tmp_path, "temperature", "cobe2", 24)
+        found = option_profiles.annotate([dict(gridded("temperature", "cobe2"), years=[2010, 2010])], str(tmp_path))[0]
+        assert "times" not in found
+        assert "hovmoller_years" not in found["items"]
 
 
 class TestTheTotalOfTheUsersOwnData:

@@ -57,7 +57,8 @@ if os.path.exists(density_file) and wanted("density_scatter"):
                 density_unit = transects.unit_text(density_file, variable)
             except:
                 density_unit = ""
-            density_label = f"{vv_name} ({density_unit})" if density_unit else vv_name
+            # after "Observed" and "Modelled" on the axes (gridded_plots.density_panels)
+            density_label = figure_labels.label(figure_labels.inside(vv_figname), density_unit)
             # one row of sums for each time step, so each month's statistics are its rows'
             density_by_month = (
                 sorted(set(density_months)) == list(range(1, 13))

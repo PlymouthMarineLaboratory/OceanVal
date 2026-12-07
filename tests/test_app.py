@@ -6695,6 +6695,41 @@ def test_customizing_the_output_variable_by_variable_in_a_browser(browser, tmp_p
         app.close()
 
 
+@pytest.mark.customize_question
+def test_a_matchup_of_one_year_has_no_latitude_by_time_box_in_a_browser(browser, tmp_path, monkeypatch):
+    """The zonal means across all time steps are of a matchup of more than one year: a series
+    matched up for one year (12 time steps in its file) has no box for them."""
+    import pandas as pd
+    import xarray as xr
+
+    write_mixed_matchups(tmp_path / "mixed")
+    values = np.ones((12, 2, 2))
+    xr.Dataset(
+        {"model": (("time", "lat", "lon"), values), "observation": (("time", "lat", "lon"), values)},
+        coords={"time": pd.date_range("2010-01-01", periods=12, freq="MS"), "lat": [50.0, 51.0], "lon": [-4.0, -3.0]},
+    ).to_netcdf(tmp_path / "mixed" / "oceanval_matchups" / "gridded" / "temperature" / "COBE2_temperature_surface.nc")
+    app = App(cwd=str(tmp_path))
+    app.choose("validate_menu")
+    monkeypatch.setattr(app, "start_run", lambda args, label: None)
+    app.choose("validate", data_dir=str(tmp_path / "mixed"))
+    page = browser.new_page()
+    page.goto(app.start())
+    try:
+        page.wait_for_selector("#view-validate:not([hidden])")
+        page.wait_for_function("document.querySelector('#vm-data_dir').textContent.includes('Found')")
+        to_customize(page)
+        page.click("#v-customize-yes")
+        page.click("#v-each-yes")
+        page.wait_for_selector("#v-page-items:not([hidden])")
+        card = lambda item: page.locator(f'#v-items-groups [data-item="{item}"]')
+        assert page.text_content("#v-items-title") == "Temperature (COBE2)"
+        # the climatology's figures are kept, the one of many years is not offered
+        assert card("monthly_maps").count() == 1 and card("hovmoller_clim").count() == 1
+        assert card("hovmoller_years").count() == 0
+    finally:
+        app.close()
+
+
 def test_the_layers_of_a_point_matchup_are_ticked_separately_in_a_browser(browser, tmp_path, monkeypatch):
     """A point dataset matched up at the surface and through the water column
     (by different runs) has a tick for each, so that one can be left out."""

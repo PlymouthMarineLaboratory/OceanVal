@@ -68,6 +68,20 @@ class TestValidLonLat:
         data["time_bnds"] = (("time_counter", "bnds"), np.zeros((2, 2)))
         assert extent.field_of(data).name == "thetao"
 
+    def test_the_field_is_not_the_cells_areas(self):
+        """NEMO's area (CDO names it cell_area) has a value in every cell, land too: cut
+        to one level of one time step, it is as big as the temperature (SENEMO's daily
+        grid_T was read as all shelf by it)."""
+        data = curvilinear(times=1, levels=1)
+        for name, attrs in (("cell_area", {}), ("area", {}), ("e1e2t", {"standard_name": "cell_area"})):
+            # listed first, so it would win a tie
+            area = xr.Dataset({name: (("y", "x"), np.ones((LAT.size, LON.size)), attrs)})
+            assert extent.field_of(xr.merge([area, data])).name == "thetao"
+
+    def test_of_two_fields_as_big_the_one_with_more_dimensions(self):
+        data = xr.Dataset({"mask": (("y", "x"), np.ones((2, 3))), "thetao": (("time", "y", "x"), np.ones((1, 2, 3)))})
+        assert extent.field_of(data).name == "thetao"
+
     def test_what_cannot_be_told_is_none(self):
         data = curvilinear()
         data["thetao"][:] = np.nan

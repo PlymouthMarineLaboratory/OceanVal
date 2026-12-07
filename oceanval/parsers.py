@@ -110,6 +110,20 @@ NSBS_SOURCE_INFO = (
     "et al. (1992): Trends in biomass, density and diversity of North Sea macrofauna, ICES Journal of Marine "
     "Science, 49, 13-22. Biomass as ash-free dry weight, taken as carbon at 0.5 g C per g."
 )
+# dissolved iron: GEOTRACES IDP2025 and the Tagliabue et al. compilation, merged (see oceanval.iron)
+GEOTRACES_VARIABLES = ("iron",)
+GEOTRACES_SOURCE_INFO = (
+    "GEOTRACES Intermediate Data Product Group (2025): The GEOTRACES Intermediate Data Product 2025 "
+    "(IDP2025), NERC EDS British Oceanographic Data Centre, "
+    "https://doi.org/10.5285/42c92148-8d03-8be6-e063-7086abc09f0c. Tagliabue, A., Mtshali, T., Aumont, O., "
+    "et al. (2012): A global compilation of dissolved iron measurements: focus on distributions and processes "
+    "in the Southern Ocean, Biogeosciences, 9, 2333-2349, https://doi.org/10.5194/bg-9-2333-2012 (June 2015 "
+    "version, https://www.bodc.ac.uk/geotraces/data/historical/)."
+)
+# dissolved iron is too sparse for the years to be told apart, so it is always matched
+# by month, with the model's of every year, and through the water column: point_time_res
+# cannot be given for it
+GEOTRACES_POINT_TIME_RES = ["month"]
 # the observations of the North Sea Benthos Survey are one spring of 1986, which no
 # model's benthos will be of, so they are always matched by month, with the model's of
 # every year: point_time_res cannot be given for them, and matchup's is not used
@@ -346,6 +360,17 @@ def find_recipe(x, start=None, end=None, cwd=None):
             output["name"] = name.lower()
             output["point"] = True
             output["hansell_variable"] = name.lower()
+            return output
+
+    if value == "geotraces":
+        if name.lower() in GEOTRACES_VARIABLES:
+            output["source"] = "GEOTRACES"
+            output["source_info"] = GEOTRACES_SOURCE_INFO
+            output["name"] = name.lower()
+            output["point"] = True
+            output["vertical"] = True
+            output["geotraces_variable"] = name.lower()
+            output["point_time_res"] = list(GEOTRACES_POINT_TIME_RES)
             return output
 
     if value == "nsbs":
@@ -1163,6 +1188,16 @@ class Validator:
                         "by month, whatever the year: leave out point_time_res."
                     )
                 point_time_res = list(recipe_info["point_time_res"])
+            elif recipe_info["builtin"] == "geotraces":
+                recipe = dict(kind="geotraces", variable=recipe_info["geotraces_variable"])
+                # too sparse for the years to be told apart: always by month, through the water column
+                if point_time_res is not None:
+                    raise ValueError(
+                        "Dissolved iron is too sparse for the years to be told apart, so it is always "
+                        "matched by month, whatever the year: leave out point_time_res."
+                    )
+                point_time_res = list(recipe_info["point_time_res"])
+                vertical = True
             elif recipe_info["builtin"] == "en4":
                 recipe = dict(kind="en4", variable=recipe_info["en4_variable"])
             else:

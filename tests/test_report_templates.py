@@ -207,3 +207,56 @@ def test_land_below_is_imported_where_the_notebooks_start():
 def test_the_notebooks_use_the_inline_backend_whatever_the_ipython_profile_says():
     # a profile with c.InteractiveShellApp.matplotlib = "tk" left the report's figures unshown (Agg)
     assert "\n%matplotlib inline\n" in Path("oceanval/data/chunk_start.pytemplate").read_text()
+
+
+def _validation_code():
+    """(name, code) of every chunk and of the validation and comparison notebooks' code cells."""
+    for path in sorted(Path("oceanval/data").glob("chunk_*.pytemplate")):
+        yield path.name, path.read_text()
+    for name in ["gridded_template", "point_template", "iron_template", "stratification_template", "summary",
+                 "comparison_regional", "comparison_spatial", "comparison_seasonal", "comparison_bias"]:
+        path = Path(f"oceanval/data/{name}.ipynb")
+        if path.exists():
+            cells = json.loads(path.read_text())["cells"]
+            yield path.name, "\n".join("".join(cell["source"]) for cell in cells if cell["cell_type"] == "code")
+
+
+def test_the_figures_name_the_variable_as_figure_labels_does():
+    # one name per variable on every colour bar and axis (oceanval.figure_labels): a WOA23 nitrate page called it
+    # "nitrate concentration", "Nitrate concentration" and the model's "pelagic nitrogen nutrient"
+    for name, code in _validation_code():
+        for line in code.splitlines():
+            if re.search(r"figures\.(call|method)\(|_label\s*=|legend\s*=", line) and "md(" not in line:
+                assert not re.search(r"\b(vv_name|vv_longname|short_name|short_title)\b|\.long_name\b", line), (name, line)
+
+
+@pytest.mark.parametrize("name", ["chunk_clim.pytemplate", "chunk_depthmaps.pytemplate"])
+def test_maps_of_values_are_never_labelled_by_their_files_long_name(name):
+    # nctoolkit labels a colour bar from the file's long_name unless given a legend: the matchup file keeps the model's
+    code = Path(f"oceanval/data/{name}").read_text()
+    calls = re.findall(r"nc\.panel_plot,(.*?)\n\s*\)", code, re.S)
+    assert calls and all("legend = " in call for call in calls)
+
+
+def test_the_monthly_maps_bars_name_the_variable_and_the_bias():
+    # the monthly maps' bars once gave the units only: they name the variable, and the difference row "Model bias"
+    code = Path("oceanval/data/chunk_seasonal.pytemplate").read_text()
+    call = re.search(r"report_maps\.seasonal_month_maps,(.*?)\n\s*\)", code, re.S).group(1)
+    assert "figure_labels.label(vv_figname, seasonal_unit)" in call
+    assert 'bias_text = figure_labels.label("Model bias", seasonal_unit)' in call
+
+
+def test_the_zonal_sections_are_sized_and_captioned_by_the_regions_drawn():
+    # the full domain alone is one section, neither titled nor captioned "for each region"
+    cells = ["".join(c["source"]) for c in json.loads(Path("oceanval/data/gridded_template.ipynb").read_text())["cells"]]
+    code = "\n".join(cells)
+    assert "plotnine_figures.zonal_height(df_zonals.region.nunique())" in code
+    assert re.search(r"[,(]\s*zonal_height\s*,", code) is None
+    caption = [c for c in cells if "Zonal mean sections of" in c][0]
+    assert "if df_zonals.region.nunique() > 1:" in caption
+    alone = caption.split("else:")[1]
+    assert "region" not in alone and 'gallery="Depth sections: model, observations and bias"' in alone
+    assert '"zonal_height"' not in Path("oceanval/__init__.py").read_text()
+    # a region file's own "Full Domain" is not drawn beside the full domain the page adds
+    loop = [c for c in cells if "for rr in regions:" in c and "df_zonals" in c][0]
+    assert '.strip().lower() == "full domain"' in loop and "continue" in loop

@@ -817,6 +817,7 @@ _POINT_UNITS = {
     ("temperature", "en4"): "\u00b0C",
     ("salinity", "en4"): "dimensionless",
     ("macrobenthos", "nsbs"): "mg C/m2",
+    ("iron", "geotraces"): "nmol/l",
 }
 
 # the years a point source covers, and its web page, for the i beside it
@@ -852,6 +853,17 @@ _POINT_COVERAGE = {
         "note": "Bottle samples from 223 cruises, with good (WOCE flag 2) values kept.",
         "url": "https://www.ncei.noaa.gov/data/oceans/ncei/ocads/metadata/0227166.html",
     },
+    "geotraces": {
+        "years": "1978–2021",
+        "range": (1978, 2021),
+        "spatial": "Point observations at cruise stations, at the depths sampled",
+        "temporal": "Individual samples, matched by month",
+        "note": (
+            "Dissolved iron from GEOTRACES IDP2025 (2005–2021, flags 1, 2 and 6) and the Tagliabue et al. "
+            "compilation (1978–2014), with casts in both kept once and values above 10 nM left out."
+        ),
+        "url": "https://doi.org/10.5285/42c92148-8d03-8be6-e063-7086abc09f0c",
+    },
     "en4": {
         "years": "1900 to the present",
         "range": (1900, None),
@@ -875,6 +887,11 @@ STRATIFICATION_THICKNESS_NOTE = (
     "Stratification is worked out through the water column, which needs the model's cell",
     'thickness: give matchup thickness= (e.g. "e3t"), then uncomment this block.',
 )
+# why a chosen dissolved iron recipe is written commented out
+IRON_THICKNESS_NOTE = (
+    "Dissolved iron is matched through the water column, which needs the model's cell",
+    'thickness: give matchup thickness= (e.g. "e3t"), then uncomment this block.',
+)
 STRATIFICATION_NOTE = (
     "Stratification of each cast: surface minus bottom temperature, the potential energy anomaly",
     "(of temperature alone, and of temperature and salinity) and the mixed layer depth, of the",
@@ -890,6 +907,7 @@ POINT_SECTIONS = {
     "ices": "European - ICES point observations",
     "en4": "Global - EN4 profiles",
     "nsbs": "North Sea - North Sea Benthos Survey",
+    "geotraces": "Global - GEOTRACES and Tagliabue et al. dissolved iron",
 }
 
 _STRATIFICATION_RECIPES = (
@@ -1025,6 +1043,31 @@ POINT_RECIPE_CATALOGUE = _STRATIFICATION_RECIPES + tuple(
         "arguments": (),
         # how it is always matched, which cannot be chosen (see oceanval.parsers.NSBS_POINT_TIME_RES)
         "fixed_point_time_res": ("month",),
+    },
+    {
+        "variable": "iron",
+        "recipe": "geotraces",
+        "region": "Global",
+        "units": _POINT_UNITS["iron", "geotraces"],
+        "coverage": _POINT_COVERAGE["geotraces"],
+        "example_variable": "iron",
+        "notes": (
+            "Dissolved iron - GEOTRACES IDP2025 (https://doi.org/10.5285/42c92148-8d03-8be6-e063-7086abc09f0c)",
+            "and the Tagliabue et al. compilation (https://www.bodc.ac.uk/geotraces/data/historical/)",
+            "recipe: 'geotraces'",
+            "Water samples, 1978–2021, in nmol/l (GEOTRACES's nmol/kg converted with each sample's",
+            "density). GEOTRACES values flagged good, probably good or below detection (half the",
+            "detection limit) are kept; a cast in both is kept once, and values above 10 nM are left out.",
+            "There are too few for years to be told apart, so each is matched with the model's same",
+            "month of every year, through the water column. Offered for global models only.",
+        ),
+        "arguments": (),
+        # through the water column, with nothing to tick (see oceanval.parsers.add_point_comparison)
+        "always_vertical": True,
+        # how it is always matched, which cannot be chosen (see oceanval.parsers.GEOTRACES_POINT_TIME_RES)
+        "fixed_point_time_res": ("month",),
+        # offered only for a global model: its observations are too sparse for any other
+        "global_only": True,
     },
 )
 
@@ -1406,6 +1449,22 @@ def _candidate_long_names(variable, contents):
         # a model's total is the sum of its parts, so it stands alone
         totals = [name for name in matches if "total" in name.lower()]
         return totals if len(totals) == 1 else matches
+
+    if variable == "iron":
+        # dissolved iron (ERSEM's "dissolved iron", MEDUSA's "pelagic iron nutrient", PISCES's
+        # "Dissolved iron Concentration"), not the iron of plankton, particles or the sediment,
+        # nor what goes in and out of it or how it limits growth
+        excluded = (
+            "sediment", "scaveng", "integrated", "flux", "deposition", "input", "output", "limit",
+            "rate", "uptake", "phyto", "diatom", "flagellate", "plankton", "particulate", "particle",
+            "organic", "colloid", "ligand", "dust", "quota", "ratio", "zoo", "bacteria", "detrit",
+            "release", "remineral", "production", "loss", "excretion", "grazing", "mortality",
+            "source", "sink", "hydrotherm", "result", "pool",
+        )
+        return [
+            name for name in plain("", *excluded)
+            if re.search(r"\biron\b|\bfe\b", name.lower())
+        ]
 
     if variable == "siconc":
         # the share of a cell covered by sea ice ("Sea-ice area fraction", "Ice
@@ -2116,7 +2175,9 @@ def _point_recipe_block(
         lines.extend(_comment(call))
     elif needs_thickness:
         # chosen, but matchup could not work it out without the cell thickness
-        lines.extend(_comment(STRATIFICATION_THICKNESS_NOTE))
+        lines.extend(
+            _comment(STRATIFICATION_THICKNESS_NOTE if entry["variable"] == STRATIFICATION else IRON_THICKNESS_NOTE)
+        )
         lines.extend(_comment(call))
     elif not selected:
         lines.extend(_comment(_unselected_note(entry["variable"], ())))
@@ -2317,7 +2378,34 @@ def _preferred_entries(mapping, domain):
 OPT_IN_POINT_RECIPES = ("en4",)
 
 
-def default_selection(mapping, domain, cwd=None):
+def always_vertical(entry):
+    """Whether a point recipe is always matched through the water column, with nothing
+    to choose: stratification, worked out from whole casts, and dissolved iron."""
+    return entry["variable"] == STRATIFICATION or bool(entry.get("always_vertical"))
+
+
+def point_offered(entry, domain, global_model=None):
+    """Whether a point recipe is offered for a simulation of domain. One only for a
+    global model ("global_only": dissolved iron, whose observations are too sparse for
+    a regional one) is not offered for any other, nor shown, nor written in its script.
+    global_model is whether the simulation covers the globe (domain_detect.is_global);
+    None takes the domain's word for it."""
+    if not entry.get("global_only"):
+        return True
+    return domain == "global" if global_model is None else bool(global_model)
+
+
+def hidden_variables(domain, global_model=None, cwd=None):
+    """The variables a simulation of domain is not offered at all, as none of their
+    recipes is (see point_offered), unless the user has a recipe of their own for one."""
+    offered = {entry["variable"] for entry in list(RECIPE_CATALOGUE) + list(_user_entries(cwd))}
+    offered.update(
+        entry["variable"] for entry in POINT_RECIPE_CATALOGUE if point_offered(entry, domain, global_model)
+    )
+    return {entry["variable"] for entry in POINT_RECIPE_CATALOGUE} - offered
+
+
+def default_selection(mapping, domain, cwd=None, global_model=None):
     """The recipes left live when none are chosen by hand.
 
     For each variable a model variable was found for, the one gridded recipe
@@ -2325,7 +2413,9 @@ def default_selection(mapping, domain, cwd=None):
     domain's region as well (GLODAPv3's for "global", ICES's for "nwes"),
     along with every recipe of the user's own (see
     oceanval.user_recipes) for it. The create_recipes window starts with
-    these ticked. Returned as a set of (variable, recipe) pairs.
+    these ticked. Returned as a set of (variable, recipe) pairs. A point
+    recipe only for a global model is left out for any other (see
+    point_offered, and global_model there).
     """
     selection = {
         (variable, entry["recipe"])
@@ -2337,6 +2427,7 @@ def default_selection(mapping, domain, cwd=None):
         if entry["region"] == POINT_DOMAIN_REGIONS[domain]
         # EN4 is downloaded a whole year at a time, for the whole ocean, so only by choice
         and entry["recipe"] not in OPT_IN_POINT_RECIPES
+        and point_offered(entry, domain, global_model)
         and mapping.get(DERIVED_VARIABLES.get(entry["variable"], entry["variable"])) is not None
     )
     selection.update(
@@ -2380,6 +2471,7 @@ def build_recipe_script(
     own_data=None,
     report=None,
     cwd=None,
+    global_model=None,
 ):
     """The text of the matchup script for one simulation's variable mapping.
 
@@ -2397,15 +2489,17 @@ def build_recipe_script(
     written commented out. report, if given, holds the validate() arguments
     to write, other than data_dir and out_dir, in place of those in settings.
     cwd is the directory the user's own recipes (see oceanval.user_recipes)
-    are read for, the one worked in by default.
+    are read for, the one worked in by default. A point recipe only for a
+    global model is not written for any other (see point_offered, and
+    global_model there).
     """
     point_options = point_options or {}
     gridded_options = gridded_options or {}
     if selection is None:
-        selection = default_selection(mapping, domain, cwd)
+        selection = default_selection(mapping, domain, cwd, global_model)
     user_entries = _user_entries(cwd)
 
-    # stratification is always through the water column, so matchup needs the cell thickness for it
+    # stratification and iron are always through the water column, so matchup needs the cell thickness for them
     # (FVCOM's sigma layers are worked out from its files)
     thickness_given = fvcom or bool(str((settings or {}).get("thickness") or "").strip())
 
@@ -2416,7 +2510,7 @@ def build_recipe_script(
         )
 
     def lacks_thickness(entry):
-        return entry["variable"] == STRATIFICATION and chosen(entry) and not thickness_given
+        return always_vertical(entry) and chosen(entry) and not thickness_given
 
     def live(entry):
         return chosen(entry) and not lacks_thickness(entry)
@@ -2454,8 +2548,12 @@ def build_recipe_script(
     # each point source in a section of its own, written for the domain of its
     # region or when one of its recipes is to be live
     for recipe, title in POINT_SECTIONS.items():
-        entries = [entry for entry in POINT_RECIPE_CATALOGUE if entry["recipe"] == recipe]
-        if not (
+        entries = [
+            entry
+            for entry in POINT_RECIPE_CATALOGUE
+            if entry["recipe"] == recipe and point_offered(entry, domain, global_model)
+        ]
+        if not entries or not (
             any(entry["region"] == POINT_DOMAIN_REGIONS[domain] for entry in entries)
             or any(live(entry) for entry in entries)
         ):
@@ -2513,13 +2611,14 @@ def _write_script(out, script):
         generated.write(script)
 
 
-def _report(out, mapping, selection, settings=None, cwd=None):
-    """Say what was written, and which variables were left commented out."""
+def _report(out, mapping, selection, settings=None, cwd=None, hidden=()):
+    """Say what was written, and which variables were left commented out (not those
+    hidden, which the simulation is not offered at all)."""
     print(f"Wrote {out}")
     for variable in sorted(mapping):
         print(f"  {variable}: {mapping[variable]}")
     missing = [
-        variable for variable in recipe_variables(cwd) if mapping.get(variable) is None
+        variable for variable in recipe_variables(cwd) if mapping.get(variable) is None and variable not in hidden
     ]
     if missing:
         print(f"  commented out (no model variable found): {', '.join(missing)}")
@@ -2733,15 +2832,21 @@ def _create_recipes(
     mapping = extract_recipe_variable_mapping(
         simdir, ndown, fvcom, cwd=cwd, files=found_files, **filters
     )
+    from oceanval import domain_detect
+
+    first_variable = next((value for value in mapping.values() if value), None)
     if domain is None:
         # northwest European Shelf if most of the model's cells are in it
-        from oceanval import domain_detect
-
         domain = domain_detect.detect(
-            simulation_files(simdir, ndown, paths=found_files, **filters),
-            next((value for value in mapping.values() if value), None),
-            fvcom,
+            simulation_files(simdir, ndown, paths=found_files, **filters), first_variable, fvcom
         )
+    # whether the model covers the globe, which a global-only dataset (dissolved iron) needs:
+    # for any other, its variable is not offered at all
+    global_model = domain == "global" and domain_detect.is_global(
+        simulation_files(simdir, ndown, paths=found_files, **filters), first_variable, fvcom
+    )
+    hidden = hidden_variables(domain, global_model, cwd)
+    mapping = {variable: value for variable, value in mapping.items() if variable not in hidden}
     # the user's own data registers these itself
     replaced = replaced_recipes(own_data, cwd)
 
@@ -2783,6 +2888,7 @@ def _create_recipes(
             own_data,
             report,
             cwd,
+            global_model,
         )
         _write_script(out, script)
         return os.path.abspath(out)
@@ -2821,6 +2927,8 @@ def _create_recipes(
             # the oceanval command's model type step: a physics-only model is offered
             # no variables of biogeochemistry (see oceanval.model_types)
             "model_type": model_type,
+            # whether the model covers the globe: a dataset only for a global model is offered if so
+            "global_model": global_model,
         }
         chosen = choose_recipes(mapping, domain, available, context, write)
         if chosen is None:
@@ -2829,13 +2937,14 @@ def _create_recipes(
         mapping, selection, settings, _, _ = chosen
     else:
         missing = [
-            variable for variable in recipe_variables(cwd) if mapping.get(variable) is None
+            variable for variable in recipe_variables(cwd)
+            if mapping.get(variable) is None and variable not in hidden
         ]
         if missing and interactive:
             mapping = _ask_for_missing_variables(
                 mapping, missing, _available_variables(simdir, ndown, **filters)
             )
-        selection = default_selection(mapping, domain, cwd) - replaced
+        selection = default_selection(mapping, domain, cwd, global_model) - replaced
         settings = None
         if exclude or require:
             # so the script's matchup() call is given them
@@ -2843,7 +2952,7 @@ def _create_recipes(
             settings.update(exclude=exclude or [], require=require)
         write(mapping, selection, settings)
 
-    _report(out, mapping, selection, settings, cwd)
+    _report(out, mapping, selection, settings, cwd, hidden)
     return out
 
 

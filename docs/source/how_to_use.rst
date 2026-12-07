@@ -72,6 +72,8 @@ See :doc:`recipes` for details.
     You can use whatever you want for the `name` parameter when registering observational datasets. This is only used internally by OceanVal to keep track of things, to name files etc.
     Reports and plots will use the `short_name`, `long_name` and `short_title` parameters for labelling. If you want a better looking report, you should set these parameters.
 
+    Every colour bar and axis of a report names a variable the same way: OceanVal's built-in variables have one name each, in every figure and for every dataset (e.g. "Nitrate concentration (mmol m\ :sup:`-3`)"), never the name the model's file gives the variable; a variable of your own, or one you give a `long_name`, is named by its `long_name`. A colour bar to the right of a figure is 80% as tall as the maps or panels beside it, with its title on its right, reading from top to bottom.
+
     You can validate a variable against more than one gridded or point (in-situ) dataset by calling `add_gridded_comparison` or `add_point_comparison` once per dataset, with the same `name` and a different `source`.
 
 
@@ -312,9 +314,9 @@ A gridded matchup's page also has the figures that global ocean biogeochemistry 
 - Density scatter plot of model vs. observations (`density_scatter`): every matched cell and month beside each cell's annual means, modelled against observed, as the number of values in each bin, with the 1:1 line, the least-squares line, and the area-weighted r, bias and RMSD; and, with all 12 months, a second figure with a panel for each month.
 - Month of the peak map (`peak_month`): with 12 months, maps of the month of the climatological maximum in the model and the observations, and how many months apart they are. Dissolved oxygen is timed by its annual low (the minimum) instead, as warming drives it out of the surface water. Cells whose observed seasonal cycle is too weak to time (its range less than a quarter of its mean) are left out.
 - Zonal means of annual means of model vs. observations (`zonal_lines`): the annual mean averaged over longitude, against latitude, with the observations' interquartile range across longitude.
-- Zonal means of monthly model vs. observations heatmaps, and across all timesteps (`hovmoller_clim`, `hovmoller_years`): the zonal mean in each month of the climatology, and, for a matchup of more than 12 months, in every month matched up.
+- Zonal means of monthly model vs. observations heatmaps, and across all timesteps (`hovmoller_clim`, `hovmoller_years`): the zonal mean in each month of the climatology, and, for a matchup of more than 12 months, in every month matched up. In the OceanVal window, its tile is offered only for a matchup whose years cover more than one year.
 - Mean profiles (`mean_profiles`, and `point_profiles` on a point page): the area-weighted mean of each depth level, for the domain and each region; on a point page, the mean in each depth range.
-- Maps at depth (`depth_maps`): maps of the annual mean and its bias at the depths of `map_depths`, each at the observations' depth level nearest it::
+- Maps at depth (`depth_maps`): maps of the annual mean and its bias at the depths of `map_depths`, each interpolated linearly to the depth from the observations' depth levels (a depth above the shallowest level or below the deepest is left out)::
 
     oceanval.validate(map_depths=[200, 1000])
     oceanval.validate(map_depths={"oxygen": [200, 1000], "temperature": []})

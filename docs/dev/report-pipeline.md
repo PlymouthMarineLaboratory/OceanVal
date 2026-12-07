@@ -63,8 +63,8 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
    `zonal_lines`, `hovmoller_clim`, `hovmoller_years`), and `chunk_profiles` and `chunk_depthmaps` (after `chunk_verticalstats`, whose
    `ds_levels` and `level_rows` the profiles use and then delete). Every value is nctoolkit's: `zonal_mean`/`zonpctl` (a curvilinear
    grid goes `to_latlon` first), `skill.paired` for the masks and log10, the peak month as `tmax` of `cmonth()` where the field equals
-   its `tmax` (the last such month on a tie), its lag wrapped to -5..6 in `expr`, `sellevidx` for the maps at depth (`validate(map_depths=)`,
-   a list for every variable or a dict by variable, an empty list for none of it, `depths.check_map_depths`/`map_depths_for`/`nearest_level`, a level with no cell matched is skipped without a figure number).
+   its `tmax` (the last such month on a tie), its lag wrapped to -5..6 in `expr`, `vertical_interp(fixed=True)` for the maps at depth (missing set to -1e30 first, as `intlevel` otherwise fills a cell from the one level with a value) (`validate(map_depths=)`,
+   a list for every variable or a dict by variable, an empty list for none of it, `depths.check_map_depths`/`map_depths_for`/`within_levels`, a level with no cell matched is skipped without a figure number).
    `oceanval/gridded_plots.py` only draws what they give it; the density scatter is the one figure that bins values (numpy, a time
    step at a time, the user's exception), and its numbers and line are `skill`'s. Files written whatever is shown:
    `oceanval_results/zonal_mean/zonalmean_{variable}_{source}.csv` (for compare) and `peak_month/peakmonth_{variable}_{source}.nc`.
@@ -125,11 +125,50 @@ Every report figure is Python; OceanVal needs no R. The figures ggplot2 used to 
 `locations_map`, `mean_map`, `bias_map` (with `capped_bias`, whose csv is written whatever is shown) and `scatter` (detailed: all
 months and each month; concise: all together), `point_template.ipynb`'s `depth_locations_map`, the summary's `depth_matchup_map`,
 the gridded page's `regional_cycles`, `zonal_sections` and `density_scatter` (the density scatters, 2026-11-17: `gridded_plots.density_panels` bins and works out the boxes' text and lines, plotnine's `facet_wrap` shares the axes so each axis title is given once, the box reads r, Bias, RMSD, N, and it still returns the matplotlib figure; `tests/test_density_panels.py`) (each region's model and observations, then their bias, stacked with
-plotnine's composition; each colour bar's title is written across above a 90px bar, the name wrapped and the units on their own line,
-so the bars stay beside their row and inside the figure, and `zonal_height(n)` gives `max(2000, 450 × (regions + 1))` px for every set
+plotnine's composition; each colour bar is on the right as the maps' are, see below, and `zonal_height(n)` gives `max(2000, 450 × (regions + 1))` px for every set
 of regions, the template's `zonal_height`), and `comparison_regional.ipynb`'s `comparison_cycles`. `show(plot, width, height)` draws at 72 dpi, so a size
 in pixels is the page's. Units are `oceanval.unit_display.mathtext`. `tests/test_report_templates.py` fails if a template has
 `%%R`, `rpy2` or `library(` again.
+
+## Names and colour bars in the figures (2026-12-07, the user's rules)
+
+**One name per variable on every colour bar and axis.** A WOA23 nitrate page called its variable "nitrate concentration" (the
+recipe's lower-case `short_name`, on the scatter, zonal, profile and transect figures), "Nitrate concentration" (its `long_name`,
+on the maps) and "pelagic nitrogen nutrient" (the ERSEM model file's own `long_name`, on the maps at fixed depths, which open the
+matchup file and let nctoolkit label the bar). Now every figure label naming the variable comes from `oceanval/figure_labels.py`:
+`name(variable, long_name)` is `user_recipes.FIGURE_NAMES`' name for a built-in variable (sentence case; "concentration" for the
+nutrients, oxygen, iron and chlorophyll, "carbon biomass" for plankton and benthos, the carbon pools by their own names, never "sea
+water"), unless the user gave a `long_name` of their own, which is used in sentence case, as is a variable of their own's. The
+templates set `vv_figname` once (gridded, point and iron templates; `comparison_regional`/`comparison_spatial` per variable);
+`label(text, unit)` writes "Name (units)" (units by `unit_display.mathtext`; "1", none and "unknown unit" left out), `inside`
+gives the name within a label ("Observed nitrate concentration", "Spatial average pH": first letter lowered unless the first word
+is an acronym or formula), `sentence` capitalises without making pH "PH" (`transects` uses it), and `typeset` writes chlorophyll's
+*a* in italics and CO$_2$ (figures only, never a caption). Captions and text keep `short_name`/`long_name`. **Never label a figure
+from `short_name`/`long_name`/`vv_name` directly, nor let nctoolkit label a bar from a file's `long_name`: give every
+`pub_plot`/`panel_plot` of values `legend=figure_labels.label(...)`.** Every bias bar is "Model bias (units)". A new built-in
+variable needs a `FIGURE_NAMES` entry (`tests/test_figure_labels.py` fails without one).
+
+**A colour bar on the right is 80% as tall as the panels it belongs to, centred on them, its title on its right, rotated to read
+from top to bottom.** Bars along the bottom are left alone. Matplotlib bars (nctoolkit's `pub_plot`, whose bar is the axes' height,
+and `panel_plot`, whose shared bar is 80% of the grid's cells, not of the maps cartopy draws within them; `report_maps`' own) are
+made so by `oceanval/colour_bars.py`'s `bars_right(fig)`: it runs and freezes the layout engine, measures the parents
+(`cax._colorbar_info["parents"]`, `get_position(original=False)` after `apply_aspect`), places the bar and rotates its title
+(`va="bottom"`), wrapped by `wrap_title` to the maps' height with the "(units)" kept whole; a bar already at 270° is skipped, so it
+can run twice. `Figures.show()` runs it on every figure of the validation and comparison pages before the PNG is taken, and
+`figure_code._code` writes it (`BARS_CODE`) into the script of every `pub_plot`/`panel_plot` figure after `land_below()`, so the
+script still draws the page's figure pixel for pixel; `report_maps.seasonal_month_maps` and `bias_maps` call it themselves (their
+scripts call them). plotnine's bars are drawn by plotnine, not matplotlib: `_bar_theme()` puts the title on the right
+(`legend_title_position="right"`, `rotation=270`), and `plotnine_figures._drawn` (behind `sized`, `draw` and the window's
+`report_examples._plotnine`) draws a copy first to measure each component's panels, then sets its `legend_key_height` to
+`BAR_SHARE` (0.8) of their height and wraps its title along it, as plotnine gives a bar's length in points only (about 0.4 s more
+for a big heat map; a figure with no such bar is drawn once). `tests/test_colour_bars.py`, `tests/test_plotnine_figures.py`.
+Analyze and Compare simulations are not covered yet (the user's choice, 2026-12-07).
+
+The zonal mean sections through the water column (`plotnine_figures.zonal_sections`, 2026-12-07) are sized by the sections drawn:
+`zonal_height(n)` is `ZONAL_REGION_HEIGHT` (600 px at 1000 wide, each section wider than tall) for each, the full domain included,
+worked out in the page from `df_zonals.region.nunique()` (it was a fixed 2000 px floor written in by `__init__`, which stretched the
+full domain alone into tall strips). Each section is titled by its region only when regions were chosen; the full domain alone has
+no title, and its caption and gallery title do not say "for each region".
 
 ## Units (2026-11-17)
 

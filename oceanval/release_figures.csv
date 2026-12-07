@@ -20,3 +20,6 @@ point,strat_seasonal,Y
 point,strat_maps,Y
 point,strat_scatter,Y
 point,strat_table,Y
+point,iron_sampling,Y
+point,iron_profiles,Y
+point,iron_layer_maps,Y

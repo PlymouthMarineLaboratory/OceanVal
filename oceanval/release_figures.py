@@ -80,8 +80,10 @@ def not_released():
 # the figures of a page OceanVal did not have before the phased release (the
 # stratification page), which a concise report keeps: without them the page
 # would be empty. Its map of the casts is the detailed report's, as a point
-# page's map of the matchups is
-CONCISE_NEW_PAGES = ("strat_seasonal", "strat_maps", "strat_scatter", "strat_table")
+# page's map of the matchups is. Dissolved iron's own figures are kept too, as
+# they are what its page is for
+CONCISE_NEW_PAGES = ("strat_seasonal", "strat_maps", "strat_scatter", "strat_table",
+                     "iron_sampling", "iron_profiles", "iron_layer_maps")
 
 
 def detailed_only():

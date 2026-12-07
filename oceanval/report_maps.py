@@ -7,7 +7,6 @@ Each is one function of the netCDF it maps, so the report's figure code
 """
 
 import calendar
-import re
 
 import numpy as np
 
@@ -73,19 +72,12 @@ def seasonal_frames(ds_model, ds_obs):
     return df_model, df_obs, df_diff, xlim, ylim
 
 
-def unit_label(variable, unit):
-    """A monthly map's colour bar label: the unit only (°C for temperature),
-    with mathtext instead of html."""
-    unit_text = "°C" if variable == "temperature" else unit
-    unit_text = re.sub(r"<sup>(.*?)</sup>", r"$^{\1}$", unit_text)
-    unit_text = re.sub(r"<sub>(.*?)</sub>", r"$_{\1}$", unit_text)
-    return unit_text
-
-
-def seasonal_month_maps(ds_model, ds_obs, months, unit_text, divider = False, fixed_scale = False, global_grid = False):
+def seasonal_month_maps(ds_model, ds_obs, months, unit_text, divider = False, fixed_scale = False, global_grid = False,
+                        bias_text = None):
     """Draw the model, observation and difference maps of these months with panel_plot,
     from the nctoolkit DataSets of the monthly climatologies of a matchup's model and
-    observations. unit_text labels the colour bars (unit_label); fixed_scale puts the
+    observations. unit_text labels the model's and the observations' colour bars, and bias_text
+    the difference's (unit_text if not given); fixed_scale puts the
     model and observations on one range; global_grid draws the whole globe.
 
     divider draws a line under the difference maps, to separate them from the next months.
@@ -94,6 +86,7 @@ def seasonal_month_maps(ds_model, ds_obs, months, unit_text, divider = False, fi
     import matplotlib.pyplot as plt
     from oceanval.quiet_nc import nc
     from oceanval.map_land import land_below
+    from oceanval.colour_bars import bars_right
     from matplotlib.cm import ScalarMappable
     from matplotlib.colors import LinearSegmentedColormap, Normalize
     from matplotlib.lines import Line2D
@@ -223,7 +216,7 @@ def seasonal_month_maps(ds_model, ds_obs, months, unit_text, divider = False, fi
             shrink = 0.8,
             pad = 0.05,
         )
-        cb.ax.set_ylabel(unit_text)
+        cb.ax.set_ylabel(unit_text if i < 2 or bias_text is None else bias_text)
         colour_bars.append(cb)
 
     # panel_plot leaves white space round maps that keep their shape, so the axes are placed by
@@ -247,6 +240,8 @@ def seasonal_month_maps(ds_model, ds_obs, months, unit_text, divider = False, fi
             (width - margin_right + 0.15) / width, (y0 + 0.1 * map_height) / height,
             0.12 / width, 0.8 * map_height / height,
         ])
+    # each bar 80% as tall as its row of maps as drawn, its title reading down (oceanval.colour_bars)
+    bars_right(fig)
     fig.canvas.draw()
     renderer = fig.canvas.get_renderer()
     inverse = fig.transFigure.inverted()
@@ -276,6 +271,7 @@ def bias_maps(panels, limits, difference = None, difference_title = None):
     column, titled difference_title, with its own scale. Returns the figure."""
     import matplotlib.pyplot as plt
     from oceanval.quiet_nc import nc
+    from oceanval.colour_bars import bars_right
     from oceanval.map_land import land_below
 
     if difference is not None:
@@ -294,4 +290,6 @@ def bias_maps(panels, limits, difference = None, difference_title = None):
         # widen the figure to make room for the second colour bar
         width, height = fig.get_size_inches()
         fig.set_size_inches(width + 1.0, height)
+    # each colour bar 80% as tall as its maps, its title reading down (oceanval.colour_bars)
+    bars_right(fig)
     return fig

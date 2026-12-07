@@ -162,6 +162,49 @@ def test_the_code_of_a_map_puts_the_land_beneath_it(tmp_path):
     assert code.startswith("# Figure 4 on the page the page, in a test.\n")
     assert ".pub_plot(\"bias\", robust=True)" in code
     assert "def land_below(" in code and code.rstrip().endswith("plt.show()")
+    # then its colour bars as the page draws them (oceanval.colour_bars)
+    assert "def wrap_title(" in code and "def bars_right(" in code
+    assert code.index("\nland_below()") < code.index("\nbars_right()") < code.index("plt.show()")
+
+
+def test_the_code_of_a_figure_that_is_no_map_leaves_out_the_maps_steps(tmp_path):
+    figures = Figures(True, str(tmp_path / "figure_data"), "the page", "a test")
+    figures.call(draw, pd.DataFrame({"a": [1]}))
+    code = script_of(figures)
+    assert "bars_right" not in code and "land_below" not in code
+
+
+def _barred():
+    """A figure drawn as nctoolkit's pub_plot draws one: its colour bar as tall as the map, its
+    title reading up."""
+    fig = plt.figure(figsize=(6, 4))
+    ax = plt.subplot(1, 1, 1)
+    mesh = ax.pcolormesh(np.arange(20.0).reshape(4, 5))
+    ax.set_aspect("equal")
+    bar = plt.colorbar(mesh, fraction=0.03, pad=0.04)
+    bar.ax.set_ylabel("Model bias (mmol m$^{-3}$)")
+    return fig
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_shown_figures_have_their_colour_bars_as_the_report_draws_them(tmp_path, monkeypatch, on):
+    import IPython
+    import IPython.display
+
+    monkeypatch.setattr(plt, "show", lambda *a, **k: None)
+    monkeypatch.setattr(IPython, "get_ipython", lambda: object())
+    monkeypatch.setattr(IPython.display, "display", lambda value: None)
+    rotations = []
+    monkeypatch.setattr(figure_code, "_png", lambda fig: rotations.append(
+        [ax.yaxis.label.get_rotation() for ax in fig.axes if hasattr(ax, "_colorbar")]
+    ) or b"png")
+    figures = Figures(on, str(tmp_path / "figure_data"), "p", "a test")
+    fig = figures.call(_barred)
+    bar = [ax for ax in fig.axes if hasattr(ax, "_colorbar")][0]
+    figures.show(1)
+    assert bar.yaxis.label.get_rotation() == 270
+    # the picture the page keeps is taken once they are
+    assert rotations == ([[270.0]] if on else [])
 
 
 def test_the_figure_is_shown_with_its_button(tmp_path, monkeypatch):

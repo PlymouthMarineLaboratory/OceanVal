@@ -205,7 +205,7 @@ if available and show_locations_map:
 # the average model and observed value at each place, for data with no months
 if available and show_mean_map and "month" not in df.columns:
     from oceanval import plotnine_figures, unit_display
-    _fig = figures.call(plotnine_figures.sized, Of(plotnine_figures.mean_map, df, f"{layer_long.title()} {vv_name} ({unit_display.mathtext(unit)})".strip()),
+    _fig = figures.call(plotnine_figures.sized, Of(plotnine_figures.mean_map, df, figure_labels.label(vv_figname, unit)),
         1000, 700,
     )
     figures.show(i_figure)
@@ -272,7 +272,7 @@ if available:
     else:
         df_bias.to_csv(bias_out, index = False)
     if show_bias_map:
-        _fig = figures.call(plotnine_figures.sized, Of(plotnine_figures.bias_map, df_bias, bias_high, f"Bias in {layer_long} {vv_name} ({unit_display.mathtext(unit)})"),
+        _fig = figures.call(plotnine_figures.sized, Of(plotnine_figures.bias_map, df_bias, bias_high, figure_labels.label("Model bias", unit)),
             1000, 1200,
         )
         figures.show(i_figure)
@@ -299,7 +299,7 @@ if available and show_scatter:
 if not concise and available and show_scatter:
     from oceanval import plotnine_figures, unit_display
     _fig = figures.call(plotnine_figures.sized, Of(plotnine_figures.scatter,
-            df, f"Model {vv_name} ({unit_display.mathtext(unit)})", f"Observed {vv_name} ({unit_display.mathtext(unit)})",
+            df, figure_labels.label("Modelled " + figure_labels.inside(vv_figname), unit), figure_labels.label("Observed " + figure_labels.inside(vv_figname), unit),
         ),
         1000, 1200,
     )
@@ -324,7 +324,7 @@ if available and show_scatter:
 if concise and available and show_scatter:
     from oceanval import plotnine_figures, unit_display
     _fig = figures.call(plotnine_figures.sized, Of(plotnine_figures.scatter,
-            df, f"Model {vv_name} ({unit_display.mathtext(unit)})", f"Observed {vv_name} ({unit_display.mathtext(unit)})",
+            df, figure_labels.label("Modelled " + figure_labels.inside(vv_figname), unit), figure_labels.label("Observed " + figure_labels.inside(vv_figname), unit),
             by_month = False, base_size = 14,
         ),
         600, 500,

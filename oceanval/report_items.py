@@ -39,14 +39,16 @@ EVERY_PAGE = "*"
 # depths (a point or gridded matchup through the water column).
 # And what the variable and dataset allow (oceanval.option_profiles): seasonal
 # is also false for observations of one annual value (GLODAP), series is for
-# months of many years (not a climatology), flux is for a flux per area (which
+# months of many years (not a climatology), in a matchup of more than one year
+# (its years, or more than 12 time steps), flux is for a flux per area (which
 # has a total over the cells), and totals is for a flux, or a concentration
 # through the water column (an inventory)
 # stratification is a stratification matchup (whose page is its own, of the
 # measures of each cast: oceanval.stratification), and values any other point
-# matchup, whose page is of the values matched.
+# matchup, whose page is of the values matched. iron is a dissolved iron matchup
+# (its page is a point page with figures of its own: data/iron_template.ipynb).
 WHEN = ("seasonal", "subregions", "vertical", "transect", "all_layer", "gridded", "depths",
-        "series", "flux", "totals", "stratification", "values")
+        "series", "flux", "totals", "stratification", "values", "iron")
 
 Item = namedtuple("Item", ["id", "page", "label", "text", "when"])
 
@@ -124,6 +126,15 @@ ITEMS = [
          "Bias, RMSD and correlation in each depth range.", ("all_layer", "values")),
     Item("point_profiles", POINT, "Mean profiles",
          "The mean of the model and the observations in each depth range.", ("all_layer", "values")),
+    # a dissolved iron matchup's page (data/iron_template.ipynb), after the point page's own
+    Item("iron_sampling", POINT, "When the observations were taken",
+         "The number of observations each year, by source, and in each calendar month, by hemisphere.", ("iron",)),
+    Item("iron_profiles", POINT, "Regional median profiles",
+         "The median of the model and the observations at each depth, and their 25-75 % range, in each ocean "
+         "region, the shelf left out.", ("iron",)),
+    Item("iron_layer_maps", POINT, "Depth-layer maps",
+         "The median of the observations and of the model in each 2° cell of four depth layers, on a log scale, "
+         "the shelf left out.", ("iron",)),
     # a stratification matchup's page (oceanval.stratification)
     Item("strat_locations_map", POINT, "Map of the casts",
          "Where the casts compared with the model are (the detailed report only).", ("stratification",)),

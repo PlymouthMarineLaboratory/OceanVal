@@ -161,6 +161,10 @@ def _recipe_obs_variable(variable, recipe, cwd=None):
         from oceanval.hansell import VARIABLES
 
         return VARIABLES[found["hansell_variable"]][0]
+    if found.get("geotraces_variable"):
+        from oceanval.iron import VARIABLES
+
+        return VARIABLES[found["geotraces_variable"]]
     if found.get("nsbs_variable"):
         from oceanval.nsbs import VARIABLES
 

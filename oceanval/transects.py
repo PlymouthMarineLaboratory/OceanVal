@@ -523,7 +523,9 @@ def unit_text(path, variable):
 
 
 def _label(name, unit):
-    name = name[:1].upper() + name[1:]
+    from oceanval.figure_labels import sentence
+
+    name = sentence(name)
     return f"{name} ({unit})" if unit else name
 
 
@@ -539,9 +541,11 @@ def months_plot(frame, transect, unit, name, log=False):
     """The plotnine plot of plot_months (plotnine_figures.transect_months)."""
     from oceanval import plotnine_figures as pf
 
+    from oceanval.figure_labels import sentence
+
     position_label, labels = _position_axis(transect)
     return pf.transect_months(frame, direction(transect) == "north-south", position_label, labels,
-                              name[:1].upper() + name[1:], unit, log=log)
+                              sentence(name), unit, log=log)
 
 
 def plot_months(frame, transect, unit, name, log=False):
@@ -579,8 +583,10 @@ def section_plot(frame, transect, unit, name, log=False, contours=None):
     """The plotnine plot of plot_section (plotnine_figures.transect_section)."""
     from oceanval import plotnine_figures as pf
 
+    from oceanval.figure_labels import sentence
+
     position_label, labels = _position_axis(transect)
-    return pf.transect_section(frame, position_label, labels, name[:1].upper() + name[1:], unit, log=log,
+    return pf.transect_section(frame, position_label, labels, sentence(name), unit, log=log,
                                contours=contours)
 
 

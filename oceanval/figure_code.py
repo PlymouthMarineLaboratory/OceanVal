@@ -24,6 +24,7 @@ import sys
 
 import numpy as np
 
+from oceanval.colour_bars import BARS_CODE, bars_right
 from oceanval.map_land import LAND_CODE
 
 COPY_LABEL = "Copy code to reproduce figure"
@@ -167,7 +168,8 @@ def _indent(text):
 def _code(*blocks):
     """The blocks of a script, each a line or lines, as one script. Empty
     blocks are left out. A script drawing nctoolkit maps ends by putting their
-    land beneath the data, with the lakes as water (see oceanval.map_land)."""
+    land beneath the data, with the lakes as water (see oceanval.map_land), and
+    their colour bars as the report draws them (see oceanval.colour_bars)."""
     blocks = [block for block in blocks if block]
     if any(re.search(r"\b(pub_plot|panel_plot)\(", block) for block in blocks):
         blocks += [
@@ -175,6 +177,9 @@ def _code(*blocks):
             "# with the lakes drawn as water",
             LAND_CODE,
             "land_below()",
+            "# each colour bar on the right 80% as tall as its maps, its title reading down",
+            BARS_CODE,
+            "bars_right()",
         ]
     return "\n".join(blocks) + "\n"
 
@@ -317,6 +322,11 @@ class Figures:
         if self.on:
             figure = plt.gcf() if fig is None else fig
             record = self._records.pop(id(figure), (None, None))[1]
+        # every colour bar on the right as the report draws them (oceanval.colour_bars); the
+        # script of a map does the same (_code), and that of any other figure has none to change
+        shown = fig if fig is not None else (plt.gcf() if plt.get_fignums() else None)
+        if shown is not None:
+            bars_right(shown)
         if record is None or get_ipython() is None:
             if fig is None:
                 plt.show()

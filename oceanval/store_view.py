@@ -164,7 +164,7 @@ def _box_of_file(path, kind):
         return _looked_at[key]
     box = None
     try:
-        if kind in ("glodapv3", "hansell", "nsbs"):
+        if kind in ("glodapv3", "hansell", "nsbs", "geotraces"):
             import pandas as pd
 
             found = pd.read_csv(path, usecols=["lon", "lat"])
@@ -221,15 +221,15 @@ def _stored(row, held, extent=True):
     not extent, as the files are read for it), the text shown when all its years
     are held (None if they are not) and whether it is complete."""
     area = _extent if extent else (lambda pieces: None)
-    if row["point"] and row["recipe"] in ("glodapv3", "hansell", "nsbs"):
+    if row["point"] and row["recipe"] in ("glodapv3", "hansell", "nsbs", "geotraces"):
         # the whole globe and every year of the variable, in one piece: complete once held
         mine = [p for p in held if p["kind"] == row["recipe"] and p["variable"] == row["name"]]
         if not mine:
             return None, None, None, None, False
-        if row["recipe"] in ("hansell", "nsbs"):
-            from oceanval import hansell, nsbs
+        if row["recipe"] in ("hansell", "nsbs", "geotraces"):
+            from oceanval import hansell, iron, nsbs
 
-            first, last = (hansell if row["recipe"] == "hansell" else nsbs).YEARS[row["name"]]
+            first, last = {"hansell": hansell, "nsbs": nsbs, "geotraces": iron}[row["recipe"]].YEARS[row["name"]]
             years = f"{first}–{last}" if first != last else str(first)
         else:
             years = "1972–2023"

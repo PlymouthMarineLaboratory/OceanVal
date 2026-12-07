@@ -175,6 +175,25 @@ def test_the_regions_of_the_zonal_sections_have_a_row_each():
     # one stack of every row, so each region is as tall as the next
     plots = _plots(pf.zonal_sections(_sections(("Full domain", "Atlantic", "Pacific")), "oxygen", UNIT))
     assert len(plots) == 6
+    # each region is named above its sections
+    titles = [plot.labels.get("title", None) for plot in plots]
+    assert [x for x in titles if x] == ["Full domain", "Atlantic", "Pacific"]
+
+
+def test_the_zonal_sections_of_the_full_domain_alone_are_not_titled_and_wider_than_tall():
+    # with no regions chosen there is no "Full domain" to name, and the figure is sized for one section, not
+    # stretched to a fixed height (it was 2000 pixels, its sections tall thin strips)
+    plots = _plots(pf.zonal_sections(_sections(("Full domain",)), "oxygen", UNIT))
+    assert not any(plot.labels.get("title", None) for plot in plots)
+    height = pf.zonal_height(1)
+    assert height == pf.ZONAL_REGION_HEIGHT
+    figure = pf.show(pf.zonal_sections(_sections(("Full domain",)), "Oxygen", UNIT), 1000, height)
+    figure.canvas.draw()
+    panels = [ax for ax in figure.axes if ax.get_label() != "<colorbar>" and ax.collections]
+    assert len(panels) == 3
+    for ax in panels:
+        box = ax.get_window_extent()
+        assert box.width > box.height
 
 
 @pytest.fixture(autouse=True)
@@ -195,18 +214,57 @@ def test_each_figure_is_drawn_at_its_size(name):
 
 def test_the_zonal_sections_colour_bars_are_within_the_figure():
     # the global set (five regions and the full domain), at the height the report gives it: the bars and their
-    # titles, written across, are inside the figure, not off its right edge
+    # titles, beside them, are inside the figure, not off its right edge
     regions = ["Full domain", "Atlantic", "North Atlantic", "Pacific", "Indian", "Southern Ocean"]
-    height = pf.zonal_height(len(regions) - 1)
-    assert height == 2700
+    height = pf.zonal_height(len(regions))
+    assert height == 3600
     figure = pf.show(pf.zonal_sections(_sections(regions), "nitrate concentration", UNIT), 1000, height)
     # drawn first, so the legends are where they are put (before, their boxes sit at 0, 0)
     figure.canvas.draw()
     box = figure.get_tightbbox(figure.canvas.get_renderer())
     assert box.x0 >= -1 / 72 and box.y0 >= -1 / 72
     assert box.x1 * 72 <= 1000 + 1 and box.y1 * 72 <= height + 1
-    assert pf._bar_title("nitrate concentration", UNIT) == f"nitrate\nconcentration\n({UNIT})"
-    assert pf._bar_title("Bias", "") == "Bias"
+    # one title, "name (units)", as the maps' are: wrapped along the bar when it is drawn
+    assert pf._bar_title("Nitrate concentration", UNIT) == f"Nitrate concentration ({UNIT})"
+    assert pf._bar_title("Model bias", "") == "Model bias"
+
+
+@pytest.mark.parametrize("name", HEAT_FIGURES)
+def test_each_colour_bar_is_80_percent_as_tall_as_its_panels_with_its_title_reading_down(name):
+    # as the maps' are (oceanval.colour_bars): the bar centred on the row of panels beside it,
+    # its title on its right, rotated to read from top to bottom
+    from matplotlib.collections import QuadMesh
+    from matplotlib.text import Text
+
+    make, width, height = FIGURES[name]
+    figure = pf.show(make(), width, height)
+    figure.canvas.draw()
+    renderer = figure.canvas.get_renderer()
+    panels = [ax.get_window_extent(renderer) for ax in figure.axes]
+    bars = []
+    for mesh in figure.findobj(QuadMesh):
+        points = mesh.get_transform().transform(mesh.get_coordinates().reshape(-1, 2))
+        bars.append((points[:, 1].min(), points[:, 1].max(), points[:, 0].max()))
+    assert len(bars) >= 2
+    for low, high, right in bars:
+        middle = (low + high) / 2
+        row = [box for box in panels if box.y0 <= middle <= box.y1]
+        top, bottom = max(box.y1 for box in row), min(box.y0 for box in row)
+        assert (high - low) / (top - bottom) == pytest.approx(pf.BAR_SHARE, abs=0.02)
+        assert middle == pytest.approx((top + bottom) / 2, abs=3)
+    titles = [text for text in figure.findobj(Text) if text.get_rotation() == 270 and text.get_text()]
+    assert len(titles) == len(bars)
+    assert min(text.get_window_extent(renderer).x0 for text in titles) >= max(right for _, _, right in bars)
+
+
+def test_a_figure_without_a_colour_bar_on_the_right_is_drawn_once(monkeypatch):
+    from plotnine import ggplot
+
+    drawn = []
+    real = ggplot.draw
+    monkeypatch.setattr(ggplot, "draw", lambda self, *a, **k: drawn.append(True) or real(self, *a, **k))
+    pf.sized(FIGURES["total_series"][0](), 800, 380)
+    assert len(drawn) == 1
 
 
 @pytest.mark.parametrize("name", ["locations_map", "mean_map", "bias_map", "depth_locations_map", "depth_matchup_map"])

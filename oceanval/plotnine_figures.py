@@ -42,10 +42,14 @@ LINES = {"Observations": OBS, "Model": MODEL}
 # as on the page's maps (nctoolkit's pub_plot)
 VALUE_COLOURS = "viridis"
 BIAS_COLOURS = "RdBu_r"
-# a colour bar's length and width (pixels) and the characters on a line of its title
+# a colour bar's width (points), its length before it is fitted to its panels (_drawn), the size of
+# its title and the characters on a line of the title until then
 BAR_LENGTH = 90
 BAR_WIDTH = 10
-BAR_TITLE_WIDTH = 16
+BAR_TITLE_SIZE = 9
+BAR_TITLE_WIDTH = 30
+# a colour bar on the right is this share of its panels' height (as oceanval.colour_bars makes the maps')
+BAR_SHARE = 0.8
 
 
 def theme_oceanval(base_size=10):
@@ -83,12 +87,71 @@ def _line_legend(colours=None):
 
 
 def _bar_theme():
-    """A colour bar beside its panels: its title written across above it, a bar
-    short enough to sit beside a row of panels."""
+    """A colour bar on the right of its panels, its title on its right, rotated to read from top
+    to bottom, as the maps' are (oceanval.colour_bars). _drawn makes the bar BAR_SHARE of the
+    panels' height."""
     from plotnine import element_text, theme
 
-    return theme(legend_title=element_text(ha="left", size=9), legend_key_height=BAR_LENGTH,
-                 legend_key_width=BAR_WIDTH)
+    return theme(legend_title=element_text(size=BAR_TITLE_SIZE, rotation=270, ha="center", va="center"),
+                 legend_title_position="right", legend_key_height=BAR_LENGTH, legend_key_width=BAR_WIDTH)
+
+
+def _components(plot):
+    """The ggplots of plot: plot itself, or every one of a composition, in order."""
+    if _is_composition(plot):
+        return [one for item in plot.items for one in _components(item)]
+    return [plot]
+
+
+def _side_bar(plot):
+    """Whether the ggplot plot has a colour bar on the right with its title beside it (_bar_theme)."""
+    themeables = getattr(getattr(plot, "theme", None), "themeables", {})
+    found = themeables.get("legend_title_position") if hasattr(themeables, "get") else None
+    return found is not None and found.properties.get("value") == "right"
+
+
+def _wrap_bar_title(plot, width):
+    """Wrap the title of the ggplot plot's fill colour bar to lines of width characters."""
+    from oceanval.colour_bars import wrap_title
+
+    for scale in plot.scales:
+        if "fill" in scale.aesthetics and isinstance(scale.name, str):
+            scale.name = wrap_title(scale.name, width)
+
+
+def _drawn(plot, size):
+    """The matplotlib figure of plot (or a composition), drawn with the theme size (its
+    figure_size, and dpi): each colour bar on the right (_bar_theme) BAR_SHARE as tall as its
+    panels, and its title wrapped along it. plotnine gives a bar's length in points only, so a
+    copy is drawn first to measure the panels."""
+    import copy
+
+    import matplotlib.pyplot as plt
+    from plotnine import theme
+
+    def themed(one):
+        return one & size if _is_composition(one) else one + size
+
+    plot = copy.deepcopy(plot)
+    if any(_side_bar(one) for one in _components(plot)):
+        for one in _components(plot):
+            if _side_bar(one):
+                _wrap_bar_title(one, BAR_TITLE_WIDTH)
+        trial = themed(copy.deepcopy(plot))
+        figure = trial.draw()
+        figure.canvas.draw()
+        heights = []
+        for one in _components(trial):
+            boxes = [ax.get_window_extent() for ax in (getattr(one, "axs", None) or [])]
+            heights.append(
+                (max(box.y1 for box in boxes) - min(box.y0 for box in boxes)) * 72 / figure.dpi if boxes else None
+            )
+        plt.close(figure)
+        for one, height in zip(_components(plot), heights):
+            if height and _side_bar(one):
+                one.theme = one.theme + theme(legend_key_height=round(BAR_SHARE * height))
+                _wrap_bar_title(one, max(12, int(height / (0.55 * BAR_TITLE_SIZE))))
+    return themed(plot).draw()
 
 
 def draw(plot, size):
@@ -97,8 +160,7 @@ def draw(plot, size):
     plt.show() shows it (once)."""
     from plotnine import theme
 
-    sized = theme(figure_size=size)
-    figure = (plot & sized if _is_composition(plot) else plot + sized).draw()
+    figure = _drawn(plot, theme(figure_size=size))
     _keep_open(figure)
     return figure
 
@@ -189,10 +251,7 @@ def sized(plot, width, height):
     pixels, open in pyplot for the page's plt.show() (see show)."""
     from plotnine import theme
 
-    plot = plot & theme(figure_size=(width / 72, height / 72), dpi=72) if _is_composition(plot) else (
-        plot + theme(figure_size=(width / 72, height / 72), dpi=72)
-    )
-    figure = plot.draw()
+    figure = _drawn(plot, theme(figure_size=(width / 72, height / 72), dpi=72))
     _keep_open(figure)
     return figure
 
@@ -581,12 +640,8 @@ def _rectangles(df, x="lat", y="depth"):
 
 
 def _bar_title(name, units):
-    """A colour bar's title, written across: name wrapped to a few words a line,
-    then the units (mathtext, never wrapped) on a line of their own."""
-    import textwrap
-
-    lines = textwrap.wrap(name, BAR_TITLE_WIDTH) or [name]
-    return "\n".join(lines + ([f"({units})"] if units else []))
+    """A colour bar's title, name (units), as the maps' are: _drawn wraps it along the bar."""
+    return f"{name} ({units})" if units else name
 
 
 def _label_title(label):
@@ -659,32 +714,37 @@ def _latitudes(values):
     return _degrees(values, "N", "S")
 
 
-# the zonal sections' height for each region (and the full domain): two rows of panels, the region's title and axes
-ZONAL_REGION_HEIGHT = 450
+# the zonal sections' height for each section drawn (the full domain, and each region): two rows of panels, the
+# region's title and axes, so at 1000 pixels wide each section is wider than tall
+ZONAL_REGION_HEIGHT = 600
 
 
-def zonal_height(n_regions):
-    """The height (pixels) of the zonal sections of n_regions regions and the full domain."""
-    return max(2000, ZONAL_REGION_HEIGHT * (n_regions + 1))
+def zonal_height(n_sections):
+    """The height (pixels) of the zonal sections of n_sections sections: the full
+    domain alone, or it and each region."""
+    return ZONAL_REGION_HEIGHT * max(1, int(n_sections))
 
 
 def zonal_sections(df_zonals, name, units):
     """The gridded page's zonal mean sections through the water column of each
     region (df_zonals: lat, depth, value, variable "Model"/"Observation",
     region): paired_heat's model and observations side by side, then their bias,
-    for each region in turn, stacked."""
+    for each region in turn, stacked, each titled by its region (the full domain
+    alone is not titled)."""
     from plotnine import scale_x_continuous, scale_y_reverse
 
     parts = []
-    for region in dict.fromkeys(df_zonals.region):
+    regions = list(dict.fromkeys(df_zonals.region))
+    for region in regions:
         data = df_zonals[df_zonals.region == region].dropna()
         wide = data.pivot_table(index=["lat", "depth"], columns="variable", values="value").reset_index()
         wide = wide.dropna(subset=["Model", "Observation"]).assign(value=lambda x: x.Model - x.Observation)
         parts.append(paired_heat(
             _rectangles(data.rename(columns={"variable": "panel"})), _rectangles(wide),
-            value_title=_bar_title(name, units), bias_title=_bar_title("Bias", units),
+            value_title=_bar_title(name, units), bias_title=_bar_title("Model bias", units),
             scales=[scale_y_reverse(), scale_x_continuous(labels=_latitudes)], labels=("", "Depth (m)"),
-            title=region,
+            # titled by region only when there are regions: the full domain alone needs no name
+            title=region if len(regions) > 1 else None,
         ))
     # one stack of every row, so each region has the same height (stacking stacks would give the first
     # region's two rows a share each and each later region's two one share between them)
@@ -756,6 +816,158 @@ def profiles(depths, lines, label, title=None):
     plot += facet_wrap("panel", ncol=min(len(panels), 4), scales="free_x")
     plot += labs(x=label, y="Depth" if named else "Depth (m)", title=title or "")
     return plot + theme_oceanval() + _line_legend()
+
+
+# ---- dissolved iron's page (data/iron_template.ipynb) ----
+
+# the depth bins (m) of the regional profiles, and the fewest values a bin's quartiles are shown for
+IRON_DEPTHS = (0, 25, 50, 100, 150, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 4000, 6000)
+IRON_MIN_VALUES = 10
+# the deepest a profile is drawn to (m)
+IRON_PROFILE_DEPTH = 5000
+# the layers of the maps (after Aumont et al. 2015, with 50-200 m added), and their cells (degrees)
+IRON_LAYERS = (("0–50 m", 0, 50), ("50–200 m", 50, 200), ("200–1000 m", 200, 1000), ("1000 m–bottom", 1000, None))
+IRON_CELL = 2
+
+
+# the colours of the sources, and of the hemispheres, of the figure of when the observations were taken
+IRON_SOURCES = {"Tagliabue 2015": "#00b894", "GEOTRACES IDP2025": "#257de0"}
+HEMISPHERES = {"Northern Hemisphere": "#257de0", "Southern Hemisphere": "#f47230"}
+
+
+def iron_sampling(df):
+    """When the observations were taken: the number of values each year, by source (a
+    stacked bar a year), and in each calendar month, by hemisphere (a bar each), side by
+    side. df has lat, year, month and source (oceanval.iron.save_sampling's)."""
+    from plotnine import (aes, element_blank, geom_col, ggplot, labs, position_dodge, scale_fill_manual,
+                          scale_x_continuous, theme)
+    from plotnine.composition import Beside
+
+    sources = [x for x in IRON_SOURCES if x in set(df.source)] + sorted(set(df.source) - set(IRON_SOURCES))
+    colours = {x: IRON_SOURCES.get(x, MUTED) for x in sources}
+    years = df.groupby(["year", "source"]).size().reset_index(name="n")
+    # the first source at the foot of each bar
+    years["source"] = pd.Categorical(years.source, sources[::-1])
+    by_year = ggplot(years, aes("year", "n", fill="source")) + geom_col(width=0.8)
+    by_year += scale_fill_manual(values=colours, breaks=sources, name="")
+    by_year += labs(x="", y="Measurements per year", title="Measurements per year, by source")
+    by_year += theme_oceanval() + theme(legend_position="top", legend_title=element_blank())
+
+    hemisphere = np.where(df.lat.to_numpy(float) >= 0, "Northern Hemisphere", "Southern Hemisphere")
+    months = (
+        df.assign(hemisphere=hemisphere).groupby(["month", "hemisphere"]).size().reset_index(name="n")
+    )
+    months["hemisphere"] = pd.Categorical(months.hemisphere, list(HEMISPHERES))
+    by_month = ggplot(months, aes("month", "n", fill="hemisphere"))
+    by_month += geom_col(position=position_dodge(width=0.8), width=0.8)
+    by_month += scale_fill_manual(values=HEMISPHERES, breaks=list(HEMISPHERES), name="")
+    by_month += scale_x_continuous(breaks=list(range(1, 13)), labels=list("JFMAMJJASOND"))
+    by_month += labs(x="", y="Measurements", title="Calendar month of sampling")
+    by_month += theme_oceanval() + theme(legend_position="top", legend_title=element_blank())
+    return Beside([by_year, by_month])
+
+
+def iron_profile_frame(df, regions):
+    """The median and quartiles of the observations and the model in each of IRON_DEPTHS'
+    bins, region by region: a frame of region, name ("Observations", "Model"), depth (the
+    bin's middle), low, median, high and n (the region's values), bins with fewer than
+    IRON_MIN_VALUES values left out. df has depth, observation, model and region."""
+    edges = np.asarray(IRON_DEPTHS, dtype="float64")
+    middles = 0.5 * (edges[1:] + edges[:-1])
+    frames = []
+    for region in regions:
+        group = df[df.region == region]
+        if group.empty:
+            continue
+        cut = pd.cut(group.depth, edges, right=False)
+        counts = group.groupby(cut, observed=False).size().to_numpy()
+        enough = (counts >= IRON_MIN_VALUES) & (middles <= IRON_PROFILE_DEPTH)
+        if not enough.any():
+            continue
+        for name, column in (("Observations", "observation"), ("Model", "model")):
+            quartiles = group.groupby(cut, observed=False)[column].quantile([0.25, 0.5, 0.75]).unstack()
+            frames.append(pd.DataFrame({
+                "region": region, "name": name, "depth": middles[enough],
+                "low": quartiles[0.25].to_numpy()[enough], "median": quartiles[0.5].to_numpy()[enough],
+                "high": quartiles[0.75].to_numpy()[enough], "n": len(group),
+            }))
+    if not frames:
+        return pd.DataFrame(columns=["region", "name", "depth", "low", "median", "high", "n"])
+    return pd.concat(frames, ignore_index=True)
+
+
+def iron_profiles(df, regions, label):
+    """Dissolved iron's regional profiles: in each of regions (a panel each, 4 to a row,
+    on one depth axis), the median of the observations and of the model at each depth
+    (a line) and their 25-75 % range (a band), depth downwards. df has depth,
+    observation, model and region (oceanval.iron_regions)."""
+    from plotnine import (aes, coord_flip, facet_wrap, geom_line, geom_ribbon, ggplot, labs, scale_fill_manual,
+                          scale_x_reverse)
+
+    frame = iron_profile_frame(df, regions)
+    titles = {region: f"{region} (n={n:,})" for region, n in frame.groupby("region", sort=False).n.first().items()}
+    frame = frame.assign(
+        panel=pd.Categorical(frame.region.map(titles), [titles[r] for r in regions if r in titles]),
+        name=pd.Categorical(frame.name, list(LINES)),
+    )
+    plot = ggplot(frame, aes("depth", group="name"))
+    plot += geom_ribbon(aes(ymin="low", ymax="high", fill="name"), alpha=0.25)
+    plot += geom_line(aes(y="median", colour="name"), size=0.8)
+    plot += scale_fill_manual(values=LINES, breaks=list(LINES), name="")
+    plot += scale_x_reverse()
+    plot += coord_flip()
+    plot += facet_wrap("panel", ncol=min(4, max(1, len(titles))))
+    plot += labs(x="Depth (m)", y=label)
+    return plot + theme_oceanval() + _line_legend()
+
+
+def iron_layer_frame(df, cell=IRON_CELL):
+    """The median of the observations and of the model in each cell (degrees) of each
+    of IRON_LAYERS: a frame of layer, name, lon and lat (the cell's middle), value,
+    values (the layer's number of values), cells (its cells with values) and median
+    (the median of all its values). Never interpolated: a cell without values has none."""
+    frames = []
+    for layer, top, bottom in IRON_LAYERS:
+        group = df[(df.depth >= top) & ((df.depth < bottom) if bottom is not None else True)]
+        if group.empty:
+            continue
+        ix = np.floor((group.lon.to_numpy(float) + 180) / cell).clip(0, 360 // cell - 1)
+        iy = np.floor((group.lat.to_numpy(float) + 90) / cell).clip(0, 180 // cell - 1)
+        for name, column in (("Observations", "observation"), ("Model", "model")):
+            medians = group[column].groupby([iy, ix]).median()
+            frames.append(pd.DataFrame({
+                "layer": layer, "name": name,
+                "lon": -180 + (medians.index.get_level_values(1).to_numpy() + 0.5) * cell,
+                "lat": -90 + (medians.index.get_level_values(0).to_numpy() + 0.5) * cell,
+                "value": medians.to_numpy(), "values": len(group), "cells": len(medians),
+                "median": float(group[column].median()),
+            }))
+    if not frames:
+        return pd.DataFrame(columns=["layer", "name", "lon", "lat", "value", "values", "cells", "median"])
+    return pd.concat(frames, ignore_index=True)
+
+
+def iron_layer_maps(df, name, units, cell=IRON_CELL):
+    """Dissolved iron in each of IRON_LAYERS (a row each): the median of the observations
+    and of the model at the same samples in each cell (iron_layer_frame), side by side, on
+    one log scale, titled name (units, mathtext). df has lon, lat, depth, observation and model."""
+    from plotnine import aes, coord_fixed, facet_wrap, geom_tile, ggplot, theme, theme_gray
+
+    frame = iron_layer_frame(df, cell)
+    panels = []
+    for (layer, side), group in frame.groupby(["layer", "name"], sort=False):
+        panels.append((layer, side, f"{layer}, {side.lower()}: median {group['median'].iloc[0]:.2f}"))
+    titles = {(layer, side): title for layer, side, title in panels}
+    frame = frame.assign(panel=pd.Categorical(
+        [titles[key] for key in zip(frame.layer, frame.name)], [title for _, _, title in panels]
+    ))
+    plot = ggplot() + _land_layer([-179.5, 179.5], [-89.5, 89.5], "#999999")
+    plot += geom_tile(frame, aes("lon", "lat", fill="value"), width=cell, height=cell)
+    plot += _value_scale(frame.value, _bar_title(name, units), log=True)
+    plot += coord_fixed(ratio=1, xlim=(-180, 180), ylim=(-90, 90), expand=False)
+    plot += facet_wrap("panel", ncol=2)
+    plot += theme_gray(base_size=12)
+    return plot + _no_axes() + [_bar_theme(), theme(panel_spacing=0.02)]
 
 
 def total_series(times, model, obs, label, references=(), monthly=True):
@@ -831,9 +1043,11 @@ def hovmoller(times, lat, obs, model, diff, label, log=False, monthly=True, titl
     else:
         breaks = _year_breaks(times)
         x_scale = scale_x_continuous(breaks=breaks, labels=[str(y) for y in breaks])
+    from oceanval.figure_labels import inside
+
     name, units = _split_label(label)
-    value_title = _bar_title(f"log10 {name}" if log else name, units)
-    bias_title = _bar_title("log10(model / observation)", "") if log else _bar_title("Bias", units)
+    value_title = _bar_title(f"log10 {inside(name)}" if log else name, units)
+    bias_title = _bar_title("log10(model / observation)", "") if log else _bar_title("Model bias", units)
     wide = (not monthly) and times.size > 36
     return paired_heat(
         values, cells(diff), value_title=value_title, bias_title=bias_title,
@@ -892,7 +1106,7 @@ def transect_section(frame, position_label, position_labels, name, unit, log=Fal
             lines["panel"] = pd.Categorical(lines.panel, PAIR)
             layers.append(geom_path(lines, aes("x", "y", group="group"), colour=INK, size=0.5, inherit_aes=False))
     return paired_heat(
-        values, cells("bias"), value_title=_bar_title(name, unit), bias_title=_bar_title("Bias", unit),
+        values, cells("bias"), value_title=_bar_title(name, unit), bias_title=_bar_title("Model bias", unit),
         scales=[scale_x_continuous(breaks=breaks_extended(n=4), labels=position_labels), scale_y_reverse()],
         labels=(position_label, "Depth (m)"), log=log, background=LAND, layers=layers,
     )
@@ -925,6 +1139,6 @@ def transect_months(frame, north_south, position_label, position_labels, name, u
         scales = [scale_x_continuous(labels=position_labels), scale_y_reverse(breaks=steps, labels=names)]
         labels = (position_label, "Month")
     return paired_heat(
-        values, cells("bias"), value_title=_bar_title(name, unit), bias_title=_bar_title("Bias", unit),
+        values, cells("bias"), value_title=_bar_title(name, unit), bias_title=_bar_title("Model bias", unit),
         scales=scales, labels=labels, ncol=2 if north_south else 1, log=log, background=LAND,
     )

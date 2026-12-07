@@ -120,10 +120,13 @@ if not concise and wanted("monthly_maps"):
     seasonal_periods = [x for x in seasonal_periods if set(x) & set(df_model.month)]
     # the monthly maps of each group of months (oceanval.report_maps)
     from oceanval import report_maps
+    # the bars name the variable as every figure of the page does (oceanval.figure_labels)
+    seasonal_unit = "°C" if variable == "temperature" else model_unit
     for i, months in enumerate(seasonal_periods):
         _fig = figures.call(
             report_maps.seasonal_month_maps, ds_model, ds_obs, list(months),
-            report_maps.unit_label(variable, model_unit),
+            figure_labels.label(vv_figname, seasonal_unit),
+            bias_text = figure_labels.label("Model bias", seasonal_unit),
             divider = i < len(seasonal_periods) - 1,
             fixed_scale = "fixed_scale_value" == "True",
             global_grid = bool(global_grid),
