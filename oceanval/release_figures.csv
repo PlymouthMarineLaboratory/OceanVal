@@ -1,11 +1,11 @@
 Kind,Figure name,In release
-point,strat_locations_map,Y
-point,strat_seasonal,Y
-point,strat_maps,Y
-point,strat_scatter,Y
-point,strat_table,Y
-point,iron_sampling,Y
-point,iron_profiles,Y
-point,iron_layer_maps,Y
-variable,stratification,Y
-variable,iron,Y
+point,strat_locations_map,N
+point,strat_seasonal,N
+point,strat_maps,N
+point,strat_scatter,N
+point,strat_table,N
+point,iron_sampling,N
+point,iron_profiles,N
+point,iron_layer_maps,N
+variable,stratification,N
+variable,iron,N
