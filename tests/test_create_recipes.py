@@ -853,9 +853,11 @@ def test_the_catalogue_matches_the_published_example():
         recipe = keywords["recipe"]
         published.append((recipe.keys[0].value, recipe.values[0].value))
 
+    # the website has the datasets of this release: not those of a variable release_figures.csv hides
     catalogue = [
         (entry["variable"], entry["recipe"])
         for entry in RECIPE_CATALOGUE + POINT_RECIPE_CATALOGUE
+        if released(entry["variable"])
     ]
     assert catalogue == published
 

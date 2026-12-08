@@ -191,9 +191,10 @@ class TestTheRecipe:
         entry = [e for e in create_recipes.POINT_RECIPE_CATALOGUE if e["recipe"] == "nsbs"][0]
         assert entry["fixed_point_time_res"] == ("month",)
         assert recipes_gui._time_res_label(entry["fixed_point_time_res"]) == "Month"
-        # only the North Sea Benthos Survey, and stratification (by the day of each cast), are matched without a choice
+        # only the North Sea Benthos Survey, stratification (by the day of each cast) and dissolved iron (by month,
+        # its compilation's years being too few) are matched without a choice
         assert [(e["variable"], e["recipe"]) for e in create_recipes.POINT_RECIPE_CATALOGUE if e.get("fixed_point_time_res")] == [
-            ("stratification", "ices"), ("stratification", "en4"), ("macrobenthos", "nsbs")]
+            ("stratification", "ices"), ("stratification", "en4"), ("macrobenthos", "nsbs"), ("iron", "geotraces")]
 
     def test_its_observations_are_downloaded_for_the_survey_whatever_the_model_years(self):
         assert matchall.recipe_years({"kind": "nsbs", "variable": "macrobenthos"}, "macrobenthos", 2000, 2010) == (

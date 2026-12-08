@@ -449,42 +449,6 @@ oceanval.add_gridded_comparison(
 
 
 # ==========================================================================
-# Stratification - worked out from temperature and salinity casts
-# ==========================================================================
-
-# Stratification - ICES Oceanographic database (https://ocean.ices.dk)
-# recipe: 'ices'
-# Stratification of each cast: surface minus bottom temperature, the potential energy anomaly
-# (of temperature alone, and of temperature and salinity) and the mixed layer depth, of the
-# observations and of the model at the cast's depths. The model's temperature and salinity
-# are those of the temperature and salinity recipes, and the temperature and salinity
-# matchups through the water column are made from the same casts.
-# CTD profiles and bottle data with good (quality flag 0) flags.
-oceanval.add_point_comparison(
-    name="stratification",
-    model_variable="temperature",
-    salinity_variable="salinity",
-    recipe={"stratification": "ices"},
-)
-
-# Stratification - EN4 profiles (https://www.metoffice.gov.uk/hadobs/en4/)
-# recipe: 'en4'
-# Stratification of each cast: surface minus bottom temperature, the potential energy anomaly
-# (of temperature alone, and of temperature and salinity) and the mixed layer depth, of the
-# observations and of the model at the cast's depths. The model's temperature and salinity
-# are those of the temperature and salinity recipes, and the temperature and salinity
-# matchups through the water column are made from the same casts.
-# EN.4.2.2 profiles, quality controlled. Each year is downloaded whole, for the
-# whole ocean: 0.5 to 0.9 GB a year since 2012.
-oceanval.add_point_comparison(
-    name="stratification",
-    model_variable="temperature",
-    salinity_variable="salinity",
-    recipe={"stratification": "en4"},
-)
-
-
-# ==========================================================================
 # Global - GLODAPv3 bottle data
 # ==========================================================================
 

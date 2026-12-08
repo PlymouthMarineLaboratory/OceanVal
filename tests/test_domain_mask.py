@@ -367,7 +367,8 @@ class TestTheWindow:
     def test_yes_needs_a_mask_and_sends_it(self, app, tmp_path, user_mask, action):
         at_the_question(app, tmp_path, action)
         written = []
-        app._script_writer = (lambda *choices, **report: written.append(choices[2]), ({}, [], {}, {}))
+        # the recipes page's mapping, selection, settings, and point and gridded options
+        app._script_writer = (lambda *choices, **report: written.append(choices[2]), ({}, [], {}, {}, {}))
         bad = write_user_mask(tmp_path / "two.nc", LON, LAT, EAST, times=2)
         if action == "matchup":
             wait_for(lambda: app.view == "output")

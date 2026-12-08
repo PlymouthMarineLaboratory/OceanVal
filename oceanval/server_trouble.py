@@ -40,6 +40,7 @@ SERVERS = {
     "data.marine.copernicus.eu": "Copernicus Marine",
     "ipt.vliz.be": "VLIZ (EurOBIS)",
     "noaadata.apps.nsidc.org": "NSIDC",
+    "www.bodc.ac.uk": "BODC (GEOTRACES)",
 }
 
 # what is said for an answer whose page gives no reason

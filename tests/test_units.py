@@ -9,9 +9,13 @@ import pytest
 import xarray as xr
 
 from oceanval import unit_conversion, units
-from oceanval.create_recipes import POINT_RECIPE_CATALOGUE, RECIPE_CATALOGUE
+from oceanval.create_recipes import POINT_RECIPE_CATALOGUE, RECIPE_CATALOGUE, released
 
 from simulations import write_fvcom, write_simulation
+
+# the website lists the datasets of this release: not those of a variable release_figures.csv hides
+WEBSITE_GRIDDED = tuple(entry for entry in RECIPE_CATALOGUE if released(entry["variable"]))
+WEBSITE_POINT = tuple(entry for entry in POINT_RECIPE_CATALOGUE if released(entry["variable"]))
 
 DOCS = os.path.join(os.path.dirname(os.path.dirname(__file__)), "docs-site", "recipes.html")
 
@@ -36,7 +40,7 @@ class TestCatalogue:
 
         assert listed == {
             (entry["variable"], entry["recipe"]): entry["units"]
-            for entry in RECIPE_CATALOGUE
+            for entry in WEBSITE_GRIDDED
         }
 
     def test_the_website_lists_the_same_point_units(self):
@@ -68,7 +72,7 @@ class TestCatalogue:
                 titles.get(entry["variable"], entry["variable"].title()),
                 entry["recipe"],
             ): entry["units"]
-            for entry in POINT_RECIPE_CATALOGUE
+            for entry in WEBSITE_POINT
         }
 
 
@@ -160,7 +164,7 @@ class TestWebsiteDatasets:
         for row in re.findall(r'<tr class="recipe-row".*?</tr>', page, re.S):
             region, variable, dataset, years, water, units = _cells(row)
             listed[region, variable, self._recipe_of(dataset)] = (years, water, units)
-        self._check(listed, RECIPE_CATALOGUE)
+        self._check(listed, WEBSITE_GRIDDED)
 
     def test_the_point_table_is_the_catalogue(self):
         page = self._page("datasets.html")
@@ -169,7 +173,7 @@ class TestWebsiteDatasets:
         for row in re.findall(r"<tr>\s*(<td>(?:Global|European).*?)</tr>", table, re.S):
             region, variable, dataset, years, water, units = _cells(row)
             listed[region, variable, self._recipe_of(dataset)] = (years, water, units)
-        self._check(listed, POINT_RECIPE_CATALOGUE)
+        self._check(listed, WEBSITE_POINT)
 
     def test_recipes_page_water_column_is_the_catalogues(self):
         from oceanval.create_recipes import _has_vertical_option
@@ -181,7 +185,7 @@ class TestWebsiteDatasets:
             gridded[cells[1].lower().replace(" ", ""), cells[2]] = cells[4]
         assert gridded == {
             (entry["variable"], entry["recipe"]): _water_column(entry)
-            for entry in RECIPE_CATALOGUE
+            for entry in WEBSITE_GRIDDED
         }
 
         table = page[page.index('id="point-recipes"') :]
@@ -202,7 +206,7 @@ class TestWebsiteDatasets:
                 titles.get(entry["variable"], entry["variable"].title()),
                 entry["recipe"],
             ): _water_column(entry)
-            for entry in POINT_RECIPE_CATALOGUE
+            for entry in WEBSITE_POINT
         }
 
 
