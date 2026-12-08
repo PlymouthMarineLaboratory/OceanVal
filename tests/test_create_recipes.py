@@ -12,6 +12,7 @@ from oceanval.create_recipes import (
     RECIPE_VARIABLES,
     build_recipe_script,
     default_selection,
+    released,
     matchup_defaults,
     validate_defaults,
     extract_recipe_variable_mapping,
@@ -787,8 +788,11 @@ class TestGeneratedScript:
 
 ICES_CATALOGUE = [entry for entry in POINT_RECIPE_CATALOGUE if entry["recipe"] == "ices"]
 # the point recipes the shelf's script is written with: those of the European region, ICES's and the
-# North Sea Benthos Survey's (the global ones only when ticked)
-EUROPEAN_CATALOGUE = [entry for entry in POINT_RECIPE_CATALOGUE if entry["region"] == "European"]
+# North Sea Benthos Survey's (the global ones only when ticked), but those of a variable
+# release_figures.csv hides, which are not written
+EUROPEAN_CATALOGUE = [
+    entry for entry in POINT_RECIPE_CATALOGUE if entry["region"] == "European" and released(entry["variable"])
+]
 
 
 class TestPointRecipes:
@@ -1029,9 +1033,10 @@ class TestSelection:
             ("temperature", "ices"),
             ("salinity", "ices"),
             ("chlorophyll", "ices"),
-            # matched with the temperature's model variable
-            ("stratification", "ices"),
-        }
+        } | (
+            # matched with the temperature's model variable, unless release_figures.csv hides it
+            {("stratification", "ices")} if released("stratification") else set()
+        )
 
     def test_a_variable_can_be_validated_against_several_sources(self):
         script = build_recipe_script(
@@ -1064,7 +1069,8 @@ class TestSelection:
 
         assert "\noceanval.add_gridded_comparison(" not in script
         # cobe2, oisst, coraltemp, ostia and woa23, and EN4's temperature and stratification
-        assert script.count("# Not selected when this script was generated.") == 7
+        # (unless release_figures.csv hides it)
+        assert script.count("# Not selected when this script was generated.") == 6 + released("stratification")
 
     def test_an_ices_recipe_can_be_selected_for_the_global_domain(self):
         mapping = {"temperature": "thetao", "salinity": "so"}
@@ -1075,7 +1081,10 @@ class TestSelection:
         ast.parse(script)
 
         # every source's section, but the North Sea Benthos Survey's, which is written on the shelf, or when ticked
-        written = [entry for entry in POINT_RECIPE_CATALOGUE if entry["recipe"] != "nsbs"]
+        # (and those of a variable release_figures.csv hides)
+        written = [
+            entry for entry in POINT_RECIPE_CATALOGUE if entry["recipe"] != "nsbs" and released(entry["variable"])
+        ]
         assert script.count("add_point_comparison(") == len(written)
         assert '\noceanval.add_point_comparison(\n    name="temperature",' in script
         # salinity has a model variable, but its ICES recipe was not selected

@@ -929,13 +929,18 @@ def check_map_depths_rows(rows, errors):
     return chosen or None
 
 
-# the figures and analyses of the report, as the page shows them as boxes
-# (only those in release_figures.csv, each marked as in development, its tile amber, unless it is one that is always in)
-REPORT_ITEMS = [
-    dict(item, in_development=item["id"] in release_figures.in_development())
-    for item in report_items.as_json()
-    if item["id"] in release_figures.in_release()
-]
+def released_report_items():
+    """The figures and analyses of the report, as the page shows them as boxes
+    (only those in release_figures.csv, each marked as in development, its tile
+    amber, unless it is one that is always in)."""
+    return [
+        dict(item, in_development=item["id"] in release_figures.in_development())
+        for item in report_items.as_json()
+        if item["id"] in release_figures.in_release()
+    ]
+
+
+REPORT_ITEMS = released_report_items()
 
 # why the report's contents cannot be used, as the page says it too
 CUSTOMIZE_ASK = "Say how detailed the validation report is to be: concise, detailed or customized."

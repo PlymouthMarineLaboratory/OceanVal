@@ -1801,13 +1801,14 @@ def extract_recipe_variable_mapping(
 def voted_mapping(found, cwd=None):
     """The model variable most of the streams agree on for each recipe
     variable, from each stream's (mapping, water-column variables), as
-    _recipe_mapping gives them."""
+    _recipe_mapping gives them. A variable not released (release_figures.csv)
+    is left out, though each stream's mapping has it: it is offered nowhere."""
     votes = {variable: {} for variable in recipe_variables(cwd)}
     # the model variables seen with more than one vertical level
     water_column = set()
     for mapping, depth_variables in found:
         for variable, model_variable in mapping.items():
-            if model_variable is None:
+            if model_variable is None or variable not in votes:
                 continue
             counts = votes[variable]
             counts[model_variable] = counts.get(model_variable, 0) + 1
@@ -1825,7 +1826,8 @@ def voted_mapping(found, cwd=None):
         mapping[variable] = sorted(
             counts, key=lambda name: (-counts[name], name not in water_column, name)
         )[0]
-    return with_derived(mapping)
+    # with_derived would give a hidden stratification back from the temperature
+    return {variable: name for variable, name in with_derived(mapping).items() if variable in votes}
 
 
 def _variable_long_names(simdir, ndown, exclude=None, require=None, paths=None):

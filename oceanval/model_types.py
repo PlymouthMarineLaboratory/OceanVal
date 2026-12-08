@@ -25,7 +25,7 @@ PHYSICS_VARIABLES = frozenset({"temperature", "salinity", "stratification", "sic
 # (oceanval.variable_identify) but no recipe is for
 BIOGEOCHEMISTRY_VARIABLES = frozenset(
     {
-        "alkalinity", "ammonium", "aou", "chlorophyll", "co2flux", "dic", "doc", "kd490",
+        "alkalinity", "ammonium", "aou", "chlorophyll", "co2flux", "dic", "doc", "iron", "kd490",
         "macrobenthos", "mesozooplankton", "nitrate", "o2sat", "omegaaragonite",
         "omegacalcite", "oxygen", "pco2", "ph", "phosphate", "poc", "silicate",
         "diatoms", "picophytoplankton", "microzooplankton", "bacteria",

@@ -18,6 +18,21 @@ os.environ["PROJ_NETWORK"] = "OFF"
 import pytest
 
 
+@pytest.fixture
+def everything_released(monkeypatch):
+    """Every figure and variable in the release, whatever release_figures.csv says: the tests of the window
+    and of stratification and dissolved iron test them while the csv hides them (tests/test_release_figures.py
+    tests what an N does)."""
+    from oceanval import app, release_figures
+
+    table = {name: (kind, "Y") for name, (kind, _) in release_figures._table().items()}
+    monkeypatch.setattr(release_figures, "_table", lambda: table)
+    monkeypatch.setattr(release_figures, "_variables", lambda: {})
+    # the window's report items and built-in datasets are worked out when it is imported
+    monkeypatch.setattr(app, "REPORT_ITEMS", app.released_report_items())
+    monkeypatch.setattr(app, "BUILTIN_DATASETS", app.builtin_datasets())
+
+
 def no_book(built):
     """A stand-in for oceanval.analysis_report.InterimBook, which builds the
     report of analyze() and compare_simulations() and takes a minute: no

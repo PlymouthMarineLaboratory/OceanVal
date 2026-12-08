@@ -42,6 +42,9 @@ from oceanval.gridded import _ask_minutes, _ask_yes_no
 from oceanval.recipes_gui import recipe_rows
 from simulations import write_folders, write_fvcom, write_simulation
 
+# the window is tested with every figure and variable in the release, whatever release_figures.csv says (conftest)
+pytestmark = pytest.mark.usefixtures("everything_released")
+
 SETUP_FORM = {
     "simdir": "sim",
     "ndown": "2",

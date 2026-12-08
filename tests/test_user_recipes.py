@@ -21,8 +21,14 @@ from oceanval.create_recipes import (
     gridded_catalogue,
     point_catalogue,
     recipe_variables,
+    released,
 )
 from oceanval.parsers import Validator, find_recipe
+
+# the built-in catalogues as the windows have them: without the variables release_figures.csv hides
+RELEASED_GRIDDED = tuple(e for e in RECIPE_CATALOGUE if released(e["variable"]))
+RELEASED_POINT = tuple(e for e in POINT_RECIPE_CATALOGUE if released(e["variable"]))
+RELEASED_VARIABLES = tuple(v for v in RECIPE_VARIABLES if released(v))
 
 NITRATE = os.path.abspath("data/evaldata/gridded/nws/nitrate/model_2000.nc")
 POINTS = os.path.abspath("data/chl/obs_csv")
@@ -416,8 +422,8 @@ def zooc_recipe(registered):
 class TestCatalogues:
     def test_the_built_in_catalogues_are_not_changed(self, registered):
         gridded_entries = gridded_catalogue(registered)
-        assert gridded_entries[: len(RECIPE_CATALOGUE)] == RECIPE_CATALOGUE
-        assert point_catalogue(registered)[: len(POINT_RECIPE_CATALOGUE)] == POINT_RECIPE_CATALOGUE
+        assert gridded_entries[: len(RELEASED_GRIDDED)] == RELEASED_GRIDDED
+        assert point_catalogue(registered)[: len(RELEASED_POINT)] == RELEASED_POINT
         assert all(not e.get("user") for e in RECIPE_CATALOGUE + POINT_RECIPE_CATALOGUE)
 
     def test_the_users_recipes_come_after(self, registered):
@@ -437,11 +443,11 @@ class TestCatalogues:
 
     def test_there_are_variables_of_the_users_own(self, zooc_recipe):
         assert recipe_variables(zooc_recipe)[-1] == "zooc"
-        assert recipe_variables(zooc_recipe)[:-1] == RECIPE_VARIABLES
+        assert recipe_variables(zooc_recipe)[:-1] == RELEASED_VARIABLES
 
     def test_nothing_is_added_without_recipes(self, work):
-        assert gridded_catalogue(work) == RECIPE_CATALOGUE
-        assert recipe_variables(work) == RECIPE_VARIABLES
+        assert gridded_catalogue(work) == RELEASED_GRIDDED
+        assert recipe_variables(work) == RELEASED_VARIABLES
 
 
 def model_file(path, **variables):

@@ -5,13 +5,17 @@ import pytest
 from oceanval import app, option_profiles, release_figures, report_items
 
 
+def _figures_in(monkeypatch, *left_out):
+    """Every figure row of the csv set to Y, but those of left_out, set to N: the
+    tests set the rows themselves, so they hold whichever way the csv is set."""
+    table = {name: (kind, "N" if name in left_out else "Y") for name, (kind, _) in release_figures._table().items()}
+    monkeypatch.setattr(release_figures, "_table", lambda: table)
+
+
 @pytest.fixture
 def staged(monkeypatch):
     """Leave out one figure, as an N in the csv does."""
-    table = dict(release_figures._table())
-    kind, _ = table["iron_sampling"]
-    table["iron_sampling"] = (kind, "N")
-    monkeypatch.setattr(release_figures, "_table", lambda: table)
+    _figures_in(monkeypatch, "iron_sampling")
     # its page's figures offered, whatever the csv's iron row says
     monkeypatch.setattr(release_figures, "_variables", lambda: {})
     return "iron_sampling"
@@ -44,7 +48,8 @@ class TestAFigureNotInRelease:
         assert staged in app._with_unreleased({"chl/x": ["clim_map"]})["*"]
 
     def test_nothing_is_added_when_all_are_in_release(self, monkeypatch):
-        # every variable in the release, whatever the csv's variable rows say
+        # every figure and variable in the release, whatever the csv's rows say
+        _figures_in(monkeypatch)
         monkeypatch.setattr(release_figures, "_variables", lambda: {})
         assert app._with_unreleased(None) is None
 
@@ -154,7 +159,8 @@ def case(request):
 
 
 def _set(monkeypatch, **flags):
-    """The variable rows as flags gives them, every other one Y."""
+    """The variable rows as flags gives them, every other one Y, and every figure row Y."""
+    _figures_in(monkeypatch)
     rows = {name: "Y" for name in CASES}
     rows.update(flags)
     monkeypatch.setattr(release_figures, "_variables", lambda: rows)
@@ -198,6 +204,12 @@ class TestAVariableInTheRelease:
         assert shown.recipe in shown.selection()
         assert shown.written in shown.script()
 
+    def test_the_simulation_scan_finds_it(self, shown):
+        from oceanval.create_recipes import voted_mapping, with_derived
+
+        # stratification from the model's temperature, iron from its own variable
+        assert voted_mapping([(with_derived(shown.mapping()), set())]).get(shown.variable) is not None
+
 
 class TestAHiddenVariable:
     def test_it_is_hidden_and_the_file_is_still_right(self, hidden):
@@ -229,6 +241,14 @@ class TestAHiddenVariable:
         script = hidden.script()
         assert hidden.written not in script
         assert '"temperature"' in script
+
+    def test_the_simulation_scan_leaves_it_out(self, hidden):
+        # each stream's mapping has every variable of the catalogues, a hidden one too
+        from oceanval.create_recipes import voted_mapping, with_derived
+
+        found = voted_mapping([(with_derived(hidden.mapping()), set())])
+        assert hidden.variable not in found
+        assert found["temperature"] == hidden.mapping()["temperature"]
 
     def test_the_info_panel_does_not_list_it(self, hidden):
         assert not any(row["name"] == hidden.variable for row in app.builtin_datasets())

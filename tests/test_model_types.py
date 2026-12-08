@@ -11,7 +11,7 @@ import xarray as xr
 
 from oceanval import analysis, analysis_forms, model_types, recipes_gui, variable_identify
 from oceanval.app import App
-from oceanval.create_recipes import POINT_RECIPE_CATALOGUE, RECIPE_CATALOGUE, RECIPE_VARIABLES
+from oceanval.create_recipes import POINT_RECIPE_CATALOGUE, RECIPE_CATALOGUE, RECIPE_VARIABLES, released
 from simulations import write_analysis_simulation, write_simulation
 from test_app import SETUP_FORM, get_json, leftover_dir, post, wait_for  # noqa: F401 (leftover_dir is autouse)
 
@@ -152,7 +152,9 @@ def test_the_recipes_window_of_a_physics_only_model_has_its_physics():
     mapping = {variable: None for variable in RECIPE_VARIABLES}
     mapping["temperature"] = "thetao"
     shown = [row["variable"] for row in recipes_gui.recipe_rows(mapping, "nwes", model_type=model_types.PHYSICS)]
-    assert sorted(shown) == ["salinity", "siconc", "stratification", "temperature"]
+    # stratification unless release_figures.csv hides it
+    physics = ["salinity", "siconc", "stratification", "temperature"]
+    assert sorted(shown) == [variable for variable in physics if released(variable)]
     everything = [row["variable"] for row in recipes_gui.recipe_rows(mapping, "nwes", model_type=model_types.BIOGEOCHEMISTRY)]
     assert {"oxygen", "chlorophyll", "temperature"} <= set(everything)
     assert everything == [row["variable"] for row in recipes_gui.recipe_rows(mapping, "nwes")]

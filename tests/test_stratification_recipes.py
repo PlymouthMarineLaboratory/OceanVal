@@ -13,6 +13,9 @@ from oceanval.parsers import find_recipe
 create_recipes = importlib.import_module("oceanval.create_recipes")
 DAY = ["year", "month", "day"]
 
+# stratification is tested in the release, whatever release_figures.csv says (conftest)
+pytestmark = pytest.mark.usefixtures("everything_released")
+
 
 @pytest.fixture
 def fresh():

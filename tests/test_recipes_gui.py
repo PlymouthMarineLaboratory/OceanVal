@@ -32,6 +32,9 @@ from oceanval.recipes_gui import (
     recipe_rows,
 )
 
+# the window is tested with every figure and variable in the release, whatever release_figures.csv says (conftest)
+pytestmark = pytest.mark.usefixtures("everything_released")
+
 CONTEXT = {
     "simdir": "/sim",
     "ndown": 2,
