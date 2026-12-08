@@ -99,7 +99,8 @@ def test_the_pages_have_the_totals_numbered_without_a_gap(report):
     flux = page(out_dir, "foo_co2flux")
     assert "summed over the grid cells with both model and observational data in each month" in flux
     # model and observations only: no published ranges, nor their papers
-    for text in ("Friedlingstein", "grey band", "published range", "published estimate"):
+    # ("grey bands", plural, as the totals caption had them: the zonal mean's caption has its own "grey band")
+    for text in ("Friedlingstein", "grey bands", "published range", "published estimate"):
         assert text not in flux
     summary = page(out_dir, "summary")
     assert "Totals over the area matched up" in summary

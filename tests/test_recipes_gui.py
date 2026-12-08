@@ -298,7 +298,8 @@ class TestErsemDetection:
     def test_tooltips_leave_out_what_only_makes_sense_in_the_script(self):
         for row in recipe_rows({}, "global"):
             for dataset in row["gridded"] + row["point"]:
-                assert "below" not in dataset["details"]
+                # the script's pointers to its notes ("see below", "the WOA23 note below"), not iron's "below detection"
+                assert "see below" not in dataset["details"] and "note below" not in dataset["details"]
                 assert "recipe:" not in dataset["details"]
 
 
@@ -375,7 +376,8 @@ class TestServer:
         state = json.loads(state.group(1))
 
         assert status == 200
-        assert [row["variable"] for row in state["rows"]] == ROW_ORDER
+        # dissolved iron is offered for a global model only, and this page is for the northwest European shelf
+        assert [row["variable"] for row in state["rows"]] == [x for x in ROW_ORDER if x != "iron"]
         assert state["context"] == CONTEXT
 
     def test_a_variable_name_cannot_break_out_of_the_page(self, page):
