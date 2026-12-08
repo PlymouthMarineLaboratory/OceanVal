@@ -11017,8 +11017,9 @@
       : page.kind === "summary" ? "The summary page" : "What do you want in the report?";
     $("v-items-count").textContent = pages.length > 1 ? `Page ${number} of ${pages.length}` : "";
     const inDevelopment = groups.some(([, items]) => items.some((item) => item.in_development));
+    // replaceChildren, unlike el, writes a null out as the text "null": leave the note out instead
     $("v-items-groups").replaceChildren(
-      inDevelopment ? el("p", { class: "report-items__dev-note", text: "Amber tiles are in development: they are new, and may change." }) : null,
+      ...(inDevelopment ? [el("p", { class: "report-items__dev-note", text: "Amber tiles are in development: they are new, and may change." })] : []),
       ...groups.filter(([, items]) => items.length).map(([heading, items]) =>
       el("section", { class: "report-items__group" },
         heading ? el("h3", { class: "report-items__kind", text: heading }) : null,

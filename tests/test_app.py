@@ -6567,6 +6567,8 @@ def test_customizing_the_output_for_every_matchup_together_in_a_browser(browser,
         assert page.text_content("#v-items-count") == ""
         headings = page.locator(".report-items__kind").all_text_contents()
         assert headings == ["Pages of the gridded datasets", "Pages of the point datasets", "The summary page"]
+        # nothing but the groups (and the note on tiles in development): no stray "null" above them
+        assert page.evaluate("[...document.getElementById('v-items-groups').childNodes].every((node) => node.nodeType === 1)")
         card = lambda item: page.locator(f'#v-items-groups [data-item="{item}"]')
         # the regional boxes are there as regional summaries were chosen on the options, the vertical
         # and transect ones are not as no gridded matchup is through the water column, and no transect was
@@ -6646,6 +6648,8 @@ def test_customizing_the_output_variable_by_variable_in_a_browser(browser, tmp_p
         # a page for each matchup ticked, and one for the summary
         assert (title(), count()) == ("Temperature (COBE2)", "Page 1 of 4")
         assert page.locator(".report-items__kind").count() == 0
+        # nothing but the boxes (and the note on tiles in development): no stray "null" above them
+        assert page.evaluate("[...document.getElementById('v-items-groups').childNodes].every((node) => node.nodeType === 1)")
         # gridded boxes only, and not the ones for options not chosen
         assert card("clim_map").count() == 1 and card("point_bias_map").count() == 0
         assert card("regional_map").count() == 0
