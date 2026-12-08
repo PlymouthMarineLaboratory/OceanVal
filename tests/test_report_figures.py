@@ -2,7 +2,8 @@
 the peak month of 10) and the point page's mean profiles, through a real
 matchup and two validations of it: one with every figure, whose numbers are
 checked against xarray (and xCDAT's area weights) worked out independently of
-OceanVal, and one that leaves every new figure out (validate's omit).
+OceanVal, and one that leaves every new figure out (validate's omit), which
+test_report_figures_concise.py builds and checks, so the two run side by side.
 
 The observations are the example model's own monthly means, changed in ways
 whose effect is known: temperature's are 1.1 times the model's plus 0.5, month
@@ -24,7 +25,7 @@ import pytest
 import xarray as xr
 
 import oceanval
-from figure_code_checks import check_every_figure_has_its_code, check_no_figure_code, check_the_code_draws_each_figure
+from figure_code_checks import check_every_figure_has_its_code, check_the_code_draws_each_figure
 
 NEW_GRIDDED = [
     "density_scatter", "peak_month", "zonal_lines", "hovmoller_clim", "hovmoller_years",
@@ -47,9 +48,9 @@ def page(out_dir, name):
     return text_of(found[0])
 
 
-@pytest.fixture(scope="module")
-def reports(tmp_path_factory):
-    folder = tmp_path_factory.mktemp("figures")
+def match_up(folder):
+    """The observations and the matchup both reports are built from (test_report_figures_concise.py builds the
+    concise one, in a CI job of its own)."""
     # temperature: every month of 2000 and 2001, 1.1 times the model's plus 0.5
     obs = folder / "obs_temp"
     obs.mkdir()
@@ -98,18 +99,19 @@ def reports(tmp_path_factory):
         sim_dir="data/example", start=2000, end=2001, ask=False, cores=1,
         thickness="data/example/e3t.nc", out_dir=str(folder),
     )
+
+
+@pytest.fixture(scope="module")
+def reports(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("figures")
+    match_up(folder)
     detailed = folder / "detailed"
     # with figure code: every figure has the button that copies the code that draws it
     oceanval.validate(
         data_dir=str(folder), out_dir=str(detailed), concise=False, subregions="cmems",
         map_depths=[20, 5000], test=True, figure_code=True,
     )
-    # the concise report, which leaves every one of them out (the same as omit=NEW_GRIDDED): cheaper
-    omitted = folder / "omitted"
-    oceanval.validate(
-        data_dir=str(folder), out_dir=str(omitted), concise=True, omit=["point_profiles"], test=True,
-    )
-    yield folder, detailed, omitted
+    yield folder, detailed
     oceanval.reset()
 
 
@@ -117,7 +119,7 @@ def test_every_figure_has_its_picture(reports):
     # each "Figure N" caption has an image between it and the caption before it: a figure that was
     # drawn but not shown (plotnine's draw() closes its figure, so a plt.show() after it showed
     # nothing) leaves its caption alone
-    _, detailed, _ = reports
+    _, detailed = reports
     pages = glob.glob(str(detailed / "oceanval_report/_build/html/notebooks/*.html"))
     alone = []
     for path in pages:
@@ -137,17 +139,12 @@ def test_every_figure_has_its_picture(reports):
 def test_every_figure_has_the_code_that_draws_it_again(reports, tmp_path):
     # figure_code=True: each figure's button copies code that, run on its own, draws the
     # figure the page shows, from the data saved in oceanval_results/figure_data
-    _, detailed, _ = reports
+    _, detailed = reports
     html_dir = str(detailed / "oceanval_report/_build/html/notebooks")
     shown = check_every_figure_has_its_code(html_dir, str(detailed / "oceanval_results"))
     # the point page and the summary as well as the gridded pages
     assert all(shown[page][0] > 0 for page in shown if "methods" not in page), shown
     assert check_the_code_draws_each_figure(html_dir, str(tmp_path)) == sum(n for n, _ in shown.values())
-
-
-def test_without_figure_code_nothing_is_saved_for_it(reports):
-    _, _, omitted = reports
-    check_no_figure_code(str(omitted / "oceanval_report/_build/html"), str(omitted / "oceanval_results"))
 
 
 def _surface(folder, variable, source):
@@ -164,15 +161,18 @@ def _climatology(path):
     return clim["model"].values, clim["observation"].values
 
 
+def check_every_page_ran_and_numbers_its_figures_without_a_gap(out_dir):
+    for name in ("foo_temperature", "bar_chlorophyll", "baz_all_temperature", "summary"):
+        text = page(out_dir, name)
+        for word in ("Figure", "Table"):
+            found = numbers(text, word)
+            assert found == list(range(1, len(found) + 1)), (out_dir.name, name, word, found)
+    assert "This is getting to the end!" in page(out_dir, "foo_temperature")
+
+
 def test_every_page_ran_and_numbers_its_figures_without_a_gap(reports):
-    _, detailed, omitted = reports
-    for out_dir in (detailed, omitted):
-        for name in ("foo_temperature", "bar_chlorophyll", "baz_all_temperature", "summary"):
-            text = page(out_dir, name)
-            for word in ("Figure", "Table"):
-                found = numbers(text, word)
-                assert found == list(range(1, len(found) + 1)), (out_dir.name, name, word, found)
-        assert "This is getting to the end!" in page(out_dir, "foo_temperature")
+    _, detailed = reports
+    check_every_page_ran_and_numbers_its_figures_without_a_gap(detailed)
 
 
 CAPTIONS = {
@@ -186,12 +186,12 @@ CAPTIONS = {
 }
 
 
-def test_each_new_figure_is_shown_and_left_out_by_omit(reports):
-    _, detailed, omitted = reports
+def test_each_new_figure_is_shown(reports):
+    # test_report_figures_concise.py checks that omit leaves each of them out
+    _, detailed = reports
     temperature = page(detailed, "foo_temperature")
     for item, caption in CAPTIONS.items():
         assert caption in temperature, item
-        assert caption not in page(omitted, "foo_temperature"), item
     # a depth below the deepest level is not mapped (nothing is extrapolated)
     assert "at 5000 m" not in temperature
     # 12 months of chlorophyll: no figure of every month, and nothing through the water column
@@ -202,11 +202,10 @@ def test_each_new_figure_is_shown_and_left_out_by_omit(reports):
     assert "(log10)" in chlorophyll
     point = page(detailed, "baz_all_temperature")
     assert "in each depth range, over every observation matched up in it" in point
-    assert "in each depth range, over every observation matched up in it" not in page(omitted, "baz_all_temperature")
 
 
 def test_the_zonal_means_agree_with_xarray(reports):
-    folder, detailed, _ = reports
+    folder, detailed = reports
     for variable, source, log in (("temperature", "foo", False), ("chlorophyll", "bar", True)):
         csv = pd.read_csv(detailed / f"oceanval_results/zonal_mean/zonalmean_{variable}_{source}.csv")
         model, obs = _climatology(_surface(folder, variable, source))
@@ -274,7 +273,7 @@ def _lows(model, obs):
 
 
 def test_the_peak_month_agrees_with_xarray(reports):
-    folder, detailed, _ = reports
+    folder, detailed = reports
     for variable, source, lag_wanted in (("temperature", "foo", 0), ("chlorophyll", "bar", -1)):
         model, obs = _climatology(_surface(folder, variable, source))
         ok, peak_model, peak_obs, lag = _peaks(model, obs)
@@ -293,7 +292,7 @@ def test_the_maps_at_depth_are_interpolated_to_the_depth(reports):
     # the annual mean of the monthly climatology, interpolated linearly to 20 m from the
     # observations' levels by xarray, with a cell missing at either level missing at 20 m,
     # is what the 20 m map draws (the data figure_code saves for it)
-    folder, detailed, _ = reports
+    folder, detailed = reports
     text = page(detailed, "foo_temperature")
     found = re.search(r"Figure (\d+) ?: Annual mean [^.]*? at 20 m, interpolated linearly between the depth levels", text)
     assert found, "no map at 20 m"
@@ -326,7 +325,7 @@ def test_the_maps_at_depth_are_interpolated_to_the_depth(reports):
 
 
 def test_the_point_depth_summary_has_the_means_of_the_profiles(reports):
-    _, detailed, _ = reports
+    _, detailed = reports
     summary = pd.read_csv(glob.glob(str(detailed / "oceanval_results/temperature_baz_depth_summary.csv"))[0])
     assert {"Model mean", "Observation mean"} <= set(summary.columns)
     # the bias is the model's mean minus the observations', over the same values
@@ -334,7 +333,7 @@ def test_the_point_depth_summary_has_the_means_of_the_profiles(reports):
 
 
 def test_oxygen_times_its_annual_low_and_agrees_with_xarray(reports):
-    folder, detailed, _ = reports
+    folder, detailed = reports
     model, obs = _climatology(_surface(folder, "oxygen", "qux"))
     # the amplitude test is of the observations' range over their mean, the same for the low
     ok, _, _, _ = _peaks(model, obs)
@@ -364,7 +363,7 @@ def _h1(out_dir, name):
 
 
 def test_a_page_through_the_water_column_is_not_titled_sea_surface(reports):
-    _, detailed, _ = reports
+    _, detailed = reports
     assert not _h1(detailed, "foo_temperature").lower().startswith("sea surface")
     assert "validation using gridded observations from FOO" in _h1(detailed, "foo_temperature")
     assert _h1(detailed, "bar_chlorophyll").lower().startswith("sea surface")
@@ -373,7 +372,7 @@ def test_a_page_through_the_water_column_is_not_titled_sea_surface(reports):
 def test_the_depth_table_has_at_most_ten_levels_from_the_surface_to_the_deepest(reports):
     from oceanval import depths
 
-    folder, detailed, _ = reports
+    folder, detailed = reports
     found = glob.glob(str(detailed / "oceanval_report/_build/html/notebooks/*foo_temperature.html"))
     tables = [t for t in re.findall(r"<table.*?</table>", open(found[0]).read(), re.S) if "Depth (m)" in t]
     assert len(tables) == 1
@@ -392,7 +391,7 @@ def test_the_depth_table_has_at_most_ten_levels_from_the_surface_to_the_deepest(
 
 
 def test_each_month_has_its_density_scatter_and_the_spatial_patterns_follow_it(reports):
-    _, detailed, _ = reports
+    _, detailed = reports
     for name in ("foo_temperature", "bar_chlorophyll"):
         text = page(detailed, name)
         assert "for every grid cell matched up in each month of the year" in text, name

@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import types
 
 import numpy as np
 
@@ -66,9 +67,26 @@ sys.exit(1 if failed else 0)
 """
 
 
+def run_in_parallel(command, scripts, timeout=1800, **kwargs):
+    """Run command with a share of the scripts in each of up to four Pythons at once (dealt out in turn, so the
+    long and short mix), as one Python running them one after another took most of a report test's time: the
+    largest return code, with every Python's output, as subprocess.run gives them."""
+    processes = max(1, min(4, os.cpu_count() or 1, len(scripts)))
+    running = [
+        subprocess.Popen([*command, *scripts[k::processes]], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True, **kwargs)
+        for k in range(processes)
+    ]
+    outputs = [process.communicate(timeout=timeout) for process in running]
+    return types.SimpleNamespace(
+        returncode=max(process.returncode for process in running),
+        stdout="".join(out for out, _ in outputs), stderr="".join(err for _, err in outputs),
+    )
+
+
 def check_the_code_draws_each_figure(html_dir, folder):
-    """Run the code of every figure of every page, each a script in folder, in one
-    fresh Python (OceanVal from the working directory, as the tests import it): each
+    """Run the code of every figure of every page, each a script in folder, in fresh
+    Pythons (OceanVal from the working directory, as the tests import it): each
     must draw its figure again, the same as the report's."""
     from PIL import Image
 
@@ -88,7 +106,7 @@ def check_the_code_draws_each_figure(html_dir, folder):
     with open(runner, "w") as file:
         file.write(RUNNER)
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([os.getcwd(), os.environ.get("PYTHONPATH", "")]))
-    done = subprocess.run([sys.executable, runner, *scripts], cwd=folder, env=env, capture_output=True, text=True, timeout=1800)
+    done = run_in_parallel([sys.executable, runner], scripts, cwd=folder, env=env)
     assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-6000:]
     for drawn, png in wanted.items():
         report = np.asarray(Image.open(io.BytesIO(png)).convert("RGB"), dtype=float)

@@ -98,9 +98,20 @@ python -m pytest tests/test_create_recipes.py -k some_test  # single test
 Coverage config (`.coveragerc`) excludes `tests/` and `oceanval/fvcom.py` (undocumented).
 
 CI (`.github/workflows/python-app.yml`) builds a micromamba env with nctoolkit, cartopy, plotnine,
-jupyter-book, pandoc, texlive, then `pip install .` and runs the tests as seventeen jobs side by side (matrix `group`: eleven named sets of test files, the old six groups cut in two, to be rebalanced from the junit times of a run; groups 13-17, one report test file each, the ones that need the detailed report (`concise=False`; a test that does not should use the default, concise, which is much quicker); and group 12, which runs every file not named, so a new test file is still run; GitHub allows 20); each job has its own checkout, which the cwd-relative `oceanval_matchups` folders need, and prints its 30 slowest tests (`--durations`) and uploads every test's time as a junit artifact (`durations-linux-<group>`, `durations-macos-<group>`): rebalance the groups from those (largest file first into the group with least time so far; `test_sim_plots.py` alone is over 10 minutes). A new slow test file should be added to a group in the workflow. **A figure test draws a figure once** (`test_sim_plots.draw` keeps each one drawn; every figure runs its script in a Python of its own, seconds each), and **two tests that would run the same `matchup()`/`analyze()`/`compare_simulations()` share one run** (a class/module fixture, or one test with both sets of checks). `.github/workflows/macos-app.yml`
-runs the same groups on `macos-latest` (Apple silicon, 90 minute limit per job): keep the two
-workflows' group lists the same.
+jupyter-book, pandoc, texlive, then `pip install .` and runs the tests as 20 jobs side by side (GitHub runs 20 at once), shared out by
+`tests/ci_split.py`: every job collects the whole suite and `conftest.py`'s `pytest_collection_modifyitems` keeps its share
+(`OCEANVAL_CI_GROUP=i/20`). The suite is cut into **units**, what must stay in one job because it shares a module fixture: a
+file, unless `ci_split.SPLIT` cuts it by class, by parametrize case (the lazily drawn figure cases) or by test. The units are
+packed, longest first, by their median times in `tests/ci_durations.json`; a new test's unit gets 60 s, so nothing needs adding
+to the workflow. On Linux each job runs on `WORKERS` pytest-xdist workers (`--dist loadfile`, a file on one worker: xdist 3.8's `loadgroup` loses its groups under pytest 9), each in a
+temporary folder of links to the checkout (`conftest._own_folder_for_each_worker`), so the tests writing cwd-relative
+`oceanval_matchups` folders run side by side; macOS runs one at a time. Each job prints its 30 slowest tests (`--durations`) and
+uploads every test's time as a junit artifact (`durations-linux-<job>`, `durations-macos-<job>`): refresh the times with
+`gh run download <id> -p 'durations-linux-*' -D <folder>` for a few runs and `python tests/ci_split.py update <folder>...`, and
+see the packing with `python -m pytest --collect-only -q tests | python tests/ci_split.py plan 20 3`. A unit far longer than
+the rest sets a run's length: split its file (as `test_report_figures_concise.py` was from `test_report_figures.py`). A report
+test that does not need the detailed report (`concise=False`) should use the default, concise, which is much quicker. **A figure test draws a figure once** (`test_sim_plots.draw` keeps each one drawn; every figure runs its script in a Python of its own, seconds each), and **two tests that would run the same `matchup()`/`analyze()`/`compare_simulations()` share one run** (a class/module fixture, or one test with both sets of checks). `.github/workflows/macos-app.yml`
+runs the same split on `macos-latest` (Apple silicon, 90 minute limit per job, nightly), from the same `ci_durations.json`.
 
 On macOS (see the fixes from a Mac, 2026-10-22): there is no `timeout` command (use pytest's
 `--timeout`), no `os.sched_getaffinity` (`matchall._index_workers` falls back to `os.cpu_count()`;

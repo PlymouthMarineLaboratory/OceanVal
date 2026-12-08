@@ -17,16 +17,21 @@ jobs:
   build:
 
     runs-on: "ubuntu-latest" 
-    # a run normally takes about 10 minutes, so a stalled one is stopped long
+    # a job normally takes a few minutes, so a stalled one is stopped long
     # before GitHub's own six hour limit
-    timeout-minutes: ${{ contains(fromJSON('[1,5,7,8,9,13,14,15,16,17]'), matrix.group) && 75 || 45 }}
+    timeout-minutes: 45
 
-    # The suite is split over six jobs that run side by side. Each job has its own
-    # checkout, which matters: the matchup tests share cwd-relative output folders.
+    # The suite is shared out over 20 jobs that run side by side (as many as GitHub runs at once), by
+    # tests/ci_split.py from the times in tests/ci_durations.json, and each job runs its tests on WORKERS
+    # pytest-xdist workers (a runner has 4 CPUs), each in a folder of its own (tests/conftest.py), as the matchup
+    # tests write cwd-relative output folders.
+    env:
+      JOBS: 20
+      WORKERS: 3
     strategy:
       fail-fast: false
       matrix:
-        group: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+        group: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
 
     steps:
       - uses: actions/checkout@v7
@@ -51,7 +56,7 @@ jobs:
           python -m pip install .
           pip install pyarrow
           pip install rioxarray
-          pip install pytest pytest-timeout
+          pip install pytest pytest-timeout pytest-xdist
 
       # The MPI builds of the netCDF libraries (esmf, libnetcdf, hdf5: ucx and openmpi come with them) made the
       # report and figure tests several times slower (a 27 minute job took 5), and the solver chose them on some
@@ -100,7 +105,7 @@ jobs:
           print(f"all: {time.time() - started:.1f}s")
           PY
 
-      - name: Test with pytest (group ${{ matrix.group }} of 17)
+      - name: Test with pytest (job ${{ matrix.group }} of ${{ env.JOBS }})
         shell: bash -l {0}
         run: |
           # conda's proj turns PROJ_NETWORK on when proj-data is missing, and every map then waits on the network
@@ -108,55 +113,18 @@ jobs:
           export PROJ_NETWORK=OFF
           # the seconds since the start before each line of a report build, to see which notebook is slow
           export OCEANVAL_LOG_TIMES=1
-          # Groups 1-11 and 13-17 are named sets of test files, balanced by run time (the old six groups cut in two,
-          # from the junit times of a run, which each job uploads); group 12
-          # is every other test file, so a new test file is always picked up.
-          # macos-app.yml runs the same groups: change both together.
-          GROUP1="tests/test_sim_plots.py"
-          GROUP2="tests/test_matchup_order.py tests/test_viewer_app.py tests/test_strat_match.py"
-          GROUP3="tests/test_sim_compare_app.py tests/test_analysis_app.py"
-          GROUP4="tests/test_point_matchups.py tests/test_gridded_failures.py tests/test_matchup_formula.py tests/test_short_simulations.py tests/test_viewer_mesh.py"
-          GROUP5="tests/test_gridded_matchups.py tests/test_matchups.py tests/test_live_validation.py"
-          GROUP6="tests/test_model_check.py tests/test_transects.py tests/test_viewer_times.py tests/test_stratification_report.py"
-          GROUP7="tests/test_analysis_plots.py tests/test_analysis_changes.py"
-          GROUP8="tests/test_fvcom.py tests/test_analysis.py tests/test_user_recipes.py tests/test_calendars.py tests/test_report_compare.py"
-          GROUP9="tests/test_sim_compare.py tests/test_analysis_report.py tests/test_analysis_series.py"
-          GROUP10="tests/test_analysis_transects.py tests/test_sim_unify.py tests/test_viewer_catalogue.py"
-          GROUP11="tests/test_app.py tests/test_viewer_browser.py tests/test_store_expand.py tests/test_adders.py"
-          # 13-17: the report tests that need the detailed report (concise=False), one job each
-          GROUP13="tests/test_report_figures.py"
-          GROUP14="tests/test_report_statistics.py"
-          GROUP15="tests/test_report_totals.py"
-          GROUP16="tests/test_transect_report.py"
-          GROUP17="tests/test_report_omit.py"
+          # every job collects the whole suite and keeps its own share (tests/ci_split.py, run by conftest.py's
+          # pytest_collection_modifyitems): a unit of tests that share a module fixture stays in one job, on one
+          # worker (--dist loadfile), and a new test file is picked up by whichever job it is packed into.
+          # macos-app.yml shares the tests out the same way.
+          export OCEANVAL_CI_GROUP=${{ matrix.group }}/$JOBS OCEANVAL_CI_WORKERS=$WORKERS
           # -v names each test as it starts, and a test still running after
           # its time limit ends the run with every thread's stack, so a stall shows
           # which test it is and where it is stuck; --durations lists the slowest
           # tests at the end, to see where the time goes, and the junit file has
-          # every test's time, to balance the groups by
-          # the heavy groups (the sim and analysis figures, the detailed reports) get twice the time per test, a runner
-          # taking several times as long as a laptop
-          case "${{ matrix.group }}" in 1|5|7|8|9|13|14|15|16|17) LIMIT=1800 ;; *) LIMIT=900 ;; esac
-          OPTIONS="-v -rP --timeout=$LIMIT --timeout-method=thread --durations=30 --junitxml=durations-${{ matrix.group }}.xml"
-          case "${{ matrix.group }}" in
-            1) python -m pytest $OPTIONS $GROUP1 ;;
-            2) python -m pytest $OPTIONS $GROUP2 ;;
-            3) python -m pytest $OPTIONS $GROUP3 ;;
-            4) python -m pytest $OPTIONS $GROUP4 ;;
-            5) python -m pytest $OPTIONS $GROUP5 ;;
-            6) python -m pytest $OPTIONS $GROUP6 ;;
-            7) python -m pytest $OPTIONS $GROUP7 ;;
-            8) python -m pytest $OPTIONS $GROUP8 ;;
-            9) python -m pytest $OPTIONS $GROUP9 ;;
-            10) python -m pytest $OPTIONS $GROUP10 ;;
-            11) python -m pytest $OPTIONS $GROUP11 ;;
-            13) python -m pytest $OPTIONS $GROUP13 ;;
-            14) python -m pytest $OPTIONS $GROUP14 ;;
-            15) python -m pytest $OPTIONS $GROUP15 ;;
-            16) python -m pytest $OPTIONS $GROUP16 ;;
-            17) python -m pytest $OPTIONS $GROUP17 ;;
-            12) python -m pytest $OPTIONS tests $(for f in $GROUP1 $GROUP2 $GROUP3 $GROUP4 $GROUP5 $GROUP6 $GROUP7 $GROUP8 $GROUP9 $GROUP10 $GROUP11 $GROUP13 $GROUP14 $GROUP15 $GROUP16 $GROUP17; do echo --ignore=$f; done) ;;
-          esac
+          # every test's time, which `python tests/ci_split.py update` makes tests/ci_durations.json from
+          OPTIONS="-v -rP --timeout=1800 --timeout-method=thread --durations=30 --junitxml=durations-${{ matrix.group }}.xml"
+          python -m pytest $OPTIONS -n $WORKERS --dist loadfile tests
 
       - name: Upload the test times
         if: always()

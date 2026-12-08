@@ -10,7 +10,6 @@ import http.server
 import io
 import os
 import re
-import subprocess
 import sys
 import threading
 
@@ -26,6 +25,7 @@ import xarray as xr  # noqa: E402
 import oceanval  # noqa: E402
 from oceanval import analysis, analysis_report  # noqa: E402
 from conftest import no_book  # noqa: E402
+from figure_code_checks import run_in_parallel  # noqa: E402
 from oceanval import analysis_plots as ap  # noqa: E402
 from simulations import (  # noqa: E402
     ANALYSIS_LATS,
@@ -255,9 +255,9 @@ def test_each_figure_is_drawn_by_the_code_it_copies(analyses, case, tmp_path):
     other.mkdir()
     package = os.path.dirname(os.path.dirname(os.path.abspath(oceanval.__file__)))
     path = os.pathsep.join(x for x in (package, os.environ.get("PYTHONPATH")) if x)
-    run = subprocess.run(
-        [sys.executable, "-c", RUN_EACH, *scripts], cwd=str(other), capture_output=True, text=True,
-        env=dict(os.environ, MPLBACKEND="Agg", PYTHONPATH=path), timeout=420,
+    run = run_in_parallel(
+        [sys.executable, "-c", RUN_EACH], scripts, cwd=str(other), env=dict(os.environ, MPLBACKEND="Agg", PYTHONPATH=path),
+        timeout=420,
     )
     assert run.returncode == 0, run.stderr[-3000:]
     for (name, args, figure), image, script in zip(drawn, shown, scripts):

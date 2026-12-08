@@ -6,7 +6,6 @@ colour for each simulation."""
 import ast
 import io
 import os
-import subprocess
 import sys
 
 import matplotlib
@@ -23,6 +22,7 @@ import oceanval  # noqa: E402
 from oceanval import analysis_plots as ap  # noqa: E402
 from oceanval import analysis_report, sim_compare  # noqa: E402
 from conftest import no_book  # noqa: E402
+from figure_code_checks import run_in_parallel  # noqa: E402
 from oceanval import sim_plots as sp  # noqa: E402
 from simulations import write_analysis_regions, write_analysis_simulation  # noqa: E402
 
@@ -245,9 +245,8 @@ def test_each_figure_is_drawn_by_the_code_it_copies(comparisons, case, tmp_path)
     other.mkdir()
     package = os.path.dirname(os.path.dirname(os.path.abspath(oceanval.__file__)))
     path = os.pathsep.join(x for x in (package, os.environ.get("PYTHONPATH")) if x)
-    run = subprocess.run(
-        [sys.executable, "-c", RUN_EACH, *scripts], cwd=str(other), capture_output=True, text=True,
-        env=dict(os.environ, MPLBACKEND="Agg", PYTHONPATH=path),
+    run = run_in_parallel(
+        [sys.executable, "-c", RUN_EACH], scripts, cwd=str(other), env=dict(os.environ, MPLBACKEND="Agg", PYTHONPATH=path),
     )
     assert run.returncode == 0, run.stderr[-3000:]
     for (name, args, figure), image, script in zip(drawn, shown, scripts):

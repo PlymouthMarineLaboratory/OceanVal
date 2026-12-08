@@ -504,3 +504,57 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers", "real_domain: the test works out the domain of a simulation (see oceanval.domain_detect)"
     )
+    _own_folder_for_each_worker(config)
+
+
+def _own_folder_for_each_worker(config):
+    """Under pytest-xdist each worker runs in a folder of its own, of links to everything in the checkout, so the
+    tests that write oceanval_matchups/, oceanval_report/ or oceanval_results/ in the current folder (and remove
+    them) can run side by side. The checkout's own oceanval_* folders are not linked: they are output."""
+    worker = getattr(config, "workerinput", {}).get("workerid")
+    if worker is None:
+        return
+    import tempfile
+
+    root = str(config.rootpath)
+    folder = tempfile.mkdtemp(prefix=f"oceanval_{worker}_")
+    for name in os.listdir(root):
+        if not name.startswith("oceanval_"):
+            os.symlink(os.path.join(root, name), os.path.join(folder, name))
+    config._oceanval_worker_folder = (os.getcwd(), folder)
+    os.chdir(folder)
+
+
+def pytest_unconfigure(config):
+    here = getattr(config, "_oceanval_worker_folder", None)
+    if here:
+        import shutil
+
+        os.chdir(here[0])
+        shutil.rmtree(here[1], ignore_errors=True)
+
+
+def pytest_collection_modifyitems(config, items):
+    """In a CI job (OCEANVAL_CI_GROUP=i/N) only the tests of job i of N are kept (tests/ci_split.py), the longest
+    units first. The job runs them with pytest-xdist's --dist loadfile, which keeps a file's tests on one worker,
+    so a module fixture that runs matchup() or validate() is never run twice in a job. (Not loadgroup: xdist 3.8
+    adds its group to a test's _nodeid, which pytest 9 no longer reads, so its groups are lost.)"""
+    group = os.environ.get("OCEANVAL_CI_GROUP")
+    if not group:
+        return
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        import ci_split
+    finally:
+        sys.path.pop(0)
+    job, jobs = ci_split.parse_group(group)
+    workers = int(os.environ.get("OCEANVAL_CI_WORKERS", "1"))
+    times = ci_split.unit_times([item.nodeid for item in items], ci_split.load())
+    packed = ci_split.pack(times, jobs, workers)
+    dropped = [item for item in items if packed[ci_split.unit_of(item.nodeid)] != job]
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+    # the longest units first, so none is started late; a unit's own tests keep their order
+    kept = [item for item in items if packed[ci_split.unit_of(item.nodeid)] == job]
+    order = {unit: (-times[unit], unit) for unit in times}
+    items[:] = sorted(kept, key=lambda item: order[ci_split.unit_of(item.nodeid)])
