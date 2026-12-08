@@ -504,34 +504,34 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers", "real_domain: the test works out the domain of a simulation (see oceanval.domain_detect)"
     )
-    _own_folder_for_each_worker(config)
 
 
-def _own_folder_for_each_worker(config):
-    """Under pytest-xdist each worker runs in a folder of its own, of links to everything in the checkout, so the
-    tests that write oceanval_matchups/, oceanval_report/ or oceanval_results/ in the current folder (and remove
-    them) can run side by side. The checkout's own oceanval_* folders are not linked: they are output."""
-    worker = getattr(config, "workerinput", {}).get("workerid")
-    if worker is None:
+@pytest.fixture(scope="module", autouse=True)
+def own_folder_for_each_file(request):
+    """In a CI job (OCEANVAL_CI_GROUP) or under pytest-xdist, each test file runs in a fresh folder of its own, of
+    links to everything in the checkout. The tests that write oceanval_matchups/, oceanval_report/ or
+    oceanval_results/ in the current folder (and remove them) can then run side by side, and none finds what
+    another file left there, whichever job and order tests/ci_split.py packs it into (test_short_simulations read
+    another file's matchups when it shared a worker's folder). The checkout's own oceanval_* folders are not
+    linked: they are output."""
+    if not (os.environ.get("OCEANVAL_CI_GROUP") or os.environ.get("PYTEST_XDIST_WORKER")):
+        yield
         return
+    import shutil
     import tempfile
 
-    root = str(config.rootpath)
-    folder = tempfile.mkdtemp(prefix=f"oceanval_{worker}_")
+    root = str(request.config.rootpath)
+    here = os.getcwd()
+    folder = tempfile.mkdtemp(prefix="oceanval_file_")
     for name in os.listdir(root):
         if not name.startswith("oceanval_"):
             os.symlink(os.path.join(root, name), os.path.join(folder, name))
-    config._oceanval_worker_folder = (os.getcwd(), folder)
     os.chdir(folder)
-
-
-def pytest_unconfigure(config):
-    here = getattr(config, "_oceanval_worker_folder", None)
-    if here:
-        import shutil
-
-        os.chdir(here[0])
-        shutil.rmtree(here[1], ignore_errors=True)
+    try:
+        yield
+    finally:
+        os.chdir(here)
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def pytest_collection_modifyitems(config, items):

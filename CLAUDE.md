@@ -103,9 +103,12 @@ jupyter-book, pandoc, texlive, then `pip install .` and runs the tests as 20 job
 (`OCEANVAL_CI_GROUP=i/20`). The suite is cut into **units**, what must stay in one job because it shares a module fixture: a
 file, unless `ci_split.SPLIT` cuts it by class, by parametrize case (the lazily drawn figure cases) or by test. The units are
 packed, longest first, by their median times in `tests/ci_durations.json`; a new test's unit gets 60 s, so nothing needs adding
-to the workflow. On Linux each job runs on `WORKERS` pytest-xdist workers (`--dist loadfile`, a file on one worker: xdist 3.8's `loadgroup` loses its groups under pytest 9), each in a
-temporary folder of links to the checkout (`conftest._own_folder_for_each_worker`), so the tests writing cwd-relative
-`oceanval_matchups` folders run side by side; macOS runs one at a time. Each job prints its 30 slowest tests (`--durations`) and
+to the workflow. On Linux each job runs on `WORKERS` pytest-xdist workers (`--dist loadfile`, a file on one worker: xdist
+3.8's `loadgroup` loses its groups under pytest 9); macOS runs one at a time. In a CI job, or under xdist, each test file runs
+in a fresh temporary folder of links to the checkout (`conftest.own_folder_for_each_file`), so the tests writing cwd-relative
+`oceanval_matchups` folders run side by side and none reads what another file left (whatever the packing puts it beside). Every
+xdist worker collects the suite itself and xdist needs the same ids from each, so a test id must not depend on the process
+(no temporary paths, no set order). Each job prints its 30 slowest tests (`--durations`) and
 uploads every test's time as a junit artifact (`durations-linux-<job>`, `durations-macos-<job>`): refresh the times with
 `gh run download <id> -p 'durations-linux-*' -D <folder>` for a few runs and `python tests/ci_split.py update <folder>...`, and
 see the packing with `python -m pytest --collect-only -q tests | python tests/ci_split.py plan 20 3`. A unit far longer than

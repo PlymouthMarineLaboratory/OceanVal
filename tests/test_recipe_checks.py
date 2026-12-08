@@ -83,6 +83,9 @@ class TestGridded:
             (os.path.abspath("data/evaldata/gridded/nws/*/nothing.nc"), "No files match"),
             (POINTS, "no netCDF files"),
         ],
+        # not the paths, which are absolute: each pytest-xdist worker runs in a folder of its own, and the workers
+        # must collect the same ids
+        ids=["missing_file", "missing_folder", "csv", "no_nc_ending", "nothing_matches", "no_netcdf_in_folder"],
     )
     def test_data_that_cannot_be_used(self, path, message):
         with pytest.raises(CheckFailed, match=message):
