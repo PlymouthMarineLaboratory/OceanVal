@@ -67,10 +67,12 @@ import oceanval
 from oceanval import domain_mask, history_forms, model_expr, model_types, leftovers, live, netcdf_lock, prompts, recipes_gui, regions
 from oceanval.app_child import ANSWER_MARKER, PROGRESS_MARKER, QUESTION_MARKER
 from oceanval.analysis_app import SIMCOMPARE, AnalyzeSteps
+from oceanval.monitor_app import MONITOR, MonitorSteps
 from oceanval.sim_compare_app import SimCompareSteps
 from oceanval.viewer_app import VIEWER, ViewerSteps
 from oceanval import viewer_app, viewer_catalogue
 from oceanval import sim_compare
+from oceanval import sim_monitor
 from oceanval import analysis
 from oceanval import analysis_report
 from oceanval import data_store, store_view, stratification, thinning
@@ -1793,7 +1795,7 @@ class Run:
                 self.process.wait(timeout=timeout)
 
 
-class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
+class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps):
     """What the oceanval window shows, and the server showing it.
 
     view is the step the page is on: "home", the landing page, whose View
@@ -2005,6 +2007,7 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
         self._server = None
         self._init_analyze()
         self._init_simcompare()
+        self._init_monitor()
         self._init_viewer()
         # whose steps the state Analyze's options step keeps is
         self._analyze_owner = ANALYZE
@@ -2165,6 +2168,9 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
             elif self.action == SIMCOMPARE and self.results_dir:
                 report = os.path.join(self.results_dir, sim_compare.FOLDER, sim_compare.REPORT_LINK)
                 which = "simcompare"
+            elif self.action == MONITOR and self.results_dir:
+                report = os.path.join(self.results_dir, sim_monitor.FOLDER, sim_monitor.REPORT_LINK)
+                which = "monitor"
             report_exists = bool(report and os.path.exists(report))
             return {
                 "version": self.version,
@@ -2175,7 +2181,7 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
                 "cwd": self.cwd,
                 "setup": {
                     "form": (
-                        self.analyze_setup_form if self.action == ANALYZE
+                        self.analyze_setup_form if self.action in (ANALYZE, MONITOR)
                         else viewer_app.default_setup_form() if self.action == VIEWER
                         else self.setup_form
                     ),
@@ -2250,6 +2256,7 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
                 "pattern_checks": self._pattern_checks_state(),
                 "analyze": self._analyze_state(),
                 "simcompare": self._simcompare_state(),
+                "monitor": self._monitor_state(),
                 "viewer": self._viewer_state(),
                 "cdo_check": self._cdo_check_state(),
                 "leftovers": {
@@ -2360,6 +2367,9 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
             return os.path.join(self.results_dir, analysis.FOLDER, analysis.REPORT, "_build", "html")
         if which == "simcompare":
             return os.path.join(self.results_dir, sim_compare.FOLDER, sim_compare.REPORT, "_build", "html")
+        if which == "monitor":
+            # a simulation monitor's report (see oceanval.sim_monitor)
+            return os.path.join(self.results_dir, sim_monitor.FOLDER, sim_monitor.REPORT, "_build", "html")
         return None
 
     def report_folders(self, which):
@@ -2423,6 +2433,9 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
         news arrives."""
         if news.get("kind") in ANALYSIS_NEWS:
             self._analysis_news(run, news)
+            return
+        if news.get("kind") == MONITOR:
+            self._monitor_news(run, news)
             return
         if news.get("kind") == "server_trouble":
             self._server_trouble_news(run, news)
@@ -2848,6 +2861,23 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
                 self.view = "setup"
                 self._notify()
                 return True
+            if action == MONITOR:
+                # the landing page's Simulation monitor tile
+                if self.view not in ("home", "finished"):
+                    return False
+                self._forget_steps()
+                self.question = None
+                self.interim = None
+                if self._analyze_owner != MONITOR:
+                    # the simulation step's state was an analysis's or a comparison's
+                    self._init_analyze()
+                    self._init_monitor()
+                    self._analyze_owner = MONITOR
+                self.action = action
+                self.setup_error = None
+                self.view = "setup"
+                self._notify()
+                return True
             if action == VIEWER:
                 if self.view != "home":
                     return False
@@ -3023,6 +3053,10 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
                 self._notify()
                 return True
             went = self._analyze_back(sent)
+            if went is not None:
+                return went
+        if self.action == MONITOR:
+            went = self._monitor_back(sent)
             if went is not None:
                 return went
         if self.action == SIMCOMPARE:
@@ -3389,6 +3423,8 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
             sims_read = dict(self._sc_reading)
             self._init_analyze()
             self._init_simcompare()
+            # its threads check its own numbers, which _init_monitor moves on
+            self._init_monitor()
             self._analyze_owner = ANALYZE
             (
                 self._analyze_reading,
@@ -3418,6 +3454,8 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
         boxes. Returns the HTTP status and the reply for the page."""
         if self.action == ANALYZE:
             return self._analyze_setup(form)
+        if self.action == MONITOR:
+            return self._monitor_setup(form)
         if self.action == VIEWER:
             return self._viewer_setup(form)
         with self._lock:
@@ -5763,6 +5801,8 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
         )
         found["out_dir_has_analysis"] = os.path.isdir(os.path.join(results, analysis.FOLDER))
         found["out_dir_has_comparison"] = os.path.isdir(os.path.join(results, sim_compare.FOLDER))
+        # a monitor there is carried on from
+        found["out_dir_has_monitor"] = os.path.isdir(os.path.join(results, sim_monitor.FOLDER))
         if not simdir.strip():
             return found
         path = _path(simdir.strip(), self.cwd)
@@ -6495,7 +6535,7 @@ class _Handler(recipes_gui._Handler):
 
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
-        if url.path.startswith(("/interim/", "/report/", "/analysis/", "/simcompare/", "/comparison/", "/previous/")):
+        if url.path.startswith(("/interim/", "/report/", "/analysis/", "/simcompare/", "/monitor/", "/comparison/", "/previous/")):
             self._report_file(url.path)
             return
         query = {
@@ -6696,6 +6736,18 @@ class _Handler(recipes_gui._Handler):
             return
         if path == "/api/analyze_files":
             self._reply_json(*app.analyze_files())
+            return
+        if path == "/api/monitor_variables":
+            self._reply_json(*app.monitor_variables(payload.get("rows")))
+            return
+        if path == "/api/monitor_bounds":
+            self._reply_json(*app.monitor_bounds(payload.get("bounds"), payload.get("confirmed")))
+            return
+        if path == "/api/monitor_streams":
+            self._reply_json(*app.monitor_row_streams(payload.get("model_variable")))
+            return
+        if path == "/api/monitor_run":
+            self._reply_json(*app.monitor_run(payload.get("form"), bool(payload.get("save"))))
             return
         if path == "/api/simcompare_sims":
             self._reply_json(*app.simcompare_sims(payload.get("form")))

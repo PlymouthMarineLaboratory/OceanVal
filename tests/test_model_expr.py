@@ -279,6 +279,29 @@ def _random_tree(depth, rng):
 
 
 @pytest.mark.skipif(_cdo() is None, reason="CDO is not installed")
+class TestItKeepsNothing:
+    def test_the_arrays_are_let_go_of_without_the_garbage_collector(self):
+        """evaluate()'s inner function refers to itself, so it waits for the
+        garbage collector: it must not hold the arrays until then (a loop over
+        time steps kept gigabytes of them)"""
+        import gc
+        import weakref
+
+        values = {"a": np.arange(6.0), "b": np.ones(6)}
+        kept = [weakref.ref(array) for array in values.values()]
+        gc.collect()
+        gc.disable()
+        try:
+            found = me.evaluate(me.tree("a+b"), values)
+            del values
+            still = [ref() is not None for ref in kept]
+        finally:
+            gc.enable()
+
+        assert found.tolist() == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        assert still == [False, False]
+
+
 class TestTheSameAsCDO:
     """Random formulas, written with as few brackets as OceanVal's precedence
     needs, are worked out by CDO itself and by evaluate on every combination

@@ -477,7 +477,7 @@ DISMISS_POP_OUTS = """
 document.addEventListener("DOMContentLoaded", () => {
   new MutationObserver(() => {
     // the question of whether to add the work to the history is answered No, unless the test looks at it
-    for (const prefix of ["ao", "v", "c"]) {
+    for (const prefix of ["ao", "v", "c", "mo"]) {
       const no = document.getElementById(`${prefix}-history-no`);
       const yes = document.getElementById(`${prefix}-history-yes`);
       if (no && yes && !no.checked && !yes.checked && !window.__keepHistoryQuestion && no.offsetParent !== null) no.click();

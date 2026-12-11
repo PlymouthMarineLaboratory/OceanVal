@@ -10,7 +10,8 @@ Jupyter Book–based HTML validation report (with optional PDF/Word export). Cor
 in `oceanval/__init__.py`: `matchup()` (model↔obs matching), `validate()` (build the report),
 `rebuild()`, `compare()` (multi-simulation comparison report), `analyze()` (a model-only
 climatology/phenology/time-series report, no observations), `compare_simulations()` (the same for 2–5
-simulations side by side), `create_recipes()` (scaffold a
+simulations side by side), `monitor()` (follow a simulation while it runs: the surface mean, minimum and maximum of each
+variable per time step, checks for a run that is running away, including credible bounds from the literature, and a report kept up to date), `create_recipes()` (scaffold a
 matchup script from model output), `add_gridded_comparison()`/`add_point_comparison()` (register
 custom obs datasets), `deep_clean()`, `fix_toc()`.
 
@@ -141,6 +142,7 @@ The detail of each area is in `docs/dev/`. Read the file for the area you are ch
 - **File workers and `cdo sinfo` checks** (`file_workers.py`, `cdo_check.py`): [docs/dev/files-and-cdo.md](docs/dev/files-and-cdo.md)
 - **Analyze** (`analysis.py`, FVCOM, transects, map changes): [docs/dev/analyze.md](docs/dev/analyze.md)
 - **Compare simulations** (`sim_compare.py`, unify, domain mask, units): [docs/dev/compare-simulations.md](docs/dev/compare-simulations.md)
+- **Simulation monitor** (`sim_monitor.py`, `monitor_read.py`, `monitor_checks.py`, `monitor_bounds.py`, its cache, report and window steps): [docs/dev/monitor.md](docs/dev/monitor.md)
 - **Compatibility checks, and view simulation output** (`compat_check.py`, `pattern_checks.py`, `viewer_*.py`): [docs/dev/tools-and-viewer.md](docs/dev/tools-and-viewer.md)
 - **The `oceanval` command and its windows** (`app.py`, the pages, Back, Restart, Preferences): [docs/dev/app-windows.md](docs/dev/app-windows.md)
 
@@ -149,7 +151,7 @@ Rules that apply across the code:
 1. **Model variables are read only by `oceanval/model_expr.py`.** Never `split("+")` a model variable. `tests/test_model_expr.py` checks it against CDO; `OceanValGUI.expression` in `gui.js` is a port, so change both.
 2. **Import nctoolkit through `oceanval/quiet_nc.py`** (`from oceanval.quiet_nc import nc`).
 3. **Ask every question through `oceanval/prompts.py`** (`ask`, `interactive`, `answered_by`). Never call `input()` or `isatty()` directly.
-4. **Never `.load()` or read the whole values of a model file.** Model output is processed by nctoolkit/CDO, which streams it. xarray is for coordinates and small files OceanVal writes itself.
+4. **Never `.load()` or read the whole values of a model file.** Model output is processed by nctoolkit/CDO, which streams it. xarray is for coordinates and small files OceanVal writes itself. The one exception is the simulation monitor's reader (`oceanval/monitor_read.py`, the user's choice, 2026-12-11, for speed): it reads values with h5py, **one time step of one variable at a time, worked on a slab at a time**, and nothing else may read model values that way.
 5. **Before `topvalue`, `bottomvalue` or `vertical_mean`, ask for `surface.finite_missing(ds)`** (`setmissval,1e20`). A NaN missing value breaks CDO 2.4.1 for those operators. A new one must do the same (see [docs/dev/files-and-cdo.md](docs/dev/files-and-cdo.md)).
 6. **Every window read of netCDF holds `oceanval.netcdf_lock.LOCK`.** CDO runs in its own process and needs no lock.
 7. **Every typed box has `autocomplete="oceanval-none"` (never `off`: Chrome ignores it on boxes that look like address fields, e.g. "first"), and every colour is a token** (`:root` in `data/gui.css`), never hex.

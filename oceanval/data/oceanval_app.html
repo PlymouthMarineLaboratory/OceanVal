@@ -901,12 +901,37 @@
   #view-help .choices.is-four .choice:nth-child(4) { grid-column: 2 / span 2; }
   #view-help .choices.is-four .choice { min-height: 300px; padding: 36px 32px; }
   #view-help .choices.is-four .choice__title { font-size: calc(28px - 1pt); }
-  /* View previous work: its menu is styled like Tools & checks' */
-  #view-previous-work .choices.is-four { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; max-width: 1032px; margin: 0 auto; gap: 36px; justify-content: center; }
-  #view-previous-work .choices.is-four .choice { max-width: none; aspect-ratio: auto; min-height: 250px; padding: 40px 46px; gap: 16px; justify-content: center; }
-  #view-previous-work .choices.is-four .choice__title { font-size: 30px; }
-  #view-previous-work .choices.is-four .choice__text { font-size: 18px; color: var(--muted); }
-  #view-previous-work .choices.is-four .choice__icon svg { width: 32px; height: 32px; }
+  /* the landing page has five tiles too: three across, then two centred under them */
+  #view-home .choices.is-five { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  #view-home .choices.is-five .choice { grid-column: span 2; min-height: 280px; padding: 36px 32px; }
+  #view-home .choices.is-five .choice:nth-child(4) { grid-column: 2 / span 2; }
+  #view-home .choices.is-five .choice__title { font-size: calc(28px - 1pt); }
+  #view-home .choices.is-five .choice__text { font-size: calc(17px - 1pt); }
+  /* Simulation monitor: the Files list of each variable fills its column; the files OceanVal chose are bold */
+  .monitor-table .s-select { width: 100%; text-overflow: ellipsis; }
+  .monitor-table .s-select.is-oceanval { color: var(--ink); font-weight: 700; }
+  /* a number of minutes needs no more room than the list of cores above it */
+  #mo-minutes { max-width: 280px; }
+  /* the monitor's credible bounds: the source's names, each with its i, then what OceanVal made of it */
+  .monitor-bounds .s-input { max-width: 100px; }
+  .monitor-bounds .mb-sources { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+  .monitor-bounds .mb-source { display: inline-flex; align-items: center; gap: 2px; }
+  .monitor-bounds td small + small { margin-top: 2px; }
+  .monitor-bounds .mb-none { color: var(--muted); }
+  /* the running monitor's grid: how far each variable's output has been read, and what the checks found, in words */
+  .matchup-grid.is-monitor th.is-date, .matchup-grid.is-monitor td.is-date { width: 150px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .matchup-grid.is-monitor td.is-found { color: var(--ink-soft); }
+  .matchup-grid.is-monitor td.matchup-grid__title { white-space: nowrap; }
+  .matchup-grid.is-monitor tr[data-status="running_away"] td.is-found { color: var(--red); font-weight: 700; }
+  .matchup-grid.is-monitor tr[data-status="watch"] td.is-found { color: var(--amber); font-weight: 600; }
+  .matchup-grid__reading { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+  /* View previous work: its menu is styled like Tools & checks', five tiles: three across, then two centred under them */
+  #view-previous-work .choices.is-five { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; max-width: 1238.4px; margin: 0 auto; gap: 36px; justify-content: center; }
+  #view-previous-work .choices.is-five .choice { grid-column: span 2; max-width: none; aspect-ratio: auto; min-height: 250px; padding: 36px 32px; gap: 16px; justify-content: center; }
+  #view-previous-work .choices.is-five .choice:nth-child(4) { grid-column: 2 / span 2; }
+  #view-previous-work .choices.is-five .choice__title { font-size: calc(28px - 1pt); }
+  #view-previous-work .choices.is-five .choice__text { font-size: 18px; color: var(--muted); }
+  #view-previous-work .choices.is-five .choice__icon svg { width: 32px; height: 32px; }
   .history td a { font-weight: 600; }
   .history td.history__saved { color: var(--muted); white-space: nowrap; }
   .history__note { color: var(--muted); margin: 12px 2px 0; }
@@ -1555,7 +1580,7 @@
 
 <main class="wrap">
   <section id="view-home" hidden>
-    <div class="choices is-four">
+    <div class="choices is-four is-five">
       <button type="button" class="choice" data-action="viewer" id="home-viewer">
         <span class="choice__icon" data-icon="viewer"></span>
         <span class="choice__title">View simulation output</span>
@@ -1570,6 +1595,11 @@
         <span class="choice__icon" data-icon="report"></span>
         <span class="choice__title">Validate simulations</span>
         <span class="choice__text">Matchup and compare simulations with observations. Bias&nbsp;| Correlation&nbsp;| RMSD</span>
+      </button>
+      <button type="button" class="choice" data-action="monitor" id="home-monitor">
+        <span class="choice__icon" data-icon="monitor"></span>
+        <span class="choice__title">Simulation monitor</span>
+        <span class="choice__text">Check a running simulation is not running away. Surface means&nbsp;| Minimum&nbsp;| Maximum</span>
       </button>
       <button type="button" class="choice" data-action="help" id="home-help">
         <span class="choice__icon" data-icon="help"></span>
@@ -1733,10 +1763,10 @@
     </div>
   </section>
 
-  <!-- View previous work: the four kinds of work, then a list of one kind, then a report in the window -->
+  <!-- View previous work: the five kinds of work, then a list of one kind, then a report in the window -->
   <section id="view-previous-work" hidden>
     <p class="lede">The work you chose to add to your OceanVal history. Choose the kind of work to see it.</p>
-    <div class="choices is-four">
+    <div class="choices is-five">
       <button type="button" class="choice" data-kind="analysis" id="history-analysis">
         <span class="choice__icon" data-icon="analyze"></span>
         <span class="choice__title">Analyses of one simulation</span>
@@ -1756,6 +1786,11 @@
         <span class="choice__icon" data-icon="validateexisting"></span>
         <span class="choice__title">Comparisons of validations</span>
         <span class="choice__text" id="history-count-comparison"></span>
+      </button>
+      <button type="button" class="choice" data-kind="monitor" id="history-monitor">
+        <span class="choice__icon" data-icon="monitor"></span>
+        <span class="choice__title">Simulation monitors</span>
+        <span class="choice__text" id="history-count-monitor"></span>
       </button>
     </div>
   </section>
@@ -2633,6 +2668,78 @@
     </div>
   </section>
 
+  <!-- Simulation monitor: the variables to follow and the files each is read from, then how the monitor runs -->
+  <section id="view-monitor-variables" hidden>
+    <div class="progress card analyze-reading" id="mv-reading" role="status" aria-live="polite" hidden>
+      <span class="identify__spinner" aria-hidden="true"></span>
+      <div class="progress__body">
+        <h2 class="identify__title">Reading the simulation's files</h2>
+        <p class="identify__text" id="mv-reading-text"></p>
+      </div>
+    </div>
+    <div class="banner" id="mv-error" role="alert" hidden></div>
+    <div id="mv-main" hidden>
+      <p class="lede">Choose the variables to monitor</p>
+      <div class="card analyze-table monitor-table"><table>
+        <colgroup><col style="width:24%"><col><col style="width:34%"><col style="width:96px"></colgroup>
+        <thead><tr><th scope="col">Environmental variable<p class="analyze-hint">Enter your own or select from available presets</p></th><th scope="col">Variable name in the simulation<p class="analyze-hint">Enter variable names or search terms that will look up the variable and name and descriptions in files</p></th><th scope="col">Files to read<p class="analyze-hint">The fewest time steps are the quickest to read</p></th><th scope="col" aria-label="Remove"></th></tr></thead>
+        <tbody id="mv-rows"></tbody>
+      </table>
+      </div>
+      <div class="analyze-foot">
+        <button type="button" class="btn btn--ghost" id="mv-add-multiple">Add multiple variables</button>
+        <p class="group__msg is-error" id="mv-msg" role="status" aria-live="polite"></p>
+        <button type="button" class="btn btn--ghost analyze-foot__end" id="mv-remove-all">Remove all variables</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="view-monitor-bounds" hidden>
+    <p class="lede">Check the credible bounds of each variable</p>
+    <p class="lede">A maximum above the highest, or a minimum below the lowest, is flagged: by more than a tenth of the range between them, <strong>Watch</strong>; by more than the whole range, <strong>Running away</strong>. OceanVal's bounds, from the literature and converted into the model's units, are <strong class="oceanval-change">in bold</strong>. Change any, give your own where there are none, or empty both boxes for no bounds.</p>
+    <div class="card units monitor-bounds"><table>
+      <colgroup><col style="width:22%"><col style="width:12%"><col style="width:112px"><col style="width:112px"><col></colgroup>
+      <thead><tr><th scope="col">Variable</th><th scope="col">Model units</th><th scope="col">Lowest</th><th scope="col">Highest</th><th scope="col">Where from</th></tr></thead>
+      <tbody id="mb-rows"></tbody>
+    </table></div>
+  </section>
+
+  <section id="view-monitor-options" hidden>
+    <p class="lede">Choose how the monitor runs</p>
+    <fieldset class="group analyze-area" id="mo-cores-group">
+      <legend>Cores <span class="own-req">Required</span></legend>
+      <label class="g-row"><span class="g-label is-required">How many cores should be used?</span><select class="s-select" id="mo-cores"><option value="">Choose…</option></select></label>
+      <p class="group__msg" id="mo-cores-msg"></p>
+    </fieldset>
+    <fieldset class="group analyze-area" id="mo-missing-group">
+      <legend>Missing values</legend>
+      <div class="g-row">
+        <span class="g-label">What should be treated as missing values?</span>
+        <div class="span-row">
+          <input class="s-input is-num" id="mo-missing_from" placeholder="value" aria-label="Treat as missing: the value, or the start of a range" spellcheck="false" autocomplete="oceanval-none" autocapitalize="off">
+          <span class="dash">–</span>
+          <input class="s-input is-num" id="mo-missing_to" placeholder="to" aria-label="Treat as missing: the end of a range" spellcheck="false" autocomplete="oceanval-none" autocapitalize="off">
+        </div>
+      </div>
+      <p class="group__msg" id="mo-missing-msg"></p>
+      <p class="group__line is-found" id="mo-missing-found" hidden>OceanVal found this value in the model data. Please check that it is the value for missing data before you continue.</p>
+    </fieldset>
+    <fieldset class="group analyze-area" id="mo-minutes-group">
+      <legend>New files</legend>
+      <label class="g-row"><span class="g-label">How many minutes between checks for new files?</span><input class="s-input is-num" id="mo-minutes" inputmode="decimal" placeholder="e.g. 5" spellcheck="false" autocomplete="oceanval-none"></label>
+      <p class="group__msg" id="mo-m-minutes"></p>
+    </fieldset>
+    <fieldset class="group analyze-area" id="mo-out-group">
+      <legend>Where the monitor is saved</legend>
+      <div class="g-row"><label class="g-label" for="mo-out_dir">Directory</label><div class="path-field"><input class="s-input is-mono" id="mo-out_dir" list="mo-out_dir-folders" spellcheck="false" autocapitalize="off" autocomplete="oceanval-none"><button type="button" class="btn btn--ghost btn--field" data-browse="mo-out_dir">Browse…</button></div><datalist id="mo-out_dir-folders"></datalist></div>
+      <p class="group__msg" id="mo-m-out_dir"></p>
+      <label class="g-row setup-box__script"><span class="g-label">What do you want the monitor script to be called</span><input class="s-input is-mono" id="mo-out" spellcheck="false" autocapitalize="off" autocomplete="oceanval-none"></label>
+      <p class="group__intro">This script runs the monitor. The window runs it for you; run it yourself from a terminal to keep the monitor going without the window.</p>
+      <p class="group__msg" id="mo-m-out"></p>
+    </fieldset>
+    <fieldset class="group analyze-area" id="mo-history-group"></fieldset>
+  </section>
+
   <section id="view-simcompare-sims" hidden>
     <div class="banner" id="sc-sims-error" role="alert" hidden></div>
     <form class="setup-form" id="sc-sims-form" novalidate autocomplete="oceanval-none">
@@ -3482,6 +3589,7 @@
     datastore: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13"/><path d="M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/></svg>',
     bank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 12 3l9 6z"/><path d="M6 12v6M10 12v6M14 12v6M18 12v6"/><path d="M4 18.5h16"/><path d="M2.5 21.5h19"/></svg>',
     viewer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+    monitor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12h4l2.5-6.5 4.5 13 2.5-6.5h5.5"/></svg>',
     analyze: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>',
     climatology: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
     phenology: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19h18"/><path d="M4 17c3 0 4-10 8-10s5 10 8 10"/></svg>',
@@ -3509,10 +3617,11 @@
     compare: "Comparing the validations",
     analyze: "Analysing the simulation",
     simcompare: "Comparing the simulations",
+    monitor: "Monitoring the simulation",
   };
 
   // the steps that look at a simulation alone, with no observations: no domain or years on the setup page
-  const simulationOnly = () => state.action === "analyze" || state.action === "viewer";
+  const simulationOnly = () => state.action === "analyze" || state.action === "viewer" || state.action === "monitor";
 
   function depthText(depth) {
     return depth === 0 ? "in the directory itself" : `${depth} director${depth === 1 ? "y" : "ies"} down`;
@@ -3621,6 +3730,9 @@
       case "analyze_files": return state.analyze.time_shift && state.analyze.time_shift.status === "asked"
         && !state.analyze.time_shift.choice ? "Are the model's times at the end of each mean?" : "";
       case "analyze_options": return "";  // the pages say what they ask for
+      case "monitor_variables": return "";  // the grid has its own label
+      case "monitor_bounds": return "";  // the lede asks it
+      case "monitor_options": return "";
       case "simcompare_sims": return "";  // the + button says what it does
       case "simcompare_variables": return "";  // the lede above the table asks it
       case "simcompare_units": return "";
@@ -3702,6 +3814,9 @@
       if (view === "analyze_variables") refreshAnalyzeVariables();
       if (view === "analyze_options") renderAnalyzeOptions();
       if (view === "simcompare_sims") refreshScSims();
+      if (view === "monitor_variables") refreshMonitorVariables();
+      if (view === "monitor_bounds") refreshMonitorBounds();
+      if (view === "monitor_options") refreshMonitorOptions();
       if (view === "simcompare_variables") refreshScVariables();
       if (view === "simcompare_grids") refreshScGrids();
       return;
@@ -3751,6 +3866,21 @@
         actions.push(backTo(() => post("api/back")),
           button("Continue", "primary", () => { analyzePage.number = 2; render(); $("ao-cores").focus(); }, { id: "ao-continue", disabled: true }));
       }
+    } else if (view === "monitor_variables") {
+      // with the rows, which are shown again as they are
+      actions.push(backTo(() => post("api/back", { rows: readMonitorRows() })),
+        button("Continue", "primary", submitMonitorVariables, { id: "mv-continue", disabled: true }));
+    } else if (view === "monitor_bounds") {
+      // the bounds and their units must be confirmed; any change takes the tick off
+      const confirm = el("input", { type: "checkbox", class: "tick", id: "mb-confirm", "data-check-needed": "" });
+      confirm.addEventListener("change", refreshMonitorBounds);
+      asked = el("label", { class: "summary__question tick-label summary__confirm" }, "Required: tick to confirm these bounds and their units, or you cannot continue", confirm);
+      actions.push(backTo(() => post("api/back", { bounds: readMonitorBounds() })),
+        button("Continue", "primary", submitMonitorBounds, { id: "mb-continue", disabled: true }));
+    } else if (view === "monitor_options") {
+      actions.push(backTo(() => post("api/back", { form: readMonitorOptions() })),
+        button("Save Python script to run later", "ghost", () => startMonitor(true), { id: "mo-save", disabled: true }),
+        button("Start monitoring", "primary", () => startMonitor(false), { id: "mo-run", disabled: true }));
     } else if (view === "simcompare_sims") {
       actions.push(backTo(() => post("api/back", { form: scReadSims() })),
         button("Continue", "primary", submitScSims, { id: "sc-continue", disabled: true }));
@@ -5309,6 +5439,7 @@
   const VIEWS = { home: "view-home", start: "view-start", model_type: "view-model-type",
     analyze_menu: "view-analyze-menu", bank: "view-bank", previous_work: "view-previous-work", previous_list: "view-previous-list", previous_report: "view-previous-report", preferences: "view-preferences", about: "view-about", datastore: "view-datastore", help: "view-help",
     analyze_variables: "view-analyze-variables", analyze_files: "view-analyze-files", analyze_options: "view-analyze-options",
+    monitor_variables: "view-monitor-variables", monitor_bounds: "view-monitor-bounds", monitor_options: "view-monitor-options",
     simcompare_sims: "view-simcompare-sims", simcompare_variables: "view-simcompare-variables", simcompare_units: "view-simcompare-units", simcompare_files: "view-simcompare-files", simcompare_grids: "view-simcompare-grids", setup: "view-setup", validate: "view-validate", compare: "view-compare",
     report_options: "view-validate", own_data: "view-own", point_data: "view-point", gridded_data: "view-gridded",
     own_future: "view-own-future",
@@ -5367,6 +5498,15 @@
       analyzePage.number = 1;
       analyzeOutput.filled = false;
       $("ao-climatology").focus();
+    } else if (view === "monitor_variables") {
+      // built afresh from what the server kept, once the simulation is read
+      monitorVariables.built = false;
+      monitorVariables.busy = false;
+      $("mv-rows").replaceChildren();
+    } else if (view === "monitor_bounds") {
+      monitorBounds.built = false;
+    } else if (view === "monitor_options") {
+      monitorOptions.filled = false;
     } else if (view === "simcompare_sims") {
       fillScSims();
       $("sc-name_1").focus();
@@ -5525,6 +5665,9 @@
     if (state.view === "analyze_files") renderAnalyzeFiles();
     if (state.view === "analyze_options") renderAnalyzeOptions();
     if (state.view === "simcompare_variables") renderScVariables();
+    if (state.view === "monitor_variables") renderMonitorVariables();
+    if (state.view === "monitor_bounds") renderMonitorBounds();
+    if (state.view === "monitor_options") renderMonitorOptions();
     if (state.view === "simcompare_units" && scUnits.key !== JSON.stringify((scState().units || {}).rows || [])) {
       // its pages start again from the first, whose bar is not the one shown
       fillScUnits();
@@ -6576,10 +6719,12 @@
   }
 
   // what is wrong with each row, as far as the page can tell: [nameError, modelError]
-  function analyzeRowProblems() {
-    const available = new Set(analyzePicker().available);
+  const analyzeRowProblems = () => variableRowProblems(analyzeVariables.rows, analyzePicker());
+  // (the monitor's rows are checked the same way, against its own read of the simulation)
+  function variableRowProblems(rows, picked) {
+    const available = new Set(picked.available);
     const keys = {};
-    return analyzeVariables.rows.map((item) => {
+    return rows.map((item) => {
       const name = item.name.trim();
       const names = modelNames(item.model_variable);
       let nameError = item.server.name || "";
@@ -6653,15 +6798,18 @@
   // 3D: a vertical axis of more than one level, as nctoolkit's contents give it (the rule Analyze's Vertical analyses use)
   const isThreeD = (variable, picked = analyzePicker()) => ((picked.levels || {})[variable] || 1) > 1;
   // the rows for the variables `wants` accepts that no row holds yet (empty rows go first)
-  function addVariableRows(wants) {
-    const picked = analyzePicker();
+  // (`where` is the list they join: Analyze's, unless the monitor's is given)
+  function addVariableRows(wants, where = {}) {
+    const list = where.list || analyzeVariables;
+    const picked = where.picked || analyzePicker();
+    const make = where.make || variableRow;
     const isEmpty = (item) => !item.name.trim() && !item.model_variable.trim();
-    analyzeVariables.rows = analyzeVariables.rows.filter((item) => {
+    list.rows = list.rows.filter((item) => {
       if (isEmpty(item)) item.tr.remove();
       return !isEmpty(item);
     });
-    const used = new Set(analyzeVariables.rows.flatMap((item) => modelNames(item.model_variable)));
-    const taken = new Set(analyzeVariables.rows.map((item) => variableKey(item.name.trim())));
+    const used = new Set(list.rows.flatMap((item) => modelNames(item.model_variable)));
+    const taken = new Set(list.rows.map((item) => variableKey(item.name.trim())));
     const wanted = picked.available.filter((variable) => wants(variable) && !used.has(variable));
     const longName = (variable) => (picked.long_names[variable] || "").trim() || variable;
     const shared = {};
@@ -6670,11 +6818,11 @@
       let name = longName(variable);
       if (shared[variableKey(name)] > 1 || taken.has(variableKey(name))) name = `${name} (${variable})`;
       taken.add(variableKey(name));
-      return variableRow({ name, model_variable: variable });
+      return make({ name, model_variable: variable });
     });
-    analyzeVariables.rows.push(...added);
-    $("av-rows").append(...added.map((item) => item.tr));
-    refreshAnalyzeVariables();
+    list.rows.push(...added);
+    (where.body || $("av-rows")).append(...added.map((item) => item.tr));
+    (where.refresh || refreshAnalyzeVariables)();
   }
 
   // "Add multiple variables": a grid of the simulation's variables, a click chooses one, Add selected adds the chosen
@@ -6778,6 +6926,579 @@
       if (reply.error) toast(reply.error);
     }
     refreshAnalyzeVariables();
+  }
+
+  // ---- Simulation monitor: the variables to follow and the files each is read from, then how it runs (see oceanval.monitor_app) ----
+  const monitorState = () => state.monitor || {};
+  const monitorPicker = () => monitorState().picker || { available: [], long_names: {}, levels: {} };
+  // the rows of the variables step as they are on the page, and whether they have been built from what OceanVal sent
+  const monitorVariables = { rows: [], built: false, busy: false };
+
+  function monitorRow(row) {
+    const item = {
+      name: row.name || "", model_variable: row.model_variable || "", files: row.files || "", filled: Boolean(row.filled), server: {}, hint: "",
+      // the model name was put there by a click on a name in the name box, so choosing another name replaces it
+      auto: false,
+      // the files holding the model variable, the one read unless another is chosen, and the question still out about them
+      streams: [], default: null, asked: 0, timer: null, pending: false, streamError: "",
+    };
+    const name = el("input", { class: "s-input", type: "text", value: item.name, placeholder: "e.g. Temperature",
+      spellcheck: "false", autocomplete: "oceanval-none", "aria-label": "Environmental variable" });
+    const model = el("input", { class: "s-input is-mono", type: "text", value: item.model_variable, placeholder: "e.g. thetao or P1_Chl+P2_Chl",
+      spellcheck: "false", autocomplete: "oceanval-none", autocapitalize: "off", "aria-label": "Variable name in the simulation" });
+    const files = el("select", { class: "s-select", "aria-label": "Files to read" });
+    // what OceanVal filled in is bold until it is changed
+    if (item.filled) [name, model].forEach((box) => box.classList.add("is-oceanval"));
+    const yours = () => {
+      item.server = {};
+      if (!item.filled) return;
+      item.filled = false;
+      [name, model].forEach((box) => box.classList.remove("is-oceanval"));
+    };
+    const mark = () => {
+      files.classList.toggle("is-oceanval", Boolean(item.streams.length) && files.value === item.default);
+      files.title = item.streams.length ? files.value : "";
+    };
+    // the files holding the variable, those with the fewest time steps first: OceanVal's choice is bold until another is picked
+    item.showStreams = (streams, chosen) => {
+      item.streams = streams || [];
+      item.default = chosen || null;
+      files.disabled = !item.streams.length;
+      if (!item.streams.length) {
+        files.replaceChildren(el("option", { value: "", text: item.pending ? "Finding its files…" : "Enter the variable first" }));
+      } else {
+        files.replaceChildren(...item.streams.map((one) => el("option", { value: one.pattern,
+          text: `${one.label}: ${one.pattern} (${plural(one.files, "file")})` })));
+        files.value = item.streams.some((one) => one.pattern === item.files) ? item.files : item.default;
+      }
+      mark();
+    };
+    // asked of OceanVal once the page knows the simulation holds the variable
+    item.askStreams = (delay) => {
+      clearTimeout(item.timer);
+      const number = ++item.asked;
+      const text = item.model_variable.trim();
+      const names = modelNames(text);
+      const known = new Set(monitorPicker().available);
+      item.streamError = "";
+      item.pending = Boolean(text) && !formulaProblem(text) && names.length > 0 && names.every((part) => known.has(part));
+      item.showStreams([], null);
+      if (!item.pending) return;
+      item.timer = setTimeout(async () => {
+        const reply = await post("api/monitor_streams", { model_variable: text });
+        if (number !== item.asked) return;
+        item.pending = false;
+        item.streamError = reply.ok ? (reply.error || "") : "";
+        item.showStreams(reply.ok ? reply.streams : [], reply.ok ? reply.default : null);
+        refreshMonitorVariables();
+      }, delay);
+    };
+    const picked = monitorPicker();
+    OceanValGUI.variableBox(model, { available: picked.available, longNames: picked.long_names, multi: true, keepSearch: true });
+    // the names matching what is typed in the name box are listed under it; a click on one fills in its model variable
+    const presets = (monitorState().presets || []).filter((preset) => preset.model_variable);
+    if (presets.length) {
+      OceanValGUI.nameBox(name, {
+        items: presets.map((preset) => ({ name: preset.name, found: [preset.model_variable], shown: preset.model_variable })),
+        onPick: (value) => {
+          const preset = presets.find((one) => one.name === value);
+          if (!preset) return;
+          // what the user typed in the model box is theirs: only an empty box, or one the name box filled, is filled in
+          if (item.model_variable.trim() && !item.auto && !item.filled) return;
+          item.model_variable = model.value = preset.model_variable;
+          item.files = "";
+          item.auto = item.filled = true;
+          [name, model].forEach((box) => box.classList.add("is-oceanval"));
+          item.askStreams(0);
+          refreshMonitorVariables();
+        },
+      });
+    }
+    name.addEventListener("input", () => { item.name = name.value; yours(); refreshMonitorVariables(); });
+    model.addEventListener("input", () => {
+      item.model_variable = model.value;
+      item.auto = false;
+      // the files chosen were the variable's before
+      item.files = "";
+      yours();
+      item.askStreams(350);
+      refreshMonitorVariables();
+    });
+    files.addEventListener("change", () => {
+      item.files = files.value;
+      delete item.server.files;
+      mark();
+      refreshMonitorVariables();
+    });
+    const remove = variablePill(item, monitorVariables, monitorRow, refreshMonitorVariables);
+    item.nameMsg = el("p", { class: "analyze-msg" });
+    item.modelMsg = el("p", { class: "analyze-msg" });
+    item.filesMsg = el("p", { class: "analyze-msg" });
+    item.nameBox = name;
+    item.modelBox = model;
+    item.filesBox = files;
+    item.tr = el("tr", {},
+      el("td", { "data-label": "Environmental variable" }, name, item.nameMsg),
+      el("td", { "data-label": "Variable name in the simulation" }, model, item.modelMsg),
+      el("td", { "data-label": "Files to read" }, files, item.filesMsg),
+      el("td", {}, remove));
+    // a row OceanVal sent has its files with it; one made on the page asks for them
+    if (row.streams) item.showStreams(row.streams, row.default);
+    else item.askStreams(0);
+    return item;
+  }
+
+  function buildMonitorVariables() {
+    const rows = monitorState().rows && monitorState().rows.length ? monitorState().rows : [{}];
+    monitorVariables.rows = rows.map(monitorRow);
+    $("mv-rows").replaceChildren(...monitorVariables.rows.map((item) => item.tr));
+    monitorVariables.built = true;
+    refreshMonitorVariables();
+  }
+
+  function readMonitorRows() {
+    // rows are made only once the read is in: before that the server keeps the ones it has
+    if (!monitorVariables.built) return null;
+    return monitorVariables.rows.map((item) => ({ name: item.name, model_variable: item.model_variable, filled: item.filled,
+      // nothing for the files OceanVal reads unless told otherwise
+      files: item.files && item.files !== item.default ? item.files : "" }));
+  }
+
+  function refreshMonitorVariables() {
+    const rows = monitorVariables.rows;
+    const problems = variableRowProblems(rows, monitorPicker());
+    let complete = 0;
+    let wrong = false;
+    rows.forEach((item, index) => {
+      const nameError = problems[index][0];
+      const modelError = problems[index][1] || item.streamError;
+      const filesError = item.server.files || "";
+      item.removeButton.disabled = rows.length === 1 && !item.name.trim() && !item.model_variable.trim();
+      item.nameMsg.textContent = nameError;
+      item.modelMsg.textContent = modelError;
+      item.filesMsg.textContent = filesError;
+      item.nameBox.classList.toggle("is-invalid", Boolean(nameError));
+      item.modelBox.classList.toggle("is-invalid", Boolean(modelError));
+      item.filesBox.classList.toggle("is-invalid", Boolean(filesError));
+      wrong = wrong || Boolean(nameError || modelError || filesError);
+      if (item.name.trim() && item.model_variable.trim() && !nameError && !modelError && !filesError) complete += 1;
+    });
+    $("mv-msg").textContent = "";
+    $("mv-add-multiple").disabled = !monitorPicker().available.length;
+    $("mv-remove-all").disabled = rows.every((item) => !item.name.trim() && !item.model_variable.trim());
+    const next = $("mv-continue");
+    if (next) {
+      // not while the files of a row are still being found
+      next.disabled = monitorVariables.busy || wrong || !complete || !monitorVariables.built || rows.some((item) => item.pending);
+      next.textContent = monitorVariables.busy ? "Checking…" : "Continue";
+    }
+  }
+
+  function renderMonitorVariables() {
+    const found = monitorState().found;
+    const reading = !found || found.status === "reading";
+    $("mv-reading").hidden = !reading;
+    if (reading) {
+      const progress = (found && found.progress) || { done: 0, total: 0 };
+      $("mv-reading-text").textContent = !progress.total ? "Finding the output files"
+        : progress.done < progress.total ? `${progress.done} of ${plural(progress.total, "kind")} of file read`
+          : "Reading how often each kind of file is written";
+    }
+    const failed = Boolean(found) && found.status === "failed";
+    $("mv-error").hidden = !failed;
+    if (failed) $("mv-error").replaceChildren(icon("error"), el("span", { text: `${found.error} Go back to check the simulation.` }));
+    const done = Boolean(found) && found.status === "done" && Boolean(monitorState().rows);
+    $("mv-main").hidden = !done;
+    if (done && !monitorVariables.built) buildMonitorVariables();
+    else if (monitorVariables.built) refreshMonitorVariables();
+  }
+
+  const monitorMultiple = () => ({
+    picker: monitorPicker(),
+    held: () => new Set(monitorVariables.rows.flatMap((item) => modelNames(item.model_variable))),
+    add: (wants) => addVariableRows(wants, { list: monitorVariables, picked: monitorPicker(), make: monitorRow, body: $("mv-rows"), refresh: refreshMonitorVariables }),
+    intro: ANALYZE_MULTIPLE_INTRO,
+  });
+  $("mv-add-multiple").addEventListener("click", () => openMultiple(monitorMultiple()));
+
+  // every row goes, leaving one blank row to type in
+  $("mv-remove-all").addEventListener("click", () => {
+    monitorVariables.rows.forEach((item) => { clearTimeout(item.timer); item.tr.remove(); });
+    const blank = monitorRow({});
+    monitorVariables.rows = [blank];
+    $("mv-rows").append(blank.tr);
+    refreshMonitorVariables();
+    // not the blank name box: focusing it opens its list of names, which covers Add multiple variables
+    $("mv-add-multiple").focus();
+  });
+
+  async function submitMonitorVariables() {
+    monitorVariables.busy = true;
+    refreshMonitorVariables();
+    const sent = monitorVariables.rows.slice();
+    const reply = await post("api/monitor_variables", { rows: readMonitorRows() });
+    monitorVariables.busy = false;
+    const errors = reply.ok ? {} : reply.errors || {};
+    if (!reply.ok) sent.forEach((item, index) => { item.server = errors[String(index)] || {}; });
+    refreshMonitorVariables();
+    if (errors.rows) $("mv-msg").textContent = errors.rows;
+    if (!reply.ok && reply.error) toast(reply.error);
+  }
+
+  // ---- Simulation monitor: the credible bounds of each variable (see oceanval.monitor_forms.bounds_rows) ----
+  // the rows as built, each {row, low, high, tr}, and what the server said is wrong, by variable
+  const monitorBounds = { built: false, busy: false, rows: [], errors: {} };
+
+  function readMonitorBounds() {
+    return monitorBounds.rows.map((item) => ({ name: item.row.name, low: item.low.value, high: item.high.value }));
+  }
+
+  // a source's short name, with an i that shows its full reference
+  function boundsSource(source, row) {
+    const button = el("button", { type: "button", class: "info-btn", "aria-haspopup": "dialog",
+      "aria-label": `About ${source.short}`, title: "The full reference", html: ICONS.info });
+    button.addEventListener("click", () => {
+      exampleDialog.opener = button;
+      exampleDialog.under = null;
+      $("example-title").textContent = source.short;
+      $("example-where").textContent = `Credible bounds of ${row.name}`;
+      $("example-text").replaceChildren(el("p", { text: source.text }));
+      $("example-dialog").hidden = false;
+      $("example-body").scrollTop = 0;
+      $("example-close").focus();
+    });
+    return el("span", { class: "mb-source" }, el("span", { text: source.short }), button);
+  }
+
+  function monitorBoundsRow(row, typed) {
+    const box = (end) => {
+      const input = el("input", { class: "s-input is-num", inputmode: "decimal", spellcheck: "false", autocomplete: "oceanval-none",
+        "aria-label": `The ${end === "low" ? "lowest" : "highest"} credible ${row.name}`, placeholder: row.known ? "none" : "optional" });
+      input.value = typed ? typed[end] : row[end];
+      input.addEventListener("input", () => {
+        delete monitorBounds.errors[row.name];
+        if ($("mb-confirm")) $("mb-confirm").checked = false;
+        refreshMonitorBounds();
+      });
+      return input;
+    };
+    const low = box("low"), high = box("high");
+    const where = [];
+    if (row.sources.length) {
+      where.push(el("div", { class: "mb-sources" }, ...row.sources.map((source) => boundsSource(source, row))));
+      where.push(el("small", { text: `${row.how} ${row.source}.` }));
+      if (row.conversion) where.push(el("small", { class: "mb-conversion", text: row.conversion }));
+    } else {
+      where.push(el("span", { class: "mb-none", text: "None known to OceanVal: give your own, or leave them empty." }));
+    }
+    const message = el("span", { class: "units__error" });
+    const tr = el("tr", {},
+      el("td", {}, el("strong", { text: row.name }), el("small", { class: "is-mono", text: row.model_variable })),
+      el("td", { class: row.units ? "is-mono" : "unknown", text: row.units || "not given" }),
+      el("td", {}, low), el("td", {}, high, message),
+      el("td", {}, ...where));
+    return { row, low, high, tr, message };
+  }
+
+  function buildMonitorBounds() {
+    const typed = monitorState().bounds_typed || {};
+    monitorBounds.rows = (monitorState().bounds_rows || []).map((row) => monitorBoundsRow(row, typed[row.name]));
+    $("mb-rows").replaceChildren(...monitorBounds.rows.map((item) => item.tr));
+    Object.assign(monitorBounds, { built: true, busy: false, errors: {} });
+  }
+
+  // what is wrong with a row's boxes, as far as the page can tell ("" for none)
+  function monitorBoundsProblem(item) {
+    const low = item.low.value.trim(), high = item.high.value.trim();
+    if (!low && !high) return "";
+    if (!low || !high) return "Give both bounds, or neither.";
+    if (!Number.isFinite(Number(low)) || !Number.isFinite(Number(high))) return "The bounds must be numbers.";
+    if (Number(low) >= Number(high)) return "The lowest bound must be below the highest.";
+    return "";
+  }
+
+  function refreshMonitorBounds() {
+    let wrong = false;
+    for (const item of monitorBounds.rows) {
+      const why = monitorBounds.errors[item.row.name] || monitorBoundsProblem(item);
+      wrong = wrong || Boolean(why);
+      // OceanVal's, in bold, while they are as it gave them
+      for (const end of ["low", "high"]) {
+        const box = item[end];
+        box.classList.toggle("is-oceanval", item.row.known && box.value.trim() === item.row[end]);
+        box.classList.toggle("is-invalid", Boolean(why));
+      }
+      item.message.textContent = why;
+    }
+    const confirmed = Boolean($("mb-confirm") && $("mb-confirm").checked);
+    if ($("mb-continue")) {
+      $("mb-continue").disabled = wrong || !confirmed || monitorBounds.busy || !monitorBounds.built;
+      $("mb-continue").textContent = monitorBounds.busy ? "Checking…" : "Continue";
+    }
+  }
+
+  function renderMonitorBounds() {
+    if (!monitorBounds.built && monitorState().bounds_rows) buildMonitorBounds();
+    refreshMonitorBounds();
+  }
+
+  async function submitMonitorBounds() {
+    monitorBounds.busy = true;
+    refreshMonitorBounds();
+    const reply = await post("api/monitor_bounds", { bounds: readMonitorBounds(), confirmed: Boolean($("mb-confirm") && $("mb-confirm").checked) });
+    monitorBounds.busy = false;
+    if (!reply.ok) {
+      monitorBounds.errors = reply.errors || {};
+      if (reply.error) toast(reply.error);
+      if (state.view === "monitor_bounds") refreshMonitorBounds();
+    }
+  }
+
+  // ---- Simulation monitor: the cores, what is missing, how often to look for new files, and where it is saved ----
+  const MONITOR_BOXES = ["cores", "missing_from", "missing_to", "minutes", "out_dir", "out"];
+  // errors the server gave, the probe of the directory and the script's name, and whether the missing value boxes are the user's
+  const monitorOptions = { filled: false, busy: false, errors: {}, probe: null, timer: null, number: 0, typed: false, missingTyped: false };
+
+  function readMonitorOptions() {
+    return { ...Object.fromEntries(MONITOR_BOXES.map((name) => [name, $(`mo-${name}`).value])), ...monitorHistory.read() };
+  }
+
+  // whether to add the monitor to the history: a required Yes or No, with a name for a Yes
+  const monitorHistory = historyQuestion($("mo-history-group"), "mo", () => {
+    delete monitorOptions.errors.add_to_history;
+    delete monitorOptions.errors.work_name;
+    refreshMonitorOptions();
+  });
+  monitorHistory.setWords("monitor");
+
+  // filled once from what the server holds, so that going back and on keeps what was typed
+  function fillMonitorOptions() {
+    const kept = monitorState().form || {};
+    const cores = $("mo-cores");
+    // one to the machine's cores; a value the state holds that is not among them is still shown
+    const wanted = Array.from({ length: monitorState().cpu_count || 0 }, (_, number) => String(number + 1));
+    if (kept.cores && !wanted.includes(kept.cores)) wanted.push(kept.cores);
+    cores.replaceChildren(cores.options[0], ...wanted.map((number) => el("option", { value: number, text: number })));
+    for (const name of MONITOR_BOXES) $(`mo-${name}`).value = kept[name] || "";
+    monitorHistory.fill(kept);
+    $("mo-out_dir").placeholder = state.cwd;
+    Object.assign(monitorOptions, { filled: true, busy: false, errors: {}, probe: null, typed: false, missingTyped: false });
+    askMonitorProbe(0);
+    $("mo-cores").focus();
+  }
+
+  function askMonitorProbe(delay) {
+    clearTimeout(monitorOptions.timer);
+    monitorOptions.timer = setTimeout(async () => {
+      const number = ++monitorOptions.number;
+      let found;
+      try {
+        const response = await fetch(`api/probe?${query({
+          simdir: "", ndown: "", out: $("mo-out").value, exclude: "", require: "", out_dir: $("mo-out_dir").value })}`, { cache: "no-store" });
+        found = await response.json();
+      } catch (error) {
+        return;
+      }
+      if (number !== monitorOptions.number) return;
+      monitorOptions.probe = found;
+      refreshMonitorOptions();
+    }, delay);
+  }
+
+  // what is wrong with the page's boxes, as far as the page can tell ("" for a box that is only empty)
+  function monitorOptionProblems() {
+    const errors = { ...monitorOptions.errors };
+    const found = monitorOptions.probe || {};
+    if (!$("mo-cores").value) errors.cores = errors.cores || "";
+    const minutes = $("mo-minutes").value.trim();
+    if (!minutes) errors.minutes = errors.minutes || "";
+    else if (!(Number(minutes) > 0) || Number(minutes) > 1440) errors.minutes = "Give a number of minutes above 0, and no more than a day's (1440).";
+    if (found.out_dir === "file") errors.out_dir = "This is a file, not a directory.";
+    if (!$("mo-out").value.trim()) errors.out = errors.out || "";
+    for (const [name, why] of Object.entries(monitorHistory.problems())) errors[name] = errors[name] || why;
+    return errors;
+  }
+
+  function refreshMonitorOptions() {
+    const errors = monitorOptionProblems();
+    const found = monitorOptions.probe || {};
+    const kept = monitorState().form || {};
+    $("mo-cores-msg").textContent = errors.cores || "";
+    // found in the model's data (oceanval.missing_probe): amber, to be checked
+    const from = $("mo-missing_from").value, to = $("mo-missing_to").value;
+    const probed = Boolean(monitorState().missing_probed) && Boolean(from) && from === (kept.missing_from || "") && to === (kept.missing_to || "");
+    $("mo-missing_from").classList.toggle("is-found", probed);
+    $("mo-missing_to").classList.toggle("is-found", probed);
+    $("mo-missing-found").hidden = !probed;
+    $("mo-missing_from").classList.toggle("is-invalid", Boolean(errors.missing_from));
+    $("mo-missing_to").classList.toggle("is-invalid", Boolean(errors.missing_to));
+    // while OceanVal looks for it, the monitor is not started without it (unless the boxes are the user's)
+    const probing = Boolean(monitorState().missing_probing) && !monitorOptions.missingTyped;
+    if (errors.missing_from || errors.missing_to) message("mo-missing-msg", [line(errors.missing_from || errors.missing_to, "error")], true);
+    else message("mo-missing-msg", probing ? [el("span", { class: "group__line is-finding" }, el("span", { class: "identify__spinner", "aria-hidden": "true" }), el("span", { text: "Looking for the missing value in the model's data" }))] : []);
+    $("mo-minutes").classList.toggle("is-invalid", Boolean(errors.minutes));
+    message("mo-m-minutes", errors.minutes ? [line(errors.minutes, "error")] : [], true);
+    $("mo-out_dir").classList.toggle("is-invalid", Boolean(errors.out_dir));
+    if (errors.out_dir) {
+      message("mo-m-out_dir", [line(errors.out_dir, "error")], true);
+    } else {
+      const saved = `What the monitor reads, and its report, are saved in ${monitorState().folder || "oceanval_monitor"}, inside this directory.`;
+      const lines = [line($("mo-out_dir").value.trim() ? saved : `${saved} Empty: the directory you started oceanval in.`)];
+      if (found.out_dir === "missing") lines.push(line("It does not exist yet, so OceanVal will create it."));
+      if (found.out_dir_has_monitor) lines.push(line("There is a monitor here already. This one carries on from what that one read.", "oceanval"));
+      message("mo-m-out_dir", lines);
+    }
+    $("mo-out").classList.toggle("is-invalid", Boolean(errors.out));
+    if (errors.out) message("mo-m-out", [line(errors.out, "error")], true);
+    else if (found.out_exists && monitorOptions.typed) message("mo-m-out", [line("This file already exists, and will be replaced.", "warn")]);
+    else message("mo-m-out", []);
+    monitorHistory.show(errors);
+    const ready = !Object.keys(errors).length && !monitorOptions.busy && !probing;
+    for (const id of ["mo-run", "mo-save"]) if ($(id)) $(id).disabled = !ready;
+  }
+
+  function renderMonitorOptions() {
+    if (!monitorOptions.filled) fillMonitorOptions();
+    // the missing value OceanVal finds in the model's data comes after the page is shown: it is put in unless the boxes are the user's
+    const kept = monitorState().form || {};
+    const active = document.activeElement;
+    if (!monitorOptions.missingTyped && active !== $("mo-missing_from") && active !== $("mo-missing_to")) {
+      $("mo-missing_from").value = kept.missing_from || "";
+      $("mo-missing_to").value = kept.missing_to || "";
+    }
+    refreshMonitorOptions();
+  }
+
+  for (const name of MONITOR_BOXES) {
+    $(`mo-${name}`).addEventListener(name === "cores" ? "change" : "input", () => {
+      delete monitorOptions.errors[name];
+      if (name.startsWith("missing")) monitorOptions.missingTyped = true;
+      if (name === "out") monitorOptions.typed = true;
+      if (name === "out" || name === "out_dir") askMonitorProbe(400);
+      refreshMonitorOptions();
+    });
+  }
+
+  // the script is written, and run, or, with save, kept to be run from a terminal
+  async function startMonitor(save) {
+    monitorOptions.busy = true;
+    refreshMonitorOptions();
+    const reply = await post("api/monitor_run", { form: readMonitorOptions(), save });
+    monitorOptions.busy = false;
+    if (!reply.ok) {
+      monitorOptions.errors = reply.errors || {};
+      if (reply.error && !Object.keys(monitorOptions.errors).length) toast(reply.error);
+      if (state.view === "monitor_options") refreshMonitorOptions();
+    }
+  }
+
+  // ---- Simulation monitor: while it runs ----
+  const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  // a model date as the grid says it, "16 Mar 1981" (read from its text: a model's calendar need not be the browser's)
+  function monitorDay(text) {
+    const found = /^(-?\d+)-(\d\d)-(\d\d)/.exec(text || "");
+    return found ? `${Number(found[3])} ${MONTHS_SHORT[Number(found[2]) - 1] || found[2]} ${found[1]}` : "—";
+  }
+  // the time of day of a time the monitor gives, "11:16"
+  const monitorClock = (text) => (/T(\d\d:\d\d)/.exec(text || "") || [null, ""])[1];
+  // the mark and the words for what the checks make of a variable (see oceanval.monitor_checks)
+  const MONITOR_STATUS = {
+    ok: ["done", "OK"], watch: ["warning", "Watch"], running_away: ["failed", "Running away"], waiting: ["none", "Waiting for output"],
+  };
+  const monitorProgress = () => monitorState().progress || null;
+
+  function monitorGridShown() {
+    const progress = monitorProgress();
+    return state.action === "monitor" && state.view === "running" && Boolean(progress) && progress.variables.length > 0;
+  }
+
+  // what the box above the grid says: reading, updating the report, or watching for new files
+  function monitorStage() {
+    const progress = monitorProgress();
+    if (!progress) {
+      const said = lastSaid();
+      return { title: "Starting the monitor", text: said ? `${said}…` : "" };
+    }
+    if (progress.waiting) return { title: "Waiting for the simulation's first output files" };
+    const found = progress.variables.reduce((total, one) => total + one.found, 0);
+    const read = progress.variables.reduce((total, one) => total + one.read + one.failed, 0);
+    if (progress.state === "reading") return { title: "Reading the simulation's output", done: read, of: found };
+    if (progress.state === "building") return { title: "Updating the report" };
+    const left = progress.left_out || [];
+    const checked = monitorClock(progress.checked);
+    return { title: "Watching for new files",
+      text: [checked ? `Last checked at ${checked}.` : "",
+        left.length ? `${plural(left.length, "file")} still being written ${left.length === 1 ? "is" : "are"} left until finished.` : ""].filter(Boolean).join(" ") };
+  }
+
+  function renderMonitorGrid() {
+    const box = $("progress-grid");
+    box.classList.toggle("is-monitor", state.action === "monitor");
+    if (!monitorGridShown()) return false;
+    box.hidden = false;
+    // the variables that look to be running away first, then those worth a look
+    const worst = ["running_away", "watch", "ok", "waiting"];
+    const variables = monitorProgress().variables.slice().sort((a, b) => worst.indexOf(a.status) - worst.indexOf(b.status));
+    const rows = JSON.stringify(["monitor", variables.map((one) => [one.key, one.name])]);
+    if (box.dataset.rows !== rows) {
+      box.dataset.rows = rows;
+      box.classList.remove("is-analyses");
+      box.replaceChildren(el("table", {},
+        el("thead", {}, el("tr", {},
+          el("th", { scope: "col", text: "Variable" }),
+          el("th", { scope: "col", class: "is-state", text: "Files read" }),
+          el("th", { scope: "col", class: "is-date", text: "Output to" }),
+          el("th", { scope: "col", class: "is-state", text: "Status" }),
+          el("th", { scope: "col", text: "What the checks found" }))),
+        el("tbody", {}, ...variables.map((one) => el("tr", { "data-key": one.key },
+          el("td", { class: "matchup-grid__title", text: one.name }),
+          el("td", { class: "is-state", "data-column": "files" }),
+          el("td", { class: "is-date", "data-column": "latest" }),
+          el("td", { class: "is-state", "data-column": "status" }),
+          el("td", { class: "is-found", "data-column": "found" }))))));
+    }
+    variables.forEach((one, index) => {
+      const row = box.querySelectorAll("tbody tr")[index];
+      row.classList.toggle("is-active", Boolean(one.reading));
+      row.dataset.status = one.status;
+      const files = row.querySelector('[data-column="files"]');
+      const count = `${one.read}/${one.found}`;
+      const key = `${count}|${one.reading}|${one.failed}`;
+      if (files.dataset.key !== key) {
+        // redrawn only when it changes, so the circle keeps turning
+        files.dataset.key = key;
+        const said = `${one.read} of ${plural(one.found, "file")} read${one.failed ? `, ${one.failed} could not be read` : ""}`;
+        files.replaceChildren(el("span", { class: "matchup-grid__reading", role: "img", "aria-label": said, title: said },
+          one.reading ? el("span", { class: "matchup-grid__mark" }, el("span", { class: "identify__spinner", "aria-hidden": "true" })) : null,
+          el("span", { class: "matchup-grid__count", text: count })));
+      }
+      row.querySelector('[data-column="latest"]').textContent = monitorDay(one.latest);
+      const [mark, words] = MONITOR_STATUS[one.status] || MONITOR_STATUS.waiting;
+      gridMark(row.querySelector('[data-column="status"]'), mark, null, words);
+      row.querySelector('[data-column="found"]').textContent = one.reason || (one.status === "waiting" ? "" : words);
+    });
+    return true;
+  }
+
+  // the monitor's report, linked from the top of the page as soon as there is one
+  function renderMonitorReport() {
+    const box = $("interim");
+    const href = state.view === "running" ? monitorState().report_href : null;
+    const key = href ? `monitor|${href}` : null;
+    // only rebuilt when it changes, so that the link keeps its focus
+    if (key === interimShown) return;
+    interimShown = key;
+    if (key === null) {
+      box.hidden = true;
+      return;
+    }
+    box.className = "interim card";
+    box.replaceChildren(
+      el("div", { class: "interim__body" },
+        el("h2", { class: "interim__title", text: "Monitor report" }),
+        el("p", { class: "interim__text", text: "Updated as the simulation's output is read. Reload its pages for the latest." })),
+      openLink(href, "Open the monitor report"));
+    box.hidden = false;
   }
 
   // ---- Analyze: the files of the variables, and the gaps in their dates ----
@@ -11882,6 +12603,12 @@
     const rerun = state.run.rerun_command || "";
     $("rerun").hidden = !rerun;
     $("rerun-command").textContent = rerun;
+    // a monitor's script is what keeps it going without the window
+    const rerunLabel = $("rerun").querySelector(".rerun__label");
+    if (!rerunLabel.dataset.usual) rerunLabel.dataset.usual = rerunLabel.textContent;
+    rerunLabel.textContent = state.action === "monitor"
+      ? "To keep the monitor going without this window, or to start it again later, run this from the terminal from your conda environment. It carries on from what it has read:"
+      : rerunLabel.dataset.usual;
     // macOS Terminal (zsh, %) or a Linux terminal (bash, $), with the conda environment if known
     const term = state.run.terminal === "macos" ? "macos" : "linux";
     $("rerun-term").dataset.terminal = term;
@@ -11919,6 +12646,7 @@
       }
       return { title: `Matching up: ${made} of ${plural(items.length, "matchup")} made`, done: made, of: items.length };
     }
+    if (state.action === "monitor") return monitorStage();
     if (state.action === "simcompare" || state.action === "analyze") {
       // the grid says what is being done, so the text above it does not
       const said = analysisGridShown() ? "" : lastSaid();
@@ -12012,7 +12740,7 @@
       bar.setAttribute("aria-valuenow", String(stage.done));
       $("progress-fill").style.width = `${Math.min(100, 100 * stage.done / stage.of)}%`;
     }
-    if (!renderMatchupGrid()) renderAnalysisGrid();
+    if (!renderMatchupGrid() && !renderMonitorGrid()) renderAnalysisGrid();
     box.hidden = false;
   }
 
@@ -12297,7 +13025,12 @@
     let heading;
     let text;
     let path = null;
-    if (run.status === "finished" && state.action === "matchup") {
+    if (state.action === "monitor" && run.status !== "failed") {
+      // a monitor ends when it is stopped: what it read stays
+      heading = run.status === "stopped" ? "The monitor was stopped" : "The monitor has ended";
+      text = `What it read is kept, so a monitor started again here carries on from it.${run.report_exists ? " Its report is saved here:" : ""}`;
+      path = run.report_exists ? run.report : null;
+    } else if (run.status === "finished" && state.action === "matchup") {
       heading = "The matchups are ready";
       text = "Build the report from them now, with Validate these matchups, or later.";
       path = run.matchups;
@@ -12334,9 +13067,10 @@
       tone = " is-warn";
     }
     // the report opens from here, as a file:// link would not
-    const link = run.status === "finished" && run.report_href
+    const link = (run.status === "finished" || (state.action === "monitor" && run.status === "stopped")) && run.report_href
       ? el("div", { class: "result__link" }, openLink(run.report_href,
-        state.action === "compare" ? "Open the comparison report"
+        state.action === "monitor" ? "Open the monitor report"
+          : state.action === "compare" ? "Open the comparison report"
           : state.action === "simcompare" ? "Open the simulation comparison report"
           : state.action === "analyze" ? "Open the analysis report" : "Open the validation report"))
       : null;
@@ -12387,6 +13121,10 @@
   }
 
   function renderInterim() {
+    if (state.action === "monitor") {
+      renderMonitorReport();
+      return;
+    }
     const interim = state.interim;
     const box = $("interim");
     let key = null;
@@ -12868,6 +13606,12 @@
 
   // what the page of a saved script says: it is a matchup script unless an analysis or comparison was saved
   function savedScriptWords() {
+    if (state.action === "monitor") {
+      return {
+        title: "Your monitor script is saved",
+        text: "Nothing has been read yet. To start the monitor, open a terminal, activate the environment OceanVal is installed in, and run the script below. It keeps going until you stop it with Ctrl+C.",
+      };
+    }
     const [what, done] = state.action === "analyze" ? ["analysis", "worked out"]
       : state.action === "simcompare" ? ["comparison", "worked out"] : ["matchup", "matched up"];
     return {
@@ -13676,12 +14420,14 @@
     simcompare: "Comparisons of simulations",
     validation: "Validations",
     comparison: "Comparisons of validations",
+    monitor: "Simulation monitors",
   };
   const HISTORY_NONE = {
     analysis: "No analyses are in your history yet. When you finish an Analyze run, say you want it added to your history.",
     simcompare: "No comparisons of simulations are in your history yet. When you finish one, say you want it added to your history.",
     validation: "No validations are in your history yet. When you finish one, say you want it added to your history.",
     comparison: "No comparisons of validations are in your history yet. When you finish one, say you want it added to your history.",
+    monitor: "No simulation monitors are in your history yet. When you start one, say you want it added to your history.",
   };
 
   for (const tile of document.querySelectorAll("#view-previous-work .choice")) {

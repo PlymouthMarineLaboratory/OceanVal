@@ -3,7 +3,7 @@ user's OceanVal history (see oceanval.user_cache), and the name to give it if so
 
 The boxes are ``add_to_history`` ("yes" or "no", with nothing chosen to start) and
 ``work_name``. A yes becomes the ``name`` argument of analyze(), compare_simulations(),
-validate() or compare(); a no leaves it out, so the work is not kept.
+validate(), compare() or monitor(); a no leaves it out, so the work is not kept.
 """
 
 import os
@@ -11,7 +11,7 @@ import os
 from oceanval import user_cache
 
 # the kinds of work, the same as user_cache.HISTORY_KINDS
-ANALYSIS, SIMCOMPARE, VALIDATION, COMPARISON = user_cache.HISTORY_KINDS
+ANALYSIS, SIMCOMPARE, VALIDATION, COMPARISON, MONITOR = user_cache.HISTORY_KINDS
 
 # what the question starts as: nothing chosen, which must be answered (the tests that are not about
 # the question start it as "no", see tests/conftest.py)
@@ -25,6 +25,7 @@ WORDS = {
     SIMCOMPARE: "comparison of simulations",
     VALIDATION: "validation",
     COMPARISON: "comparison of validations",
+    MONITOR: "monitor",
 }
 
 
@@ -48,7 +49,7 @@ def clean(form):
 def report_path(kind, out_dir):
     """Where the report of work of this kind built in out_dir will be (the file the
     history opens; its existence is what keeps the work in the list)."""
-    from oceanval import analysis, sim_compare
+    from oceanval import analysis, sim_compare, sim_monitor
 
     if kind == ANALYSIS:
         return os.path.join(out_dir, analysis.FOLDER, analysis.REPORT_LINK)
@@ -56,13 +57,16 @@ def report_path(kind, out_dir):
         return os.path.join(out_dir, sim_compare.FOLDER, sim_compare.REPORT_LINK)
     if kind == VALIDATION:
         return os.path.join(out_dir, "oceanval_report.html")
+    if kind == MONITOR:
+        return os.path.join(out_dir, sim_monitor.FOLDER, sim_monitor.REPORT_LINK)
     return os.path.join(out_dir, "oceanval_comparison", "compare", "_build", "html", "notebooks", "comparison_seasonal.html")
 
 
 def overwritten(kind, out_dir):
     """The work in the history whose report is in out_dir, which a run of this kind there
-    replaces: [] if there is none (or out_dir is not known)."""
-    if not out_dir:
+    replaces: [] if there is none (or out_dir is not known). A monitor replaces nothing: started
+    again in the same directory, it carries on from what it kept, and its report with it."""
+    if not out_dir or kind == MONITOR:
         return []
     own = user_cache.history_id(kind, report_path(kind, os.path.abspath(out_dir)))
     return [entry for entry in user_cache.history(kind) if entry["id"] == own]

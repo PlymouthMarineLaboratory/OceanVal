@@ -655,4 +655,9 @@ def evaluate(tree, values):
             raise ValueError(f"Unknown function {name}")
         raise ValueError(f"Unknown part of a formula: {what}")
 
-    return walk(tree)
+    try:
+        return walk(tree)
+    finally:
+        # walk refers to itself, so it is freed only when the garbage collector runs, and what it
+        # holds with it: let go of the arrays now (a loop over time steps kept gigabytes of them)
+        values = None

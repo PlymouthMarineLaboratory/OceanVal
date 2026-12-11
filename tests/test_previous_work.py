@@ -236,6 +236,7 @@ class TestTheQuestion:
             ("simcompare", "oceanval_simulation_comparison/report.html"),
             ("validation", "oceanval_report.html"),
             ("comparison", "oceanval_comparison/compare/_build/html/notebooks/comparison_seasonal.html"),
+            ("monitor", "oceanval_monitor/report.html"),
         ):
             assert history_forms.report_path(kind, str(tmp_path)) == os.path.join(str(tmp_path), *tail.split("/"))
 
@@ -291,7 +292,7 @@ class TestTheWindow:
         assert app.choose("previous_work")
         assert app.view == "previous_work"
         state = get_json(app, "/api/state")[1]["previous"]
-        assert state["counts"] == {"analysis": 1, "simcompare": 0, "validation": 0, "comparison": 0}
+        assert state["counts"] == {"analysis": 1, "simcompare": 0, "validation": 0, "comparison": 0, "monitor": 0}
         assert post(app, "/api/previous_open", {"kind": "analysis"})[1]["ok"]
         assert app.view == "previous_list"
         entries = get_json(app, "/api/state")[1]["previous"]["entries"]
@@ -427,7 +428,9 @@ def test_view_previous_work_in_a_browser(browser, tmp_path, oceanvalcache):
         assert top["y"] > page.locator("#help-bank").bounding_box()["y"]
         page.click("#help-history")
         page.wait_for_selector("#view-previous-work:not([hidden])")
-        assert page.locator("#view-previous-work .choice").count() == 4
+        # three across, then two, as Tools & info: the simulation monitors are the fifth
+        assert page.locator("#view-previous-work .choice").count() == 5
+        assert page.inner_text("#history-count-monitor") == "Nothing yet"
         assert "2 reports" in page.inner_text("#history-count-analysis")
         assert page.inner_text("#history-count-validation") == "Nothing yet"
         # a kind with nothing in it says how to get something

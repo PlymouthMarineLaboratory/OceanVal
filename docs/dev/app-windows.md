@@ -8,7 +8,7 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   `OceanVal` only where file names are case sensitive, as on macOS/Windows the two are one file and pip
   failed to upgrade over them): a
   127.0.0.1 server with a token, whose page (`data/oceanval_app.html`) opens on a landing
-  page (view `home`, four tiles, 2 x 2: View simulation output, Analyze simulations, Validate, Tools & checks (see above)) - Analyze simulations (action `analyze_menu`, view `analyze_menu`: two tiles with no subtitles, **Analyze one simulation** = `analyze` and **Analyze and compare up to 5 simulations** = `simcompare` (see above); Back from either's first step returns to that menu, and from the menu to `home`) and Validate, which leads to the validation page
+  page (view `home`, five tiles, three across then two centred under them (`.choices.is-five`, six half-columns, a tile two wide): View simulation output, Analyze simulations, Validate, Simulation monitor (action `monitor`, see [monitor.md](monitor.md)), Tools & checks (see above)) - Analyze simulations (action `analyze_menu`, view `analyze_menu`: two tiles with no subtitles, **Analyze one simulation** = `analyze` and **Analyze and compare up to 5 simulations** = `simcompare` (see above); Back from either's first step returns to that menu, and from the menu to `home`) and Validate, which leads to the validation page
   (view `start`) for choosing matchup+validate / matchup only / validate, the simulation (live-checked via `/api/probe`),
   the create_recipes window, and a progress panel for the run (its console is shown only if the run fails).
 - **The model type step** (view `model_type`, the user's design, 2026-11-30): "Which type of model are you working with?", two

@@ -23,6 +23,7 @@ Analysis
 
    analyze
    compare_simulations
+   monitor
 
 Reports and maintenance
 -----------------------

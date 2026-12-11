@@ -1,14 +1,16 @@
-"""The process the oceanval command runs matchup, validate, compare and
-analyze in.
+"""The process the oceanval command runs matchup, validate, compare,
+analyze and the simulation monitor in.
 
     python -m oceanval.app_child script <path>
     python -m oceanval.app_child matchup <path>
     python -m oceanval.app_child validate <arguments as JSON>
     python -m oceanval.app_child compare <arguments as JSON>
     python -m oceanval.app_child analyze <path>
+    python -m oceanval.app_child monitor <path>
     python -m oceanval.app_child expand <arguments as JSON>
 
-The last fills the data store (see oceanval.store_expand). The first runs a script create_recipes wrote, the second runs one without
+monitor runs the script the window wrote for the simulation monitor (see
+oceanval.monitor_app), which keeps going until it is stopped. The last fills the data store (see oceanval.store_expand). The first runs a script create_recipes wrote, the second runs one without
 its validate() call, which the window makes afterwards with the report
 options chosen once the matchups are checked, the third validate(), the
 fourth compare(), and the fifth the analysis script the window wrote (see
@@ -80,7 +82,7 @@ def _validate_later(*args, **kwargs):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    if len(argv) != 2 or argv[0] not in ("script", "matchup", "validate", "compare", "analyze", "simcompare", "expand"):
+    if len(argv) != 2 or argv[0] not in ("script", "matchup", "validate", "compare", "analyze", "simcompare", "monitor", "expand"):
         sys.exit(
             "usage: python -m oceanval.app_child script <path>\n"
             "       python -m oceanval.app_child matchup <path>\n"
@@ -88,6 +90,7 @@ def main(argv=None):
             "       python -m oceanval.app_child compare <arguments as JSON>\n"
             "       python -m oceanval.app_child analyze <path>\n"
             "       python -m oceanval.app_child simcompare <path>\n"
+            "       python -m oceanval.app_child monitor <path>\n"
             "       python -m oceanval.app_child expand <arguments as JSON>"
         )
     kind, argument = argv
@@ -103,7 +106,7 @@ def main(argv=None):
         webbrowser.open = _say_where
 
     with prompts.answered_by(_ask_the_window), prompts.told_by(_tell_the_window, PROGRESS_MARKER):
-        if kind in ("analyze", "simcompare"):
+        if kind in ("analyze", "simcompare", "monitor"):
             sys.argv = [argument]
             runpy.run_path(argument, run_name="__main__")
         elif kind in ("script", "matchup"):

@@ -37,7 +37,7 @@ VERSION = 1
 MAX_SIM_DIRS = 20
 MAX_OUTPUT_YEARS = 50
 # the kinds of work that can be in the history, and the longest name one can have
-HISTORY_KINDS = ("analysis", "simcompare", "validation", "comparison")
+HISTORY_KINDS = ("analysis", "simcompare", "validation", "comparison", "monitor")
 MAX_HISTORY_NAME = 80
 
 # a file that is unreadable is said so once, not on every look
