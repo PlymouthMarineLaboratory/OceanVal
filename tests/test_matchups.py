@@ -1119,6 +1119,57 @@ class TestVerticalDirection:
         assert len(outputs[0]) > 0
         pd.testing.assert_frame_equal(outputs[0], outputs[1])
 
+    def test_the_water_depth_profiles_are_thinned_by_is_the_same_whichever_way_up(
+        self, getm_like, upside_down, tmp_path, monkeypatch
+    ):
+        """EN4's profiles are thinned by how much of the model's water column they cover
+        (oceanval.thinning): the water depth is the sum of the thicknesses of the cells with
+        a temperature, whatever the order of the levels"""
+        import numpy as np
+        import pandas as pd
+        import xarray as xr
+
+        from oceanval import en4
+
+        obs = pd.read_csv(upside_down / "obs" / "obs.csv").loc[:, en4.POINT_COLUMNS]
+        with xr.open_dataset("data/example/2000/01/amm7_1d_20000101_20000131_grid_T.nc", decode_times=False) as ds:
+            wet = ds.votemper.isel(time_counter=0).load()
+        with xr.open_dataset("data/example/e3t.nc", decode_times=False) as ds:
+            e3t = ds.e3t.isel(time_counter=0).load()
+        wet = wet.notnull() & (wet != 0)
+        column = e3t.where(wet.values).sum("deptht")
+        lon = np.array([3.12, 3.23, 3.33, 3.44])
+        lat = np.array([54.01, 54.14, 54.27, 54.46])
+        expected = [float(column.sel(lon=x, lat=y, method="nearest")) for x, y in zip(lon, lat)]
+        assert min(expected) > 0
+
+        found = {}
+
+        def download(recipe, start, end, lon_lim, lat_lim, **more):
+            found[name] = more["water_depth"](lon, lat)
+            return obs.copy()
+
+        monkeypatch.setattr(en4, "download_point_data", download)
+        for name, sim_dir, thickness in [
+            ("normal", "data/example", "data/example/e3t.nc"),
+            ("upside_down", str(upside_down / "sim"), str(upside_down / "e3t.nc")),
+            ("getm", str(getm_like), "e3t"),
+        ]:
+            oceanval.reset()
+            oceanval.add_point_comparison(
+                name="temperature", model_variable="votemper", recipe={"temperature": "en4"},
+                vertical=True, start=2000, end=2000,
+            )
+            matchall.matchup(
+                sim_dir=sim_dir, start=2000, end=2000, ask=False, thickness=thickness,
+                cores=1, out_dir=str(tmp_path / name),
+            )
+        oceanval.reset()
+
+        assert found["normal"] == pytest.approx(expected, rel=1e-5)
+        assert found["upside_down"] == pytest.approx(found["normal"])
+        assert found["getm"] == pytest.approx(found["normal"])
+
     def test_a_surface_field_through_the_water_column_says_so(self, getm_like, upside_down, tmp_path):
         oceanval.reset()
         oceanval.add_point_comparison(

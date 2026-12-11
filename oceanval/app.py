@@ -73,7 +73,7 @@ from oceanval import viewer_app, viewer_catalogue
 from oceanval import sim_compare
 from oceanval import analysis
 from oceanval import analysis_report
-from oceanval import data_store, store_view, stratification
+from oceanval import data_store, store_view, stratification, thinning
 from oceanval import cdo_check, depths, file_workers, model_check, option_profiles, output_years, own_data, pattern_checks, recipe_checks, recipe_forms, release_figures, report_examples, report_items, selection, time_res, time_stamps, transects, units, user_cache, user_recipes, user_settings
 from oceanval.create_recipes import (
     POINT_RECIPE_CATALOGUE,
@@ -112,6 +112,7 @@ _DISPLAY_UNITS = {
     "µg/kg": "µg kg⁻¹",
     "µg/l": "µg L⁻¹",
     "mEq/l": "mEq L⁻¹",
+    "mmol/l": "mmol L⁻¹",
     "ml/l": "mL L⁻¹",
     "mmol/m^3": "mmol m⁻³",
     "mg/m^3": "mg m⁻³",
@@ -1270,6 +1271,11 @@ def _dataset_options(sent):
     # the boxes the user typed in, which the window does not fill in again
     typed = sent.get("typed")
     options["typed"] = [name for name in typed if name in options] if isinstance(typed, list) else []
+    # how EN4's profiles are thinned, where the user changed it (the options that are not the defaults)
+    if isinstance(sent.get("thinning"), dict):
+        changed, problem = recipes_gui.check_thinning(sent["thinning"])
+        if changed and not problem:
+            options["thinning"] = dict(thinning.DEFAULTS, **changed)
     return options
 
 
@@ -1329,7 +1335,7 @@ def recipes_choices(sent, rows, domain):
             or set(selected) != ticked
             # a dataset's own years or how it is matched, typed in, or Vertical
             or any(
-                opts.get("typed") or opts.get("vertical")
+                opts.get("typed") or opts.get("vertical") or opts.get("thinning")
                 for kind in options.values() for opts in kind.values()
             )
             or mld not in (None, stratification.DEFAULT_MLD)

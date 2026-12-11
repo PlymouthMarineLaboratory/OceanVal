@@ -147,6 +147,14 @@
   .strat__mld-help .opts__help-popover { left: auto; right: 0; width: min(360px, 80vw); }
   /* how much EN4 downloads for the years given */
   .opts__size { margin: 4px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+  /* how EN4's profiles are thinned, and the button that changes it */
+  .opts__thin { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 6px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--ink-soft); }
+  .opts__thin .btn { height: 26px; padding: 0 8px; margin-left: -8px; font-size: 12.5px; }
+  .thin__card { max-width: 580px; }
+  .thin__rows { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 18px; align-items: start; margin: 16px 0 6px; }
+  .thin__rows label { display: block; font-size: 13.5px; font-weight: 600; color: var(--ink); }
+  .thin__hint { display: block; margin-top: 3px; font-size: 12.5px; font-weight: 400; line-height: 1.4; color: var(--muted); }
+  .thin__rows .s-select { width: auto; min-width: 150px; }
 
   /* ---- each page's settings, above its table ---- */
   .settings__head {
@@ -1040,6 +1048,8 @@
       // the options the user typed in, which OceanVal no longer fills in
       typed: {},
       serverErrors: {},
+      // how EN4's profiles are thinned (oceanval.thinning), which starts as the defaults
+      ...(dataset.recipe === "en4" ? { thinning: { ...state.thinning.default } } : {}),
     })),
   }));
 
@@ -1329,6 +1339,7 @@
       opts.size.textContent = shown ? en4Size(dataset.opts.start, dataset.opts.end) : "";
       opts.size.hidden = !opts.size.textContent;
     }
+    if (opts.thin) opts.thin.show();
     return Object.keys(errors).length > 0;
   }
 
@@ -1420,8 +1431,9 @@
     }
     const msg = el("p", { class: "opts__msg" });
     const size = dataset.recipe === "en4" ? el("p", { class: "opts__size" }) : null;
-    const block = el("div", { class: "opts" }, ...parts, size, msg);
-    return { block, controls, years, yearsRow, msg, size };
+    const thin = dataset.recipe === "en4" ? buildThinning(dataset, name) : null;
+    const block = el("div", { class: "opts" }, ...parts, size, thin ? thin.node : null, msg);
+    return { block, controls, years, yearsRow, msg, size, thin };
   }
 
   // the i beside a source: the years its observations cover, their spatial and temporal resolution, and its page
@@ -1692,6 +1704,7 @@
         dataset.opts = opts;
         // only what was typed stays as it was: the rest is filled in afresh
         dataset.typed = Object.fromEntries((sent.typed || []).map((name) => [name, true]));
+        if (dataset.thinning) dataset.thinning = { ...defaultThinning(), ...(sent.thinning || {}) };
       }
     } else {
       // ticked afresh, as for a variable filled in (the page shown only)
@@ -1939,12 +1952,91 @@
     $("done-title").focus();
   }
 
+  // EN4's profiles are thinned before they are matched (oceanval.thinning): what is kept, in a line
+  function thinningText(thin) {
+    const cell = `${thin.cell}° cell`;
+    const most = thin.max_profiles === null ? `Every profile in each ${cell}`
+      : `At most ${thin.max_profiles} profile${thin.max_profiles === 1 ? "" : "s"} in each ${cell} each month`;
+    const cover = thin.coverage > 0 ? `, reaching ${Math.round(thin.coverage * 100)}% of the water column` : "";
+    return `${most}${cover}, at ${thin.levels ? "standard depths" : "every level"}.`;
+  }
+  function defaultThinning() { return { ...state.thinning.default }; }
+
+  // the line under EN4's years, with Change, which opens the pop-out of its four choices
+  function buildThinning(dataset, name) {
+    const text = el("span", { class: "opts__thin-text" });
+    const change = el("button", {
+      type: "button", class: "btn btn--text opts__thin-change", text: "Change",
+      "aria-label": `Change how the profiles of ${name} are thinned`,
+    });
+    const show = () => { text.textContent = thinningText(dataset.thinning); };
+    change.addEventListener("click", () => askThinning(dataset, change, show));
+    show();
+    return { node: el("div", { class: "opts__thin" }, text, change), show };
+  }
+
+  // how EN4's profiles are thinned, in a pop-out: Save keeps the four choices for the dataset;
+  // Cancel, Escape or a click outside leaves them as they were
+  function askThinning(dataset, opener, show) {
+    document.getElementById("thinning-dialog")?.remove();
+    const offered = state.thinning;
+    const now = dataset.thinning;
+    // each choice: its name with a line saying what it does, and its drop-down
+    const pick = (id, label, hint, values, current, words) => {
+      const select = el("select", { class: "s-select is-small", id, "aria-describedby": `${id}-hint` },
+        ...values.map((value) => el("option", { value: String(value), text: words(value) })));
+      select.value = String(current);
+      const named = el("div", {}, el("label", { for: id, text: label }), el("span", { class: "thin__hint", id: `${id}-hint`, text: hint }));
+      return { select, row: [named, select] };
+    };
+    const cell = pick("thinning-cell", "Cell size",
+      "The ocean is cut into cells of this many degrees.",
+      offered.cells, now.cell, (value) => `${value}°`);
+    const most = pick("thinning-most", "Most profiles in a cell each month",
+      "Those with temperature and salinity both come first, spread over the days.",
+      offered.max_profiles, now.max_profiles, (value) => value === null ? "All" : String(value));
+    const cover = pick("thinning-coverage", "Water column covered",
+      `How far down a profile must reach: this share of the simulation's water depth, or of ${offered.coverage_max_depth} m where the sea is deeper.`,
+      offered.coverages, now.coverage, (value) => value > 0 ? `${Math.round(value * 100)}%` : "Any");
+    const levels = pick("thinning-levels", "Levels",
+      "Standard depths keeps the sample nearest each of the World Ocean Atlas's depths, as it was measured.",
+      [true, false], now.levels, (value) => value ? "Standard depths" : "Every level");
+    const cancel = el("button", { type: "button", class: "btn", id: "thinning-cancel", text: "Cancel" });
+    const save = el("button", { type: "button", class: "btn btn--primary", id: "thinning-save", text: "Save" });
+    const overlay = el("div", { class: "picker", id: "thinning-dialog" },
+      el("div", { class: "picker__card restart__card thin__card", role: "dialog", "aria-modal": "true", "aria-labelledby": "thinning-title" },
+        el("div", { class: "restart__body" },
+          el("h2", { id: "thinning-title", text: "Which EN4 profiles are matched" }),
+          el("div", { class: "thin__rows" }, ...cell.row, ...most.row, ...cover.row, ...levels.row)),
+        el("div", { class: "picker__foot" }, cancel, save)));
+    const close = () => { overlay.remove(); opener.focus(); };
+    save.addEventListener("click", () => {
+      dataset.thinning = {
+        cell: Number(cell.select.value),
+        max_profiles: most.select.value === "null" ? null : Number(most.select.value),
+        coverage: Number(cover.select.value),
+        levels: levels.select.value === "true",
+      };
+      delete dataset.serverErrors.thinning;
+      show();
+      summarise();
+      close();
+    });
+    cancel.addEventListener("click", close);
+    overlay.addEventListener("click", (event) => { if (event.target === overlay) close(); });
+    overlay.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
+    document.body.append(overlay);
+    cell.select.focus();
+  }
+
   // a dataset's options as they are sent: with the names of those typed in,
   // and, to write the script, how it is matched left to the setting above
   // while that is what it holds, so the script gives it once
   function sentOptions(dataset, write) {
     const opts = { ...dataset.opts, typed: Object.keys(dataset.typed).filter((name) => dataset.typed[name]) };
     if (write && "point_time_res" in opts && !dataset.typed.point_time_res) opts.point_time_res = "";
+    // how EN4's profiles are thinned
+    if (dataset.thinning) opts.thinning = dataset.thinning;
     return opts;
   }
 
@@ -2180,6 +2272,7 @@
         dataset.opts = blankOptions(dataset.kind);
         dataset.typed = {};
         dataset.serverErrors = {};
+        if (dataset.thinning) dataset.thinning = defaultThinning();
       });
       row.needsDefaults = { gridded: !row.original, point: !row.original };
       setValue(row, row.original);

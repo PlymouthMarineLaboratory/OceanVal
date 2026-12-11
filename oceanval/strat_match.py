@@ -50,10 +50,11 @@ def first(point_vars):
     return sorted(point_vars, key=lambda x: (x[0] != STRATIFICATION, x))
 
 
-def _same(comparison, start, end, point_time_res):
+def _same(comparison, start, end, point_time_res, thinning=None):
     """Whether a temperature or salinity comparison is matched as a
     stratification comparison of the same source is: through the water column,
-    by year, month and day, and over the same years."""
+    by year, month and day, over the same years, and of profiles thinned the
+    same way (thinning, the stratification comparison's: EN4's)."""
     given = comparison.get("point_time_res") or point_time_res
     return (
         comparison.get("vertical", False)
@@ -61,6 +62,7 @@ def _same(comparison, start, end, point_time_res):
         and sorted(given) == sorted(TIME_COLUMNS)
         and comparison.get("start") == start
         and comparison.get("end") == end
+        and comparison.get("thinning") == thinning
     )
 
 
@@ -71,7 +73,8 @@ def add_reused(definitions, point_all, point_time_res):
     added to definitions and point_all, matched by year, month and day over
     the stratification's years, so that the report has their pages. Those
     asked for, but matched otherwise (by month, or over other years, or of
-    another model variable), are not given: they are matched on their own.
+    another model variable, or of profiles thinned another way), are not
+    given: they are matched on their own.
     point_time_res is matchup's, which a comparison without its own uses."""
     reused = {}
     for variable, source in list(point_all):
@@ -92,12 +95,16 @@ def add_reused(definitions, point_all, point_time_res):
                 )
                 continue
             if existing is not None and source in existing.point_comparisons:
-                if _same(existing.point_comparisons[source], comparison["start"], comparison["end"], point_time_res):
+                if _same(
+                    existing.point_comparisons[source], comparison["start"], comparison["end"], point_time_res,
+                    comparison.get("thinning"),
+                ):
                     reused[(name, source)] = source
                 else:
                     print(
                         f"The {name} ({source}) matchup is not matched through the water column by year, month "
-                        f"and day over the years of stratification, so it is matched on its own"
+                        f"and day over the years of stratification, with its profiles thinned as "
+                        f"stratification's are, so it is matched on its own"
                     )
                 continue
             definitions.add_point_comparison(
@@ -108,6 +115,8 @@ def add_reused(definitions, point_all, point_time_res):
                 start=comparison["start"],
                 end=comparison["end"],
                 point_time_res=list(TIME_COLUMNS),
+                # EN4's profiles, thinned as stratification's are (False: not thinned)
+                **({"thinning": comparison.get("thinning") or False} if kind == "en4" else {}),
             )
             point_all.append((name, source))
             reused[(name, source)] = source

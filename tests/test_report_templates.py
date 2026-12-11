@@ -116,6 +116,19 @@ def test_point_pages_say_when_the_model_times_were_shifted():
     assert "md_markdown(report_text(time_shift))" in template
 
 
+@pytest.mark.parametrize("name, surface", [
+    ("point_template.ipynb", ', surface = layer == "surface"'), ("stratification_template.ipynb", ""),
+])
+def test_the_pages_of_thinned_profiles_say_how_they_were_thinned(name, surface):
+    # from the matchup's own record (oceanval.thinning.report_text), under the page's title
+    cells = json.loads(Path(f"oceanval/data/{name}").read_text())["cells"]
+    code = "".join(cells[4]["source"])
+    assert "remove-input" in cells[4]["metadata"]["tags"]
+    assert "/{layer}/{variable}/{point_source}/matchup_dict.pkl" in code
+    assert f"thinned_text = thinning.report_text(thinned_record, point_source{surface})" in code
+    assert "if thinned_text is not None:\n    md(thinned_text)" in code
+
+
 def _templates():
     for path in sorted(Path("oceanval/data").iterdir()):
         if path.suffix in (".ipynb", ".pytemplate"):

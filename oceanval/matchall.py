@@ -43,12 +43,14 @@ from oceanval import fvcom as fvcom_mod
 from oceanval import data_store as obs_store
 from oceanval import cdo_watch
 from oceanval import extent
+from oceanval import grid_cells
 from oceanval import glodap
 from oceanval import hansell
 from oceanval import iron
 from oceanval import nsbs
 from oceanval import ices
 from oceanval import en4
+from oceanval import thinning as thinning_mod
 from oceanval import strat_match
 from oceanval import stratification
 from oceanval import live
@@ -609,6 +611,34 @@ def _session_warnings():
 nc.options(progress=False)
 
 
+@contextlib.contextmanager
+def _one_remap():
+    """
+    Let CDO keep one set of remapping weights while it runs (MAX_REMAPS=1),
+    and restore the environment after. CDO works the weights out again for
+    each level whose land mask differs from the last, as an ocean model's
+    levels do, and by default keeps every set: for NEMO's eORCA025 (75
+    levels) one day's temperature remapped to EN4's places took 7.7 GB
+    bilinearly and 7.6 GB by nearest neighbour, against 0.8 GB with one set,
+    with the same values. match_points remaps one time step at a time, so of
+    one variable no set is worked out twice either way. Of two (stratification's
+    temperature and salinity, where the casts' columns cannot be cut out) the
+    second's are worked out again: on eORCA025, 1.3 GB and 66 s a day against
+    8.1 GB and 32 s; memory is what stops a run, so it is one set then too.
+    nctoolkit's CDO processes are started with the environment as it is when
+    they are.
+    """
+    before = os.environ.get("MAX_REMAPS")
+    os.environ["MAX_REMAPS"] = "1"
+    try:
+        yield
+    finally:
+        if before is None:
+            os.environ.pop("MAX_REMAPS", None)
+        else:
+            os.environ["MAX_REMAPS"] = before
+
+
 # how far below the centre of the top cell an observation above it is
 # matched, keeping it inside the model's depths despite rounding (the depths
 # are float32), as nctoolkit does not extrapolate past them (max_extrap=0)
@@ -689,52 +719,78 @@ def _wet_cells(path, model_variable, salinity_variable=None):
     return ds
 
 
-def _bottom_cell_depths(locs, ds_depths, path, model_variable, salinity_variable=None):
+def _bottom_fields(ds_depths, path, model_variable, salinity_variable=None):
     """
-    The depth of the centre of the model's bottom cell, and the water depth
-    (the sum of the thicknesses of its cells), at each lon/lat of locs, as a
-    dataframe of lon, lat, bottom_depth and water_depth (see
-    oceanval.strat_match). ds_depths is the cells' centre depths (None for
-    output on z-levels, whose depths are the file's levels: the water depth is
-    then the bottom level's depth and half the gap to the level above). The
-    cells are those in which the model's temperature (and salinity) is given,
-    at the first time of path. Returns None if it cannot be worked out.
+    The model's bottom cells as fields, to be looked up at any places
+    (_bottom_at): the depth of the centre of each column's bottom cell and
+    its water depth (the sum of the thicknesses of its cells). ds_depths is
+    the cells' centre depths (None for output on z-levels, whose depths are
+    the file's levels: the water depth is then the bottom level's depth and
+    half the gap to the level above). The cells are those in which the
+    model's temperature (and salinity) is given, at the first time of path.
+    Returns None if they cannot be worked out.
     """
-    places = locs.loc[:, ["lon", "lat"]].drop_duplicates()
     fvcom = bool(session_info.get("fvcom", False))
-    # the cast's own water column, nearest it, whose values are matched too
+    if ds_depths is None:
+        levels = _file_levels(path, model_variable)
+        if len(levels) < 2:
+            return None
+        ds = _wet_cells(path, model_variable, salinity_variable)
+        ds.cdo_command("-expr,'bottom_depth=clev(wet)*wet'")
+        ds.vertical_max()
+        return {"bottom": ds, "levels": levels}
+    depths = nc.open_data(ds_depths[0], checks=False)
+    thickness = nc.open_data(session_info["ds_thickness"], checks=False)
+    # raw FVCOM output, which CDO cannot read, is wet in every sigma layer
+    if not fvcom:
+        wet = _wet_cells(path, model_variable, salinity_variable)
+        depths.multiply(wet)
+        thickness.multiply(wet)
+    depths.vertical_max()
+    depths.rename({depths.variables[0]: "bottom_depth"})
+    thickness.vertical_sum()
+    thickness.rename({thickness.variables[0]: "water_depth"})
+    return {"bottom": depths, "water": thickness}
+
+
+def _z_water_depth(bottom, levels):
+    """The water depth of columns on z-levels whose deepest wet level is at
+    the depths bottom (NaN where there is none): that depth and half the gap
+    to the level above (levels, the file's, sorted), as the bottom cell
+    reaches halfway to the next level down."""
+    bottom = np.asarray(bottom, dtype=float)
+    levels = np.asarray(levels, dtype=float)
+    if len(bottom) == 0:
+        return bottom
+    # the level matched is that nearest the depth found
+    index = np.abs(np.nan_to_num(bottom)[:, None] - levels[None, :]).argmin(axis=1)
+    above = np.where(index > 0, levels[np.maximum(index - 1, 0)], 0.0)
+    return bottom + (bottom - above) / 2
+
+
+def _bottom_at(fields, locs):
+    """
+    The depth of the centre of the model's bottom cell, and the water depth,
+    at each lon/lat of locs, from the fields of _bottom_fields: a dataframe
+    of lon, lat, bottom_depth and water_depth, each cast's own water column,
+    nearest it, whose values are matched too. None if they cannot be found.
+    match_points works the fields out the first time and leaves them as they
+    are, so they can be looked up again.
+    """
+    if fields is None:
+        return None
+    places = locs.loc[:, ["lon", "lat"]].drop_duplicates()
     method = "nn"
     try:
-        if ds_depths is None:
-            levels = _file_levels(path, model_variable)
-            if len(levels) < 2:
-                return None
-            ds = _wet_cells(path, model_variable, salinity_variable)
-            ds.cdo_command("-expr,'bottom_depth=clev(wet)*wet'")
-            ds.vertical_max()
-            found = ds.match_points(places, quiet=True, regrid=method)
+        if "levels" in fields:
+            found = fields["bottom"].match_points(places, quiet=True, regrid=method)
             if found is None:
                 return None
             found = found.loc[:, ["lon", "lat", "bottom_depth"]].dropna().astype({"bottom_depth": "float64"})
-            levels = np.asarray(levels, dtype=float)
-            # the level matched is that nearest the depth found
-            index = np.abs(found.bottom_depth.to_numpy()[:, None] - levels[None, :]).argmin(axis=1)
-            above = np.where(index > 0, levels[np.maximum(index - 1, 0)], 0.0)
-            found = found.assign(water_depth=found.bottom_depth + (found.bottom_depth - above) / 2)
+            found = found.assign(water_depth=_z_water_depth(found.bottom_depth.to_numpy(), fields["levels"]))
             return found.drop_duplicates(["lon", "lat"])
-        depths = nc.open_data(ds_depths[0], checks=False)
-        thickness = nc.open_data(session_info["ds_thickness"], checks=False)
-        # raw FVCOM output, which CDO cannot read, is wet in every sigma layer
-        if not fvcom:
-            wet = _wet_cells(path, model_variable, salinity_variable)
-            depths.multiply(wet)
-            thickness.multiply(wet)
-        depths.vertical_max()
-        depths.rename({depths.variables[0]: "bottom_depth"})
-        thickness.vertical_sum()
-        thickness.rename({thickness.variables[0]: "water_depth"})
-        bottom = depths.match_points(places, quiet=True, regrid=method)
-        water = thickness.match_points(places, quiet=True, regrid=method)
+        bottom = fields["bottom"].match_points(places, quiet=True, regrid=method)
+        water = fields["water"].match_points(places, quiet=True, regrid=method)
     except ValueError:
         # no location is in the sea
         return None
@@ -743,6 +799,198 @@ def _bottom_cell_depths(locs, ds_depths, path, model_variable, salinity_variable
     bottom = bottom.loc[:, ["lon", "lat", "bottom_depth"]].drop_duplicates(["lon", "lat"])
     water = water.loc[:, ["lon", "lat", "water_depth"]].drop_duplicates(["lon", "lat"])
     return bottom.merge(water, on=["lon", "lat"]).dropna().astype({"bottom_depth": "float64", "water_depth": "float64"})
+
+
+def _bottom_cell_depths(locs, ds_depths, path, model_variable, salinity_variable=None):
+    """
+    The depth of the centre of the model's bottom cell, and the water depth
+    (the sum of the thicknesses of its cells), at each lon/lat of locs, as a
+    dataframe of lon, lat, bottom_depth and water_depth (see
+    oceanval.strat_match and _bottom_fields). Returns None if it cannot be
+    worked out.
+    """
+    try:
+        fields = _bottom_fields(ds_depths, path, model_variable, salinity_variable)
+    except ValueError:
+        return None
+    return _bottom_at(fields, locs)
+
+
+def _column_cells(lon, lat, ds_depths, path, model_variable, salinity_variable=None):
+    """
+    The depth of the centre of the model's top cell and of its bottom cell,
+    and the water depth, at each lon and lat: those of the water column of
+    the cell nearest each (the cell CDO's remapnn gives it, as the casts'
+    values are matched at, oceanval.grid_cells), at the first time of path.
+    The columns are cut out of the files and worked out here, the same as
+    _top_cell_depths(nearest=True) and _bottom_fields give them from the
+    whole grid (where CDO's expr held about 9 GB for NEMO's eORCA025).
+
+    A dataframe of lon, lat, top_depth, bottom_depth and water_depth, a row
+    for each place, NaN where the model has no sea. The wet cells are those
+    of _wet_cells (after as_missing, inverted with the model); ds_depths
+    is the cells' centre depths (None for output on z-levels, whose top is
+    the shallowest level, bottom the deepest wet level and water depth that
+    of _z_water_depth). Raises grid_cells.Unsupported where the columns
+    cannot be cut out (FVCOM's mesh, a grid CDO cannot read, depths on
+    another grid).
+    """
+    if session_info.get("fvcom", False):
+        raise grid_cells.Unsupported("FVCOM's mesh is not a grid CDO reduces")
+    lon = np.asarray(lon, dtype=float)
+    lat = np.asarray(lat, dtype=float)
+    columns = ["lon", "lat", "top_depth", "bottom_depth", "water_depth"]
+    if len(lon) == 0:
+        return pd.DataFrame({x: pd.Series(dtype="float64") for x in columns})
+    t = model_expr.names(model_variable)[0]
+    s = model_expr.names(salinity_variable)[0] if salinity_variable else None
+    names = [t] + ([s] if s is not None and s != t else [])
+
+    def setup(ds):
+        if session_info["as_missing"] is not None:
+            ds.as_missing(session_info["as_missing"])
+        if session_info["invert"]:
+            ds.invert_levels()
+
+    more = [] if ds_depths is None else [ds_depths[0], session_info["ds_thickness"]]
+    _, values, levels, others = grid_cells.first_columns(path, names, lon, lat, setup, more)
+    # as _wet_cells: given, and not exactly 0
+    wet = np.ones(values[t].shape, dtype=bool)
+    for name in names:
+        wet &= np.isfinite(values[name]) & (values[name] != 0)
+    found = pd.DataFrame({"lon": lon, "lat": lat})
+    with warnings.catch_warnings():
+        # the columns without sea are all NaN
+        warnings.simplefilter("ignore", RuntimeWarning)
+        if ds_depths is None:
+            if levels is None or len(levels) != wet.shape[1]:
+                raise grid_cells.Unsupported("the levels have no depths")
+            file_levels = _file_levels(path, model_variable)
+            # as clev(wet)*wet and vertical_max
+            bottom = np.nanmax(np.where(wet, levels[None, :], np.nan), axis=1)
+            return found.assign(
+                top_depth=float(min(file_levels)),
+                bottom_depth=bottom,
+                water_depth=_z_water_depth(bottom, file_levels),
+            )
+        depths, thickness = others
+        if depths.shape != wet.shape or thickness.shape != wet.shape:
+            raise grid_cells.Unsupported("the depths of the cells have other levels than the model")
+        # as vertical_min of the depths, and vertical_max and vertical_sum of the wet cells'
+        top = np.nanmin(depths.astype(float), axis=1)
+        bottom = np.nanmax(np.where(wet, depths, np.nan).astype(float), axis=1)
+        given = wet & np.isfinite(thickness)
+        water = np.where(given, thickness, 0).astype(float).sum(axis=1)
+        if np.issubdtype(thickness.dtype, np.floating):
+            # CDO writes the sum in the thickness's own precision
+            water = water.astype(thickness.dtype).astype(float)
+        water = np.where(given.any(axis=1), water, np.nan)
+    return found.assign(top_depth=top, bottom_depth=bottom, water_depth=water)
+
+
+def _strat_cells(locs, ds_depths, path, model_variable, salinity_variable=None):
+    """
+    The model's top and bottom cells at the casts' places (lon and lat of
+    locs), as (top, bottom) as _top_cell_depths(nearest=True) and
+    _bottom_cell_depths give them (see oceanval.strat_match.cells), from the
+    casts' own water columns (_column_cells), or from the whole grid where
+    those cannot be cut out. (None, None) on z-levels with one level.
+    """
+    if ds_depths is None and len(_file_levels(path, model_variable)) < 2:
+        return None, None
+    places = locs.loc[:, ["lon", "lat"]].drop_duplicates().reset_index(drop=True)
+    try:
+        found = _column_cells(places.lon, places.lat, ds_depths, path, model_variable, salinity_variable)
+    except grid_cells.Unsupported as why:
+        print(f"The model's top and bottom cells at the casts are found from the whole grid ({why})")
+        return (
+            _top_cell_depths(locs, ds_depths, path, model_variable, nearest=True),
+            _bottom_cell_depths(locs, ds_depths, path, model_variable, salinity_variable),
+        )
+    if ds_depths is None:
+        top = float(min(_file_levels(path, model_variable)))
+    else:
+        top = found.loc[:, ["lon", "lat", "top_depth"]].astype({"top_depth": "float64"})
+    bottom = (
+        found.loc[:, ["lon", "lat", "bottom_depth", "water_depth"]]
+        .dropna()
+        .astype({"bottom_depth": "float64", "water_depth": "float64"})
+    )
+    return top, bottom
+
+
+def _water_depth_lookup(ds_depths, path, model_variable):
+    """
+    A function giving the model's water depth at arrays of lon and lat, for
+    thinning profiles by how much of the water column they cover
+    (oceanval.thinning): that of the water column nearest each, as a
+    stratification matchup's is (NaN where none is found), or None from it
+    if the model's bottom cells cannot be worked out. Each call cuts out the
+    columns of its places (_column_cells); if they cannot be, the bottom
+    cells are worked out over the whole grid the first time, and looked up
+    each time after.
+    """
+    fields = []
+
+    def water_depth(lon, lat):
+        places = pd.DataFrame({"lon": np.asarray(lon, dtype=float), "lat": np.asarray(lat, dtype=float)})
+        if not fields:
+            if ds_depths is None and len(_file_levels(path, model_variable)) < 2:
+                return None
+            try:
+                found = _column_cells(places.lon, places.lat, ds_depths, path, model_variable)
+                # as _bottom_at, which leaves out a place without a bottom cell
+                return found.water_depth.where(found.bottom_depth.notna()).to_numpy()
+            except grid_cells.Unsupported as why:
+                print(f"The model's water depth at the profiles is found from the whole grid ({why})")
+                try:
+                    fields.append(_bottom_fields(ds_depths, path, model_variable))
+                except ValueError:
+                    fields.append(None)
+        if fields[0] is None:
+            return None
+        found = _bottom_at(fields[0], places)
+        if found is None:
+            return np.full(len(places), np.nan)
+        return places.merge(found.loc[:, ["lon", "lat", "water_depth"]], on=["lon", "lat"], how="left").water_depth.to_numpy()
+
+    return water_depth
+
+
+def _en4_thinning(comparison):
+    """How the profiles of an EN4 comparison are thinned (the options of
+    oceanval.thinning.check), or None: not thinned, or not EN4's."""
+    if (comparison.get("recipe") or {}).get("kind") != "en4":
+        return None
+    return comparison.get("thinning")
+
+
+def _thinning_kept(out, comparison):
+    """Whether the EN4 matchup out (its csv), made already, is of profiles
+    thinned as is now asked. One that does not say how (made before EN4 was
+    thinned) is kept."""
+    if (comparison.get("recipe") or {}).get("kind") != "en4":
+        return True
+    try:
+        with open(os.path.join(os.path.dirname(out), "matchup_dict.pkl"), "rb") as f:
+            the_dict = pickle.load(f)
+    except (OSError, EOFError, pickle.UnpicklingError):
+        return True
+    if "thinning" not in the_dict:
+        return True
+    return thinning_mod.key(the_dict["thinning"]) == thinning_mod.key(comparison.get("thinning"))
+
+
+def _rows_of_file(df, df_times, ff):
+    """The observations df that the model file ff has the times of (df_times:
+    each file's times, with its path), which are all a worker reading that
+    file needs: sending every worker them all took a copy of the lot for
+    each. Observations with no time (matched whatever the date) go whole."""
+    keys = [x for x in ["year", "month", "day"] if x in df.columns and x in df_times.columns]
+    if len(keys) == 0:
+        return df
+    times = df_times.loc[df_times.path == ff, keys].drop_duplicates()
+    return df.merge(times, on=keys, how="inner")
 
 
 def _match_above_top_cell(df, top):
@@ -798,11 +1046,13 @@ def _model_unit(path, model_variable):
     return list(contents.query("variable == @the_variable").unit)[0]
 
 
-def _save_point_matchup(out, variable, model_variable, comparison, point_time_res, path, model_unit=None):
+def _save_point_matchup(out, variable, model_variable, comparison, point_time_res, path, model_unit=None,
+                        salinity_needed=False):
     """Save beside the point matchup out (its csv) the definitions, with the
     model's unit (that of model_variable in path, if not given), and its
     matchup_dict.pkl: the years it is of, how it was matched and the model
-    variable."""
+    variable. salinity_needed if thinned profiles without salinity were left
+    out (stratification's, when its mixed layer depth needs it)."""
     import dill
 
     definitions[variable].model_unit = model_unit if model_unit is not None else _model_unit(path, model_variable)
@@ -821,6 +1071,10 @@ def _save_point_matchup(out, variable, model_variable, comparison, point_time_re
     }
     if variable == strat_match.STRATIFICATION:
         the_dict["mld"] = _stratification_mld()
+    if (comparison.get("recipe") or {}).get("kind") == "en4":
+        # how its profiles were thinned (oceanval.thinning), None if they were not
+        the_dict["thinning"] = comparison.get("thinning")
+        the_dict["salinity_needed"] = bool(salinity_needed) and comparison.get("thinning") is not None
     with open(out.replace(os.path.basename(out), "matchup_dict.pkl"), "wb") as f:
         pickle.dump(the_dict, f)
 
@@ -935,7 +1189,12 @@ def _stratification_matchup(matched, rows, places, out, source, model_variable, 
         if no_salinity > 0:
             print(f"Stratification: {no_salinity} casts of {source} have no salinity, so no mixed layer depth")
     unit = _model_unit(path, model_variable)
-    _save_point_matchup(out, strat_match.STRATIFICATION, model_variable, comparison, point_time_res, path, model_unit=unit)
+    # thinned profiles without salinity were left out before matching (point_match's salinity_needed)
+    needed = stratification.MLD_DEFINITIONS[mld]["salinity"] and "model_salinity" in profiles.columns
+    _save_point_matchup(
+        out, strat_match.STRATIFICATION, model_variable, comparison, point_time_res, path, model_unit=unit,
+        salinity_needed=needed,
+    )
 
     written = []
     frames = strat_match.reused_frames(profiles, kelvin)
@@ -949,7 +1208,7 @@ def _stratification_matchup(matched, rows, places, out, source, model_variable, 
         name_model = definitions[name].model_variable
         _save_point_matchup(
             name_out, name, name_model, definitions[name].point_comparisons[source], point_time_res, path,
-            model_unit=unit if name == "temperature" else None,
+            model_unit=unit if name == "temperature" else None, salinity_needed=needed,
         )
         written.append(name)
     return written
@@ -957,7 +1216,7 @@ def _stratification_matchup(matched, rows, places, out, source, model_variable, 
 
 def mm_match(
     ff, model_variable, df, df_times, ds_depths, variable, df_all, layer=None, surface_fast=False, small_cache=False,
-    salinity_variable=None,
+    salinity_variable=None, cache_tag=None,
 ):
     """
     Parameters
@@ -976,6 +1235,9 @@ def mm_match(
         For stratification: the model's salinity, matched in the same pass
         as model_variable, its temperature. The two are then worked out as
         strat_match.TEMPERATURE and strat_match.SALINITY.
+    cache_tag: str
+        What else a cached matchup of ff must be of to be used: how the
+        observations were thinned, as another thinning is of other profiles.
 
     """
 
@@ -987,6 +1249,8 @@ def mm_match(
     cached_as = model_expr.normalise(model_variable)
     if salinity_variable is not None:
         cached_as = f"{cached_as}|{model_expr.normalise(salinity_variable)}"
+    if cache_tag is not None:
+        cached_as = f"{cached_as}|{cache_tag}"
 
     if use_cache:
         try:
@@ -1049,58 +1313,95 @@ def mm_match(
             more_than_one_level = list(ds_contents.query("variable == @the_var").nlevels)[0] > 1
             fast = bool(surface_fast) and layer == "surface" and more_than_one_level
 
-            # one select of the variables and the time steps wanted (and, for the surface, its
-            # first level), so that CDO reads only those: selname and seltimestep read every
-            # time step of every level and drop what is not wanted (see oceanval.surface).
-            # FVCOM's layer thickness is not opened: the depths are ds_depths
-            surface.choose(ds, var_match, fast, ff_indices)
+            # stratification compares each cast with the model's water column
+            # nearest it (see oceanval.strat_match), as FVCOM's always is
+            nearest = salinity_variable is not None or variable == strat_match.STRATIFICATION
+            regrid = {"regrid": "nn"} if nearest else {}
 
-            if more_than_one_level:
-                if layer == "surface":
-                    if not fast:
-                        surface.finite_missing(ds)
-                        ds.cdo_command("topvalue")
-                else:
-                    if session_info["invert"]:
-                        ds.invert_levels()
-            # times that mark the end of the period each mean covers (see
-            # oceanval.time_stamps), shifted as the times index was, so that
-            # match_points finds the dates the index gives
-            if session_info.get("time_shift"):
-                ds.shift(days=session_info["time_shift"])
-            if session_info["as_missing"] is not None:
-                ds.as_missing(session_info["as_missing"])
-            with surface.chunk_cache(fast and bool(small_cache)):
-                ds.run()
+            def prepare(ds, cut=None):
+                """Read in ds what is matched: the variables, at the time steps of
+                the observations, the right way up, with the model's times shifted
+                and its missing values set; then queue its renaming or formula.
+                cut (oceanval.grid_cells.Cut) keeps only the columns it found."""
+                # one select of the variables and the time steps wanted (and, for the surface, its
+                # first level), so that CDO reads only those: selname and seltimestep read every
+                # time step of every level and drop what is not wanted (see oceanval.surface).
+                # FVCOM's layer thickness is not opened: the depths are ds_depths
+                surface.choose(ds, var_match, fast, ff_indices)
+                if cut is not None:
+                    # only the columns nearest the casts, cut out as the file is read
+                    ds.cdo_command(cut.command)
 
+                if more_than_one_level:
+                    if layer == "surface":
+                        if not fast:
+                            surface.finite_missing(ds)
+                            ds.cdo_command("topvalue")
+                    else:
+                        if session_info["invert"]:
+                            ds.invert_levels()
+                # times that mark the end of the period each mean covers (see
+                # oceanval.time_stamps), shifted as the times index was, so that
+                # match_points finds the dates the index gives
+                if session_info.get("time_shift"):
+                    ds.shift(days=session_info["time_shift"])
+                if session_info["as_missing"] is not None:
+                    ds.as_missing(session_info["as_missing"])
+                with surface.chunk_cache(fast and bool(small_cache)):
+                    ds.run()
 
-            if salinity_variable is not None:
-                # the temperature and the salinity of stratification, named so they are told apart
-                ds.cdo_command(
-                    model_expr.cdo_operator_many(
-                        [(strat_match.TEMPERATURE, model_variable), (strat_match.SALINITY, salinity_variable)]
+                if salinity_variable is not None:
+                    # the temperature and the salinity of stratification, named so they are told apart
+                    ds.cdo_command(
+                        model_expr.cdo_operator_many(
+                            [(strat_match.TEMPERATURE, model_variable), (strat_match.SALINITY, salinity_variable)]
+                        )
                     )
-                )
-            elif model_expr.kind(model_variable) != model_expr.NAME:
-                # the sum, or the formula, of the variables (see oceanval.model_expr), each
-                # taken to its layer first, as nctoolkit's sum_all added them
-                ds.cdo_command(model_expr.cdo_operator("total", model_variable))
+                elif model_expr.kind(model_variable) != model_expr.NAME:
+                    # the sum, or the formula, of the variables (see oceanval.model_expr), each
+                    # taken to its layer first, as nctoolkit's sum_all added them
+                    ds.cdo_command(model_expr.cdo_operator("total", model_variable))
+
             the_dict = {"model_variable": model_variable}
             session_info["adhoc"] = copy.deepcopy(the_dict)
 
+            # the nearest columns are cut out of the file by the index of their cells
+            # (oceanval.grid_cells): match_points' remapnn takes far more memory and
+            # time where each level has a land mask of its own. If they cannot be,
+            # match_points matches them
+            df_ff = None
+            matched = False
+            if nearest and not fvcom and more_than_one_level and layer != "surface" and len(df_locs) > 0:
+                cut = None
+                try:
+                    cut = grid_cells.Cut(ff, the_var, df_locs, None if ds_depths is None else ds_depths[0])
+                    ds_cut = fvcom_mod.open_model(ff, var_match, fvcom=False)
+                    prepare(ds_cut, cut)
+                    ds_cut.run()
+                    df_ff = cut.match(ds_cut[0], ds_cut.variables, df_locs)
+                    ds = ds_cut
+                    matched = True
+                except grid_cells.Unsupported as why:
+                    print(f"The casts are matched with {os.path.basename(ff)} by remapping ({why})")
+                finally:
+                    if cut is not None:
+                        cut.close()
+
+            if not matched:
+                prepare(ds)
+                if len(df_locs) > 0:
+                    ds.run()
+                    with _one_remap():
+                        if ds_depths is not None:
+                            df_ff = ds.match_points(
+                                df_locs, depths=ds_depths, quiet=True, max_extrap=0, **regrid
+                            )
+                        else:
+                            df_ff = ds.match_points(
+                                df_locs, quiet=True, max_extrap=0, **regrid
+                            )
+
             if len(df_locs) > 0:
-                ds.run()
-                # stratification compares each cast with the model's water column
-                # nearest it (see oceanval.strat_match), as FVCOM's always is
-                regrid = {"regrid": "nn"} if salinity_variable is not None or variable == strat_match.STRATIFICATION else {}
-                if ds_depths is not None:
-                    df_ff = ds.match_points(
-                        df_locs, depths=ds_depths, quiet=True, max_extrap=0, **regrid
-                    )
-                else:
-                    df_ff = ds.match_points(
-                        df_locs, quiet=True, max_extrap=0, **regrid
-                    )
                 if df_ff is not None:
                     df_ff = df_ff.dropna().reset_index(drop=True)
 
@@ -1980,6 +2281,15 @@ def matchup(
     # oceanval.strat_match), and those it wrote in this run
     reused = strat_match.add_reused(definitions, point["all"], session_info["point_time_res"])
     reused_made = set()
+    # what the run asks of EN4's profiles, so that each year's zip is read once for all of it
+    en4.expect(
+        [
+            (_en4_thinning(definitions[vv].point_comparisons[source]), layer == "surface")
+            for layer in ("all", "surface")
+            for vv, source in point[layer]
+            if (definitions[vv].point_comparisons[source].get("recipe") or {}).get("kind") == "en4"
+        ]
+    )
 
     # if cache is True, create a cache directory in out_dir
     if cache:
@@ -2663,6 +2973,8 @@ def matchup(
             out = f"{session_info['out_dir']}/oceanval_matchups/point/{layer}/{variable}/{source}/{source}_{layer}_{variable}.csv"
             csv = out
 
+            # whether a matchup here already is made again, though not picked to be
+            again = False
             if os.path.exists(out) and not selection.picks(overwrite, variable, source, layer):
                 if time_stamps.stored_time_shift(
                     os.path.join(os.path.dirname(out), "matchup_dict.pkl")
@@ -2671,10 +2983,18 @@ def matchup(
                         f"The {layer} {vv} ({source}) matchup was made with the model's times "
                         "shifted differently, so it is made again"
                     )
+                elif not _thinning_kept(out, definitions[variable].point_comparisons[source]):
+                    print(
+                        f"The {layer} {vv} ({source}) matchup was made with its profiles thinned "
+                        "differently, so it is made again"
+                    )
+                    again = True
                 elif variable != strat_match.STRATIFICATION or _stratification_mld_kept(out, source):
                     # made already, and still in the report
                     told.made("point", vv, source, layer)
                     continue
+                else:
+                    again = True
             told.matching("point", vv, source, layer)
 
             all_df = df_mapping
@@ -2752,6 +3072,13 @@ def matchup(
                         # used, whatever the years of the simulation
                         all_years = climatological(point_time_res)
 
+                        # stratification: the casts' depths and the model's top and bottom cells, matched
+                        # with the salinity in the same pass (see oceanval.strat_match)
+                        strat = variable == strat_match.STRATIFICATION
+                        strat_salinity = _stratification_salinity(sim_paths[0]) if strat else None
+                        # how EN4's profiles are thinned (None: they are not, or it is another source)
+                        thinned = _en4_thinning(comparison)
+
                         # the observations, for the oceanval window's grid
                         told.observing("point", variable, source, layer)
                         if comparison["recipe"] is not None:
@@ -2772,12 +3099,27 @@ def matchup(
                                     download_start, download_end = recipe_years(
                                         comparison["recipe"], variable, download_start, download_end
                                     )
+                                extra = {}
+                                if thinned is not None:
+                                    # EN4's profiles are thinned as they are read (oceanval.thinning), those
+                                    # of a matchup through the water column by the model's water depth
+                                    extra = dict(
+                                        thinning=thinned,
+                                        layer=layer,
+                                        water_depth=None if layer == "surface" else _water_depth_lookup(
+                                            ds_depths, sim_paths[0], model_variable
+                                        ),
+                                        salinity_needed=strat
+                                        and strat_salinity is not None
+                                        and stratification.MLD_DEFINITIONS[_stratification_mld()]["salinity"],
+                                    )
                                 df = source_module.download_point_data(
                                     comparison["recipe"],
                                     download_start,
                                     download_end,
                                     recipe_lon,
                                     recipe_lat,
+                                    **extra,
                                 )
                                 if comparison["recipe"].get("kind") == "geotraces":
                                     # matched by month, which drops the year, and the source is dropped
@@ -2911,14 +3253,10 @@ def matchup(
                             print("No data for this variable")
                             return None
 
-                        # stratification: the casts' depths and the model's top and bottom cells, matched
-                        # with the salinity in the same pass (see oceanval.strat_match)
-                        strat = variable == strat_match.STRATIFICATION
                         salinity_variable = None
                         if strat and len(paths) > 0:
-                            salinity_variable = _stratification_salinity(paths[0])
-                            top = _top_cell_depths(df, ds_depths, paths[0], model_variable, nearest=True)
-                            bottom = _bottom_cell_depths(df, ds_depths, paths[0], model_variable, salinity_variable)
+                            salinity_variable = strat_salinity
+                            top, bottom = _strat_cells(df, ds_depths, paths[0], model_variable, salinity_variable)
                             if top is None or bottom is None:
                                 print("The model's top and bottom cells could not be found where the casts are")
                                 return False
@@ -2949,6 +3287,8 @@ def matchup(
                                 pass
 
                         df_all = manager.list()
+                        # a matchup kept for a file (cache=True) is of the profiles of this thinning
+                        cache_tag = None if thinned is None else f"thinning:{thinning_mod.key(thinned)}"
 
                         # whether the surface can be read from the first level alone (once for the variable,
                         # from the first file; not FVCOM's, which are on another vertical axis), and with
@@ -2979,7 +3319,8 @@ def matchup(
                                         [
                                             ff,
                                             model_variable,
-                                            df,
+                                            # only the observations at this file's times
+                                            _rows_of_file(df, df_times_new, ff),
                                             df_times_new,
                                             ds_depths,
                                             point_variable,
@@ -2988,6 +3329,7 @@ def matchup(
                                             surface_fast,
                                             small_cache,
                                             salinity_variable,
+                                            cache_tag,
                                         ],
                                     )
 
@@ -3010,7 +3352,7 @@ def matchup(
                                 value = mm_match(
                                     ff,
                                     model_variable,
-                                    df,
+                                    _rows_of_file(df, df_times_new, ff),
                                     df_times_new,
                                     ds_depths,
                                     point_variable,
@@ -3019,6 +3361,7 @@ def matchup(
                                     surface_fast,
                                     small_cache,
                                     salinity_variable,
+                                    cache_tag,
                                 )
                                 pbar.update(1)
                                 told.files("point", variable, source, len(paths), pbar.n, layer)
@@ -3157,7 +3500,7 @@ def matchup(
                 if len(out) > 0:
                     # unless it was made with the model's times shifted
                     # differently, said above
-                    if not selection.picks(session_info["overwrite"], vv, source, key) and time_stamps.stored_time_shift(
+                    if not again and not selection.picks(session_info["overwrite"], vv, source, key) and time_stamps.stored_time_shift(
                         out[0].replace(os.path.basename(out[0]), "matchup_dict.pkl")
                     ) == session_info["time_shift"]:
                         continue

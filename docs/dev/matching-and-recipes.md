@@ -105,6 +105,13 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   `matchall.point_match`, `recipe_checks.inspect_point`, `own_data.check_entry` and the window's wording all use it, so a new place that
   reads `obs_path` must too. **Longitudes above 180 in the csv are made `lon - 360` as the files are read** (`read_csv_simyears`, and the range
   `inspect_point` reports), before `lon_lim` and the matching: nctoolkit's `match_points` does not wrap.
+- **`mm_match` runs `match_points` with `MAX_REMAPS=1`** (`matchall._one_remap`, 2026-12-10): CDO works the remapping weights out
+  again for each level whose land mask differs and by default keeps every set, 7.7 GB (bilinear) and 7.6 GB (nearest neighbour)
+  for one day of eORCA025's 75 levels, against 0.8 GB with one set, values identical. `match_points` remaps one time step at a
+  time, so one variable costs no time; two (stratification's fallback, T and S) work the second's weights out again (66 s a day
+  against 32 s, 1.3 GB against 8.1 GB), kept because memory is what stops a run. Gridded matchups' remaps (many time steps of a
+  field) are not given it: there one set would work each level's weights out again for every time step.
+  `tests/test_point_matchups.py::TestRemapWeights` checks it is set while the points are matched and changes no value.
 - **Gridded time series are matched month by month** (`climatology=False`, observations of more than one time): `gridded.common_times` finds
   the time steps of each side whose (year, month) the other lacks and `ds_obs`/`ds_model` `drop(time=...)` them (listed in `end_messages` by
   `describe_months`; nothing in common is an error), then the two are merged by year and month (`paired`, never `set_year(2000)`). Years with
@@ -250,11 +257,72 @@ A point variable of its own (recipes `{"stratification": "ices"|"en4"}`), always
 day. `strat_match.add_reused` (called in `matchup` after the comparisons are listed) adds the temperature and salinity
 all-depths comparisons of its source if they were not asked for; one asked for and matched the same way (vertical, by day, same
 years and model variable) is given by stratification and skipped (`reused_made`), and one matched otherwise is matched on its
-own. `strat_match.first` puts stratification first. In `point_match`: `_top_cell_depths(nearest=True)` and `_bottom_cell_depths`
-(thickness or depths masked by `_wet_cells`: temperature and salinity given **and not exactly 0**, as COMFORT's AMM7 writes its
-dummy 51st level as 0 with a thickness; `vertical_max` of centres, `vertical_sum` of thicknesses; z-levels use `clev`), then
+own. `strat_match.first` puts stratification first. In `point_match`: `_strat_cells` gives each cast's top cell centre, bottom
+cell centre and water depth (wet cells: temperature and salinity given **and not exactly 0**, as COMFORT's AMM7 writes its dummy
+51st level as 0 with a thickness; the least depth of the column, the greatest depth of a wet cell and the sum of the wet cells'
+thickness; on z-levels the shallowest level, the deepest wet level and `_z_water_depth`). **They come from the casts' own columns**
+(`_column_cells`, 2026-12-10): `grid_cells.first_columns` cuts the first time step of the model (after `as_missing`, inverted with
+it), of `ds_depths` and of the thickness at the cells `remapnn` gives the places (so the same cells the values are matched at), and
+numpy works them out. Over the whole grid (`_wet_cells`' `expr`, then `vertical_max`/`vertical_sum` and `remapnn` of the fields)
+CDO held 9 GB for eORCA025's T and S, as `expr` keeps every input, intermediate and output as a whole 3D double field. Where the
+columns cannot be cut (`grid_cells.Unsupported`, and always for FVCOM) it prints why and uses `_top_cell_depths(nearest=True)` and
+`_bottom_cell_depths` (`_wet_cells`, `_bottom_fields`, `_bottom_at`), which stay for that and for `_match_above_top_cell`. Then
 `with_cell_rows` adds a row at each cast's top and bottom cell centres (role column) and clips cast depths inside them.
 `mm_match(salinity_variable=)` reads both in one `cdo_operator_many` and matches **by nearest neighbour**: bilinear needs all four
-corners, which lost deep samples and the bottom cell wherever the sea bed shelves. `_stratification_matchup` writes the measures
+corners, which lost deep samples and the bottom cell wherever the sea bed shelves. **It matches by the index of the cells, not by
+`match_points`** (`grid_cells.py`, 2026-12-10): `match_points`' CDO `remapnn` works its weights out again for each level whose land
+mask differs and keeps every set (7 GB and over 30 s a day for eORCA025's 75 levels), and before it the time steps were written
+out whole (32 GB for a month of T and S). remapnn gives a point the value of the nearest cell whatever its mask, missing where
+that cell is, and never treats a point as outside a regional grid; so `grid_cells.Grid` lists the cells' coordinates in CDO's
+order (`setgridtype,unstructured` of the variable's first level and time), each place's cell is **asked of `remapnn` itself**,
+of a field of the cells' numbers (one level, one mask: under a second), because EN4's positions are often exactly between
+two cells (160.875 W between quarter-degree columns) and a k-d tree broke such ties otherwise than CDO, whose choice also gives
+the cast's top and bottom cells; a mask made by CDO's `input` on that grid (a thousand values a line: `input` stops reading a line of millions) goes to
+`reducegrid` in the same command as `surface.choose`'s select, and `Cut.match` interpolates each column to the observed depths
+as nctoolkit's `interp` did (`grid_cells.interpolate`: float64, `interp1d`'s order of operations, missing outside the levels:
+`max_extrap=0`), at each date's first time step. eORCA025's month of T and S: 2.6 GB and about 6 s a day. Anything it cannot do
+(`grid_cells.Unsupported`: coordinates not found, a mask that does not keep the cells asked for, depths on another grid) is
+found before the file is read, and `mm_match` then uses `match_points`, printing why; FVCOM and the surface never take it.
+`tests/test_grid_cells.py` checks the cell chosen against CDO's remapnn (regular and curvilinear, places outside the grid and
+exactly between cells), the
+interpolation against nctoolkit's, `first_columns` on files with and without times, and EN4 stratification matchups (casts,
+profiles, measures and the water depths the thinning asked for, at the casts, on land, outside the grid and between cells)
+against those of `match_points` and the whole grid's fields (`Cut` and `first_columns` refused) on s-levels, z-levels, upside
+down and GETM-like. `_stratification_matchup` writes the measures
 csv, `_profiles.csv.gz` and `_casts.csv.gz` (not `.csv`, which the report would take for matchups) and the reused temperature and
 salinity matchups (`_save_point_matchup`). Tests: `test_strat_match.py` on the made-up model of `tests/strat_model.py`.
+
+### Thinning EN4's profiles (`thinning.py`, `en4.py`)
+
+EN4's profiles are thinned **as each monthly file is read** (the user's design, 2026-12-10), so a year is never held as rows:
+all of 2010 is 357,549 profiles of 29.9 million levels (1.9 GB as a table), and the defaults leave 64,966 profiles of 3.4 million
+levels for a global ORCA025 model. `add_point_comparison(thinning=)`, EN4 recipes only (kept in the comparison dict; None/True
+the defaults, False none; `thinning.check`): `cell` (1°), `max_profiles` in each cell **in each month of each year** (5),
+`coverage` (0.8: the deepest sample at least this share of **min(the model's water depth there, 2000 m)**, with 3 samples and
+one within 10 m of the surface; 0 asks nothing) and `levels` (True: the sample nearest each World Ocean Atlas standard depth,
+as measured, with the shallowest and deepest always kept). The cap is per month so that a month's file can be thinned on its
+own. `thinning.choose` puts a cell's profiles in one order, with nothing random: **those whose temperature and salinity both
+cover the column first**, then spread over the days (each day's best before any day's second, so a mooring cannot fill a
+cell), then the greater share, more samples, earlier time, position. As those with salinity come first, what a matchup that
+needs salinity is given is the general choice less the profiles without it (`WITH_SALINITY`, `salinity_needed`): temperature,
+salinity and stratification share one read. For stratification, `salinity_needed` is true when the mixed layer depth
+definition needs salinity and the model's salinity is given (the user's rule: profiles without salinity are left out only
+then). A surface matchup (`layer == "surface"`) asks only for a sample in the top 5 m and is given only those levels.
+The model's water depth comes from `matchall._water_depth_lookup`: the water columns nearest the places (`_column_cells`, as
+stratification's own bottom cells are), **once a year for every place of the year** (`en4.read_zip` reads the months' positions
+first, `_month_places`: each lookup finds the cells on the model's grid, so one a month was most of the read); where the
+columns cannot be cut out, `_bottom_fields` made once and `_bottom_at` looked up by nearest neighbour. It rests on `thickness`, and a test on the
+`upside_down`/`getm_like` fixtures checks it is the same whichever way up. `matchup` tells EN4 every use of the run first
+(`en4.expect`), so a year's zip is read once for all of them (its zip is kept only while a use that needs the water depth is
+still to come), and what is kept of a year is pickled in the temp folder, not held in `_kept`. The thinning is written in
+`matchup_dict.pkl` (`thinning`); a matchup that says another is made again (`_thinning_kept`; one that does not say is kept),
+and `mm_match`'s cache key carries it (`cache_tag`). `strat_match._same` compares it, and `add_reused` gives stratification's to
+the temperature and salinity comparisons it adds, so with a density mixed layer depth those hold only the profiles with salinity.
+**`en4._rows_of` reads a variable whole and picks the rows in numpy**: `variable[index, :]` with a list of rows took minutes a
+month for the whole ocean (netCDF reads each run of rows on its own, unpacking a chunk each time), against under a second.
+**`point_match` gives each worker only its own file's rows** (`_rows_of_file`), for every point source: all of them were sent
+to every worker before. In the window, the line under EN4's years says what is kept and Change opens `#thinning-dialog`
+(`askThinning`; `dataset.thinning`, sent with the dataset's options, checked by `recipes_gui.check_thinning`, written only where
+it is not the default, kept for Back by `app._dataset_options`). The report's point and stratification pages say how the profiles
+were thinned under their titles (`thinning.report_text`, from `matchup_dict.pkl`'s `thinning` and `salinity_needed`, the latter
+set by `_stratification_matchup` for its own matchup and those it gives when profiles without salinity were left out).

@@ -8,6 +8,7 @@ from oceanval.session import session_info
 from oceanval.utils import loud_warning
 from oceanval import cmems, erddap, model_expr, obs_convert, user_recipes
 from oceanval.stratification import mld_definition
+from oceanval import thinning as thinning_mod
 from oceanval.sea_ice import OISST_LAND_MASK
 
 
@@ -1091,7 +1092,8 @@ class Validator:
                              recipe = None,
                              point_time_res = None,
                              salinity_variable = None,
-                             mld = None  ):
+                             mld = None,
+                             thinning = None  ):
         """
 
         Add a point comparison variable to the Validator
@@ -1147,6 +1149,22 @@ class Validator:
         out; "temperature", the temperature differs from that at 10 m by more
         than 0.2 C; "density_0.03", the density is more than 0.03 kg m-3
         above that at 10 m. All but "temperature" need the salinity.
+
+        thinning (dict or bool): For EN4's profiles only ({"temperature":
+        "en4"}, {"salinity": "en4"}, {"stratification": "en4"}): how they are
+        thinned before they are matched, as there are far more than a
+        validation needs. A dict of any of: "cell", the size in degrees of
+        the cells the ocean is cut into (1); "max_profiles", the most
+        profiles kept in each cell in each month of each year (5; None for
+        all); "coverage", the share of the water column a profile must
+        reach, its deepest sample at least this share of the model's water
+        depth there, or of 2000 m where the sea is deeper (0.8; 0 for any);
+        and "levels", whether a kept profile's levels are thinned to
+        standard depths (True). In each cell the profiles with temperature
+        and salinity both come first, spread over the days. None or True
+        uses these defaults, and False matches every profile and level. For
+        stratification, profiles without salinity are left out when the
+        mixed layer depth is defined by density.
 
         """
         if recipe is not None:
@@ -1232,6 +1250,13 @@ class Validator:
             raise ValueError("mld is only for stratification")
         if name == STRATIFICATION:
             mld = mld_definition(mld)
+        if isinstance(recipe, dict) and recipe.get("kind") == "en4":
+            # the options in full, or None for every profile and level
+            thinning = thinning_mod.check(thinning)
+        elif thinning is not None and thinning is not False:
+            raise ValueError("thinning is only for EN4's profiles (a recipe of \"en4\")")
+        else:
+            thinning = None
 
         # check what is supplied is valid
         # name can only have str or numbers
@@ -1395,6 +1420,7 @@ class Validator:
             binning = binning,
             recipe = recipe,
             point_time_res = point_time_res,
+            thinning = thinning,
         )
         self[name].sources[source_name] = source_info
         self[name].n_levels = 1

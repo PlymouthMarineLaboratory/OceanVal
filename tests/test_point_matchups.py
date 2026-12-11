@@ -28,6 +28,8 @@ THICKNESS = "data/example/e3t.nc"
 CELLS = [(1, 1), (1, 4), (2, 2), (2, 6)]
 PROFILE_LEVELS = [10, 30]
 TOL = 1e-4
+# what MAX_REMAPS was each time the matchups fixture's points were matched by match_points, and before
+REMAPS = {"seen": [], "before": None}
 
 
 def _make_simulation(sim_dir):
@@ -238,15 +240,27 @@ def matchups(simulation, model, tmp_path_factory):
     obs = _average(surface, daily).assign(year=1990)
     _add("nooverlap", _write_obs(f"{obs_root}/nooverlap", obs))
 
-    oceanval.matchup(
-        sim_dir=sim_dir,
-        start=2000,
-        end=2001,
-        thickness=THICKNESS,
-        ask=False,
-        cores=1,
-        out_dir=out_dir,
-    )
+    REMAPS["before"] = os.environ.get("MAX_REMAPS")
+    match_points = nc.DataSet.match_points
+
+    def watched(self, *args, **kwargs):
+        # the observations' own matching (mm_match's), not the top cells'
+        if "max_extrap" in kwargs:
+            REMAPS["seen"].append(os.environ.get("MAX_REMAPS"))
+        return match_points(self, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        # cores=1: the points are matched in this process
+        patch.setattr(nc.DataSet, "match_points", watched)
+        oceanval.matchup(
+            sim_dir=sim_dir,
+            start=2000,
+            end=2001,
+            thickness=THICKNESS,
+            ask=False,
+            cores=1,
+            out_dir=out_dir,
+        )
 
     yield out_dir, expected
 
@@ -281,6 +295,42 @@ class TestPointColumns:
         df = _read(out_dir, "all", "profiletop")
         _check(df, expected["profiletop"], ["lon", "lat", "depth"])
         assert (df.depth == 0).sum() == len(CELLS)
+
+
+class TestRemapWeights:
+    """CDO keeps one set of remapping weights (MAX_REMAPS=1) while the points
+    are matched: by default it keeps one for each level's land mask, which
+    was 7.7 GB a day for NEMO's eORCA025."""
+
+    def test_it_is_one_set_while_the_points_are_matched_and_as_it_was_after(self, matchups):
+        # the surface and the profiles, each matched by match_points
+        assert len(REMAPS["seen"]) > 1 and set(REMAPS["seen"]) == {"1"}
+        assert os.environ.get("MAX_REMAPS") == REMAPS["before"]
+
+    @pytest.mark.parametrize("regrid", ["bil", "nn"])
+    def test_the_values_are_those_of_every_set(self, tmp_path, regrid):
+        from oceanval import matchall
+        from strat_model import _z_levels
+
+        # each level has a land mask of its own: the cells under the sea bed are missing
+        _z_levels(tmp_path / "sim")
+        path = glob.glob(str(tmp_path / "sim" / "**" / "*.nc"), recursive=True)[0]
+        places = [(-4.95, 50.05), (-4.85, 50.15), (-4.75, 50.25), (-4.88, 50.22), (-4.72, 50.04)]
+        points = pd.DataFrame(
+            [(lon, lat, 2012, 7, 5, depth) for lon, lat in places for depth in (3.0, 20.0, 40.0, 60.0, 80.0, 95.0)],
+            columns=["lon", "lat", "year", "month", "day", "depth"],
+        )
+
+        def matched():
+            ds = nc.open_data(path, checks=False)
+            ds.subset(variables="votemper")
+            return ds.match_points(points, quiet=True, max_extrap=0, regrid=regrid)
+
+        every = matched()
+        with matchall._one_remap():
+            one = matched()
+        assert every["votemper"].notna().any() and every["votemper"].isna().any()
+        pd.testing.assert_frame_equal(one, every)
 
 
 class TestPointFiles:

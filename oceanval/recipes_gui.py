@@ -52,7 +52,8 @@ from oceanval.create_recipes import (
     validate_defaults,
 )
 from oceanval import (
-    en4, model_expr, model_types, netcdf_lock, own_data, regions, stratification, time_res, user_recipes, variable_identify,
+    en4, model_expr, model_types, netcdf_lock, own_data, regions, stratification, thinning, time_res, user_recipes,
+    variable_identify,
 )
 
 # how each recipe's dataset is named in the window
@@ -499,6 +500,31 @@ def check_point_options(form, years, year_range=None, label="This dataset"):
         else:
             errors["point_time_res"] = "Choose one of the options."
     return options, errors
+
+
+def check_thinning(sent):
+    """Turn how EN4's profiles are thinned (oceanval.thinning), as the window
+    sent it, into add_point_comparison's thinning: only the options that are
+    not the defaults, or None if they all are. Returns (thinning, error)."""
+    if not isinstance(sent, dict):
+        return None, "Choose how the profiles are thinned."
+    try:
+        found = thinning.check({name: sent[name] for name in thinning.DEFAULTS if name in sent})
+    except ValueError as error:
+        return None, str(error)
+    changed = {name: value for name, value in found.items() if value != thinning.DEFAULTS[name]}
+    return (changed or None), None
+
+
+def thinning_state():
+    """What the window offers for thinning EN4's profiles: the defaults and the choices of each option."""
+    return {
+        "default": dict(thinning.DEFAULTS),
+        "cells": list(thinning.CELLS),
+        "max_profiles": list(thinning.MAX_PROFILES),
+        "coverages": list(thinning.COVERAGES),
+        "coverage_max_depth": thinning.COVERAGE_MAX_DEPTH,
+    }
 
 
 def check_gridded_options(
@@ -1070,6 +1096,8 @@ class RecipePage:
             "mld_default": stratification.DEFAULT_MLD,
             # the size of each year of EN4's profiles, in MB, for the line under its years
             "en4_sizes": en4.sizes(),
+            # how EN4's profiles are thinned, and what can be chosen (the Change pop-out under its years)
+            "thinning": thinning_state(),
             "cpu_count": os.cpu_count(),
         }
         return render_page("create_recipes_gui.html", state)
@@ -1179,6 +1207,11 @@ class RecipePage:
                             )
                             if mld is not None:
                                 options["mld"] = mld
+                            if recipe == "en4" and isinstance(form, dict) and "thinning" in form:
+                                # how its profiles are thinned, written only where it is not the default
+                                options["thinning"], problem = check_thinning(form["thinning"])
+                                if problem:
+                                    problems["thinning"] = problem
                         else:
                             options, problems = check_gridded_options(
                                 forms[recipe],

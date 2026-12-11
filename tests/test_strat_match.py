@@ -313,31 +313,80 @@ def test_a_z_level_matchup_finds_the_deepest_wet_level(tmp_path, monkeypatch):
 
 
 def test_an_en4_matchup_gives_its_own_temperature_and_salinity_matchups(tmp_path, monkeypatch):
-    from oceanval import en4
+    """One simulation, matched four times: EN4's profiles are thinned by the
+    model's water depth; a matchup is kept while the thinning is, and made
+    again when it changes; and what salinity is needed for goes with the
+    mixed layer depth."""
+    from oceanval import en4, thinning
 
     centres = _s_levels(tmp_path / "sim")
     top = lambda i, j: centres[0, j, i]
     bottom = lambda i, j: centres[WET_LEVELS - 1, j, i]
     observations = _casts(top, bottom)[en4.COLUMNS]
     asked = []
+    places = pd.DataFrame([(LONS[i], LATS[j], DEPTHS[j, i]) for i, j, _ in CASTS], columns=["lon", "lat", "depth"])
 
-    def download(recipe, start, end, lon, lat):
-        asked.append(recipe)
+    def download(recipe, start, end, lon, lat, **more):
+        if more.get("water_depth") is not None:
+            # the model's water depth where the casts are
+            more["water"] = more["water_depth"](places.lon.to_numpy(), places.lat.to_numpy())
+        asked.append((recipe, more))
         return observations.copy()
 
-    monkeypatch.setattr(en4, "download_point_data", download)
-    oceanval.reset()
-    try:
-        oceanval.add_point_comparison(
-            name="stratification", model_variable="votemper", salinity_variable="vosaline",
-            recipe={"stratification": "en4"}, start=2012, end=2012,
-        )
-        oceanval.matchup(sim_dir=str(tmp_path / "sim"), start=2012, end=2012, ask=False, cores=1,
-                         out_dir=str(tmp_path / "out"), thickness="e3t")
-    finally:
+    def run(**arguments):
+        printed = []
+        monkeypatch.setattr(en4, "download_point_data", download)
         oceanval.reset()
+        try:
+            oceanval.add_point_comparison(
+                name="stratification", model_variable="votemper", salinity_variable="vosaline",
+                recipe={"stratification": "en4"}, start=2012, end=2012, **arguments,
+            )
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr("builtins.print", lambda *a, **k: printed.append(" ".join(str(x) for x in a)))
+                oceanval.matchup(sim_dir=str(tmp_path / "sim"), start=2012, end=2012, ask=False, cores=1,
+                                 out_dir=str(tmp_path / "out"), thickness="e3t")
+        finally:
+            oceanval.reset()
+        return printed
+
+    run()
     folder = tmp_path / "out" / "oceanval_matchups" / "point" / "all"
-    assert asked == [{"kind": "en4", "variable": "stratification"}]
+    assert [x[0] for x in asked] == [{"kind": "en4", "variable": "stratification"}]
+    more = asked[0][1]
+    # thinned by default, by the model's water depth, and the default mixed layer depth needs the salinity
+    assert more["thinning"] == thinning.DEFAULTS and more["layer"] == "all" and more["salinity_needed"] is True
+    assert more["water"] == pytest.approx(places.depth.to_numpy())
     assert len(pd.read_csv(folder / "stratification" / "EN4" / "EN4_all_stratification.csv")) > 0
     for name in ("temperature", "salinity"):
         assert len(pd.read_csv(folder / name / "EN4" / f"EN4_all_{name}.csv")) == len(observations)
+        with open(folder / name / "EN4" / "matchup_dict.pkl", "rb") as f:
+            record = pickle.load(f)
+        # the record says so for the report, and that profiles without salinity were left out
+        assert record["thinning"] == thinning.DEFAULTS and record["salinity_needed"] is True
+
+    # asked for again as it was, nothing is matched again
+    run()
+    assert len(asked) == 1
+
+    # with other thinning, all three are made again, of the profiles of that thinning
+    printed = run(thinning={"max_profiles": 1})
+    assert len(asked) == 2 and asked[1][1]["thinning"]["max_profiles"] == 1
+    assert any("stratification (EN4) matchup was made with its profiles thinned differently" in x for x in printed)
+    for name in ("stratification", "temperature", "salinity"):
+        with open(folder / name / "EN4" / "matchup_dict.pkl", "rb") as f:
+            assert pickle.load(f)["thinning"]["max_profiles"] == 1
+
+    # not thinned, with the mixed layer depth by temperature: every profile is asked for, as before EN4 was thinned
+    run(thinning=False, mld="temperature")
+    assert len(asked) == 3 and asked[2][1] == {}
+    with open(folder / "stratification" / "EN4" / "matchup_dict.pkl", "rb") as f:
+        record = pickle.load(f)
+    assert record["thinning"] is None and record["salinity_needed"] is False
+
+    # thinned again, the temperature definition does not need the salinity
+    run(mld="temperature")
+    assert len(asked) == 4 and asked[3][1]["salinity_needed"] is False
+    for name in ("stratification", "temperature"):
+        with open(folder / name / "EN4" / "matchup_dict.pkl", "rb") as f:
+            assert pickle.load(f)["salinity_needed"] is False

@@ -175,6 +175,34 @@ seas.
 temperature and salinity. Only profiles and levels that passed
 EN4's quality control, and are not duplicates, are used.
 
+EN4 holds far more than a validation needs (about 358,000 such profiles of 30 million
+levels in 2010), so its profiles are thinned as they are read. The ocean is cut into 1°
+cells, and at most 5 profiles are kept in each cell in each month of each year. For a
+matchup through the water column a profile must have at least three samples, the
+shallowest within 10 m of the surface and the deepest at least 80% of the way down your
+model's water depth there, or of 2000 m where the sea is deeper; a surface matchup asks
+only for a sample in the top 5 m. Where a cell has more than are kept, the profiles with
+temperature and salinity both come first, then one from each day before a second from
+any day, then those reaching deepest: nothing is chosen at random. The levels of a kept
+profile are thinned to the World Ocean Atlas's standard depths, the sample nearest each
+kept as it was measured. Each of the four can be changed, in the app with **Change**
+under EN4's years, and in a script with ``thinning``:
+
+.. code-block:: python
+
+    oceanval.add_point_comparison(
+        name="temperature",
+        model_variable="thetao",
+        recipe={"temperature": "en4"},
+        vertical=True,
+        start=2010,
+        end=2012,
+        thinning={"cell": 2, "max_profiles": 1, "coverage": 0.5, "levels": False},
+    )
+
+``thinning=False`` matches every profile and level. Each page of the report made from
+thinned profiles says, under its title, how they were thinned.
+
 .. _ices-data:
 
 How ICES data is treated
