@@ -5342,6 +5342,9 @@ def test_the_window_in_a_browser(browser, tmp_path, monkeypatch):
             question = "Are you happy with these matchups? (y/n) "
             print("answer:", prompts.ask(question, ("y", "n"), details={MATCHUPS!r}))
             print("again:", prompts.ask("Try again? (y/n) ", ("y", "n")))
+            # a question that names its buttons (oceanval.wod's)
+            labels = {{"y": "Try again", "n": "Continue without 1979"}}
+            print("years:", prompts.ask("Try 1979 again? (y/n) ", ("y", "n"), details={{"kind": "wod_years", "labels": labels}}))
             """
         )
     )
@@ -5590,10 +5593,17 @@ def test_the_window_in_a_browser(browser, tmp_path, monkeypatch):
         # the buttons say what "(y/n)" would
         assert page.text_content("#ask-question") == "Try again?"
         page.click("#ask-answer button:has-text('Yes')")
+        # a question's own names for its buttons, which still answer y or n
+        page.wait_for_function("document.getElementById('ask-question').textContent === 'Try 1979 again?'"
+                               " && !document.querySelector('#ask-answer button').disabled")
+        assert [button.text_content() for button in page.locator("#ask-answer button").all()] == [
+            "Try again", "Continue without 1979"]
+        page.click("#ask-answer button:has-text('Continue without 1979')")
         page.wait_for_selector("#result:not([hidden])", timeout=60000)
 
         assert "The matchups are ready" in page.text_content("#result")
         assert "answer: y" in page.text_content("#console-text")
+        assert "years: n" in page.text_content("#console-text")
     finally:
         app.close()
 

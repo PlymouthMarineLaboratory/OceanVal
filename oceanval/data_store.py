@@ -1173,7 +1173,8 @@ def ices(datasets, start_year, end_year, lon_lim, lat_lim, download, store_only=
     )
 
 
-def wod(variables, start_year, end_year, lon_lim, lat_lim, download, store_only=False, on_piece=None):
+def wod(variables, start_year, end_year, lon_lim, lat_lim, download, store_only=False, on_piece=None,
+        failed=None):
     """World Ocean Database bottle values by way of the data store, or None
     when the store is not used (there is none, or the box is not one it can
     keep): one piece for each variable and year in a box, of the rows OceanVal
@@ -1182,6 +1183,10 @@ def wod(variables, start_year, end_year, lon_lim, lat_lim, download, store_only=
     Returns {variable: [rows of a year, ...]}, rows of a box with lon_lim x
     lat_lim in it, still to be cut to it. download is oceanval.wod.download_years;
     store_only and on_piece((variable, year), status) are as for ices.
+
+    failed, if given, is a dict filled with {(variable, year): error} for the
+    years that could not be downloaded and are not in the store: they are left
+    out, rather than raised. The years downloaded with them are kept.
     """
     from oceanval.wod import url
 
@@ -1190,15 +1195,22 @@ def wod(variables, start_year, end_year, lon_lim, lat_lim, download, store_only=
         store_only, on_piece, None,
         lambda variable, year, box, rows: dict(kind="wod", dataset="wod", variable=variable, url=url(year),
                                                year=year, box=box, rows=rows),
+        failed=failed,
     )
 
 
 def _by_year(kind, field, name, keys, start_year, end_year, lon_lim, lat_lim, download, store_only, on_piece,
-             waves, entry_of):
+             waves, entry_of, failed=None):
     """A point dataset kept a year at a time in a box, by way of the data store,
     for ices and wod: kind is its kind, field what its keys are (an ICES
     dataset, a WOD variable), name how it is said, and entry_of(key, year, box,
-    rows) the entry of a piece of it."""
+    rows) the entry of a piece of it.
+
+    download gives, for each request, {year: rows}, or the exception that
+    stopped the request. A year's rows can be an exception of their own (WOD's):
+    that year is taken from the store if it has it, else it is put in failed
+    ({(key, year): error}, if given; it is raised if not) and counted as
+    failed."""
     store = active()
     if store is None:
         return None
@@ -1227,7 +1239,7 @@ def _by_year(kind, field, name, keys, start_year, end_year, lon_lim, lat_lim, do
     groups = (waves(requests) if waves is not None else [requests]) if requests else []
 
     found = {key: {} for key in keys}
-    counts = {key: {"saved": 0, "held": 0, "empty": 0} for key in keys}
+    counts = {key: {"saved": 0, "held": 0, "empty": 0, "failed": 0} for key in keys}
     for key in keys:
         for year in years:
             if stored[(key, year)] is not None and not wanted(key, year):
@@ -1244,6 +1256,18 @@ def _by_year(kind, field, name, keys, start_year, end_year, lon_lim, lat_lim, do
             return
         for year in run:
             rows = result.get(year)
+            if isinstance(rows, BaseException):
+                # this year alone could not be downloaded
+                if stored[(key, year)] is not None:
+                    # read from the store below
+                    _fallen_back(f"{name} {key} data for {year}", rows, [stored[(key, year)]])
+                elif failed is None:
+                    raise rows
+                else:
+                    failed[(key, year)] = rows
+                    counts[key]["failed"] += 1
+                    _told(on_piece, (key, year), "failed")
+                continue
             if rows is not None and len(rows) == 0:
                 rows = None
             entry = entry_of(key, year, box, 0 if rows is None else int(len(rows)))

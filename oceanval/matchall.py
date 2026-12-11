@@ -984,6 +984,20 @@ def _thinning_kept(out, comparison):
     return thinning_mod.key(the_dict["thinning"]) == thinning_mod.key(comparison.get("thinning"))
 
 
+def _wod_missing_years(out, comparison):
+    """The years the WOD matchup out (its csv), made already, was made
+    without, as the server would not send them (see oceanval.wod): [] if
+    none, or if it is not WOD's."""
+    if (comparison.get("recipe") or {}).get("kind") != "wod":
+        return []
+    try:
+        with open(os.path.join(os.path.dirname(out), "matchup_dict.pkl"), "rb") as f:
+            the_dict = pickle.load(f)
+    except (OSError, EOFError, pickle.UnpicklingError):
+        return []
+    return list(the_dict.get("missing_years") or [])
+
+
 def _rows_of_file(df, df_times, ff):
     """The observations df that the model file ff has the times of (df_times:
     each file's times, with its path), which are all a worker reading that
@@ -1050,12 +1064,14 @@ def _model_unit(path, model_variable):
 
 
 def _save_point_matchup(out, variable, model_variable, comparison, point_time_res, path, model_unit=None,
-                        salinity_needed=False):
+                        salinity_needed=False, missing_years=None):
     """Save beside the point matchup out (its csv) the definitions, with the
     model's unit (that of model_variable in path, if not given), and its
     matchup_dict.pkl: the years it is of, how it was matched and the model
     variable. salinity_needed if thinned profiles without salinity were left
-    out (stratification's, when its mixed layer depth needs it)."""
+    out (stratification's, when its mixed layer depth needs it). missing_years
+    are the years of a WOD comparison that could not be read, and were gone
+    without (see oceanval.wod)."""
     import dill
 
     definitions[variable].model_unit = model_unit if model_unit is not None else _model_unit(path, model_variable)
@@ -1078,6 +1094,9 @@ def _save_point_matchup(out, variable, model_variable, comparison, point_time_re
         # how its profiles were thinned (oceanval.thinning), None if they were not
         the_dict["thinning"] = comparison.get("thinning")
         the_dict["salinity_needed"] = bool(salinity_needed) and comparison.get("thinning") is not None
+    if (comparison.get("recipe") or {}).get("kind") == "wod":
+        # said on its report page, and the matchup is made again by the next run
+        the_dict["missing_years"] = sorted(int(x) for x in missing_years or [])
     with open(out.replace(os.path.basename(out), "matchup_dict.pkl"), "wb") as f:
         pickle.dump(the_dict, f)
 
@@ -2992,6 +3011,12 @@ def matchup(
                         "differently, so it is made again"
                     )
                     again = True
+                elif gone := _wod_missing_years(out, definitions[variable].point_comparisons[source]):
+                    print(
+                        f"The {layer} {vv} ({source}) matchup was made without "
+                        f"{', '.join(str(x) for x in gone)}, which could not be read, so it is made again"
+                    )
+                    again = True
                 elif variable != strat_match.STRATIFICATION or _stratification_mld_kept(out, source):
                     # made already, and still in the report
                     told.made("point", vv, source, layer)
@@ -3084,6 +3109,8 @@ def matchup(
 
                         # the observations, for the oceanval window's grid
                         told.observing("point", variable, source, layer)
+                        # the years of WOD that could not be read, gone without (oceanval.wod)
+                        missing_years = []
                         if comparison["recipe"] is not None:
                             # recipes download the observations for the
                             # years and area being matched, instead of
@@ -3116,6 +3143,9 @@ def matchup(
                                         and strat_salinity is not None
                                         and stratification.MLD_DEFINITIONS[_stratification_mld()]["salinity"],
                                     )
+                                if comparison["recipe"].get("kind") == "wod":
+                                    # a year its server will not send is asked about: tried again, or gone without
+                                    extra["ask"] = ask
                                 df = source_module.download_point_data(
                                     comparison["recipe"],
                                     download_start,
@@ -3124,6 +3154,7 @@ def matchup(
                                     recipe_lat,
                                     **extra,
                                 )
+                                missing_years = list(df.attrs.get("missing_years") or [])
                                 if comparison["recipe"].get("kind") == "geotraces":
                                     # matched by month, which drops the year, and the source is dropped
                                     # too: both are kept beside the matchup, for its page's figure of
@@ -3484,7 +3515,10 @@ def matchup(
                                     )
 
                             df_all.to_csv(out, index=False)
-                            _save_point_matchup(out, variable, model_variable, comparison, point_time_res, paths[0])
+                            _save_point_matchup(
+                                out, variable, model_variable, comparison, point_time_res, paths[0],
+                                missing_years=missing_years,
+                            )
 
                             return None
                         else:

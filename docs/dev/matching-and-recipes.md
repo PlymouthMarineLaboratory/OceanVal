@@ -172,6 +172,13 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   values divided by 1.025), chlorophyll µg/l, alkalinity µmol/l, DIC mmol/l, pH none ("pH units"). QC keeps flag 0 of the value,
   its depth and the cast's profile flag (where the variable has one; tCO2 has none). It is opt-in (`OPT_IN_POINT_RECIPES`): it
   overlaps GLODAPv3 and, in Europe, ICES (82% of WOD's 1990 NW shelf nitrate stations were ICES's), and has few bottle data after 2017.
+  **A year that cannot be read never stops the run** (2026-12-11, the user's design): `wod.download_point_data(..., ask=)`
+  (matchall passes `matchup()`'s `ask` for a WOD comparison) reads again only the missing years while the user answers y to
+  `_question` (through `prompts.ask`, `details={"kind": "wod_years", "labels": ...}`: the window's buttons say "Try again" /
+  "Continue without …"); with no one to ask it goes on with a loud warning. A year gone without goes in `wod._gone_without`
+  (cleared by `clear_kept`, so per run): later matchups still ask NCEI for it, but not the user. The frame's
+  `attrs["missing_years"]` goes into `matchup_dict.pkl` (`_save_point_matchup(missing_years=)`), the report page says so
+  (`wod.report_text`, in `point_template.ipynb`), and `matchall._wod_missing_years` makes the matchup again in the next run.
 - `oceanval/create_recipes.py` scans model output directories, maps model variables to
   observational variables via netCDF `long_name` matching, and writes out a matchup script with
   live/commented recipe blocks for built-in datasets (WOA23, NSBC, OCCCI, GLODAP, Hansell, ...).

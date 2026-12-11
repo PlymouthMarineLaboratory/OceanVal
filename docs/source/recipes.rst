@@ -221,6 +221,16 @@ years after they are taken, so there are few after 2017. Nutrients and oxygen ar
 kilogram, converted by the database from per litre with a density of 1.025 kg/l. In
 European seas much of it is ICES's too.
 
+When NOAA's server turns a request away (for example "503 Service Unavailable"), OceanVal
+asks it again a few times. If a year still cannot be read, the matchup is not stopped:
+OceanVal says which years were read and asks whether to try the others again, as often as
+you like, or to continue without them. With no one to ask (``ask=False``, or no terminal),
+it continues without them. Once you continue without a year, later World Ocean Database
+matchups in the same run still try it, but do not ask about it again. The report page of a
+matchup made without some years names them, and the next matchup run makes that matchup
+again. With a data store, the years that were read are kept, so only the missing years are
+downloaded again.
+
 .. _ices-data:
 
 How ICES data is treated

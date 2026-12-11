@@ -12445,8 +12445,10 @@
     $("ask-question").textContent = text;
     const answer = $("ask-answer");
     if (question.choices) {
+      // a question can name its buttons, e.g. "Try again" for y: the answer is still the choice
+      const labels = (question.details && question.details.labels) || {};
       answer.replaceChildren(...question.choices.map((choice, index) =>
-        button(ANSWER_LABELS[choice.toLowerCase()] || choice, index === 0 ? "primary" : "ghost",
+        button(labels[choice] || ANSWER_LABELS[choice.toLowerCase()] || choice, index === 0 ? "primary" : "ghost",
           () => send(question.id, choice))));
     } else {
       const input = el("input", { class: "s-input", "aria-label": "Your answer", spellcheck: "false", autocomplete: "oceanval-none" });

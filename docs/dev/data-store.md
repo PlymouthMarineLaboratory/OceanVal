@@ -53,6 +53,14 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   file once for every variable asked for in it. A year without a file (404: no bottle data, e.g. 2026) is an empty piece.
   WOD is `LIVE` (NCEI rewrites past years' files as data arrive). Bottle data almost stop after 2017 (the 2020-2025 files
   are 1-2 MB), so the recipe is opt-in (`OPT_IN_POINT_RECIPES`), as EN4 is.
+  **A year the server will not send** (2026-12-11, the user's design): every request (HEAD, range GET, whole-file `fetch`)
+  goes through `wod._retried` (`ATTEMPTS` tries, waits doubling from `RETRY_WAIT`, only for `_worth_retrying`: 5xx/429 by
+  `server_trouble.answer_of`, connection errors, short reads; never a 404). `download_years` gives each request `{year: rows
+  or that year's exception}`, never a whole-run exception, and once `GIVE_UP_AFTER` years in a row fail that way the rest
+  of the pass get the same error without being asked for. `_by_year(failed=)` (only `wod` passes it; ICES's whole-request
+  exceptions are unchanged) keeps the years read, takes a failed year from a stored piece if there is one (`_fallen_back`),
+  else puts it in `failed` and counts it (`counts[key]["failed"]`, `on_piece(..., "failed")`, Expand's "N could not be
+  downloaded").
 
 ### The data store page and Expand (`oceanval/store_view.py`, `store_expand.py`)
 

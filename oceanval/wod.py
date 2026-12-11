@@ -30,6 +30,14 @@ The units are the files': see UNITS.
 
 Without a data store, each year's rows of a variable are read once per
 process for each area.
+
+A request the server fails in a way that may not last (it is busy: 5xx or
+429, or the connection failed) is made again a few times. A year that still
+cannot be read does not stop the matchup: the user is told which years were
+read and asked whether to try the rest again or go on without them (see
+download_point_data). A matchup made without some years says so in its
+record (missing_years), its report page says so (report_text) and the next
+matchup run makes it again.
 """
 
 import atexit
@@ -44,6 +52,8 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pandas as pd
 
+from oceanval import prompts, server_trouble
+
 SITE = "https://www.ncei.noaa.gov/data/oceans/ncei/wod/"
 # the address said to be failing when a download does, for the window
 API_BASE = SITE
@@ -57,9 +67,13 @@ BLOCK = 256 * 1024
 MAX_GAP = 64 * 1024
 # how many ranges of a file are read at once
 WORKERS = 8
-# how many times a range is asked for before giving up, and the wait between
-ATTEMPTS = 3
+# how many times a request is made before giving up, and the first wait between
+# tries, in seconds, doubled after each (see _retried)
+ATTEMPTS = 4
 RETRY_WAIT = 2
+# once this many years in a row could not be read because the server did not
+# answer, the rest of those asked for are not: it is down
+GIVE_UP_AFTER = 3
 
 POINT_COLUMNS = ["lon", "lat", "year", "month", "day", "depth", "observation"]
 
@@ -114,24 +128,46 @@ def _session():
     return session
 
 
-def _range(session, address, start, stop):
-    """Bytes start to stop (not included) of the file at address."""
+def _worth_retrying(error):
+    """Whether a request that failed with error may work if it is made again:
+    the server answered that it is in trouble (5xx, or 429: see
+    oceanval.server_trouble), or the connection failed, timed out or was cut
+    short. Any other answer (404, say) is the same the next time."""
     import requests
 
+    if isinstance(error, requests.HTTPError):
+        return server_trouble.answer_of(error) is not None
+    # requests' own errors are OSErrors too
+    return isinstance(error, OSError)
+
+
+def _retried(call):
+    """call(), made again while it fails in a way that may not last (see
+    _worth_retrying), after a wait that doubles each time, up to ATTEMPTS
+    times in all. The last failure is raised."""
     for attempt in range(ATTEMPTS):
         try:
-            response = session.get(address, headers={"Range": f"bytes={start}-{stop - 1}"}, timeout=TIMEOUT)
-            response.raise_for_status()
-            if response.status_code != 206:
-                raise NoRanges(f"{address} sent the whole file, not bytes {start} to {stop}")
-            if len(response.content) != stop - start:
-                raise OSError(f"{address} sent {len(response.content)} bytes, not the {stop - start} asked for")
-            return response.content
-        except (requests.ConnectionError, requests.Timeout, OSError) as error:
-            if isinstance(error, requests.HTTPError) or attempt == ATTEMPTS - 1:
+            return call()
+        except Exception as error:
+            if attempt == ATTEMPTS - 1 or not _worth_retrying(error):
                 raise
-            time.sleep(RETRY_WAIT * (attempt + 1))
+            time.sleep(RETRY_WAIT * 2 ** attempt)
     raise AssertionError("not reached")
+
+
+def _range(session, address, start, stop):
+    """Bytes start to stop (not included) of the file at address."""
+
+    def one():
+        response = session.get(address, headers={"Range": f"bytes={start}-{stop - 1}"}, timeout=TIMEOUT)
+        response.raise_for_status()
+        if response.status_code != 206:
+            raise NoRanges(f"{address} sent the whole file, not bytes {start} to {stop}")
+        if len(response.content) != stop - start:
+            raise OSError(f"{address} sent {len(response.content)} bytes, not the {stop - start} asked for")
+        return response.content
+
+    return _retried(one)
 
 
 class RemoteFile(io.RawIOBase):
@@ -418,26 +454,34 @@ def box_rows(index, reader, variables, lon_lim, lat_lim, max_gap=MAX_GAP):
 def _size(address, session):
     """The size of the file at address and whether its server sends ranges;
     None if there is no such file (a year without bottle data)."""
-    response = session.head(address, timeout=TIMEOUT, allow_redirects=True)
-    if response.status_code == 404:
-        return None
-    response.raise_for_status()
-    return int(response.headers["Content-Length"]), response.headers.get("Accept-Ranges") == "bytes"
+
+    def one():
+        response = session.head(address, timeout=TIMEOUT, allow_redirects=True)
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        return int(response.headers["Content-Length"]), response.headers.get("Accept-Ranges") == "bytes"
+
+    return _retried(one)
 
 
 def fetch(address, path):
-    """Download a whole file to path, showing the MB downloaded."""
+    """Download a whole file to path, showing the MB downloaded. A download
+    that fails is started again (see _retried)."""
     from tqdm import tqdm
 
-    with _session().get(address, stream=True, timeout=TIMEOUT) as response:
-        response.raise_for_status()
-        total = int(response.headers.get("content-length", 0)) or None
-        with open(path, "wb") as out, tqdm(
-            total=total, unit="B", unit_scale=True, desc=os.path.basename(address), leave=False
-        ) as bar:
-            for chunk in response.iter_content(chunk_size=1 << 20):
-                out.write(chunk)
-                bar.update(len(chunk))
+    def one():
+        with _session().get(address, stream=True, timeout=TIMEOUT) as response:
+            response.raise_for_status()
+            total = int(response.headers.get("content-length", 0)) or None
+            with open(path, "wb") as out, tqdm(
+                total=total, unit="B", unit_scale=True, desc=os.path.basename(address), leave=False
+            ) as bar:
+                for chunk in response.iter_content(chunk_size=1 << 20):
+                    out.write(chunk)
+                    bar.update(len(chunk))
+
+    _retried(one)
 
 
 def read_local(path, variables, lon_lim, lat_lim):
@@ -498,43 +542,63 @@ def year_rows(year, variables, lon_lim, lat_lim):
 
 def download_years(wanted):
     """The data store's download: wanted is [(variable, first_year, last_year,
-    box)], box (west, east, south, north). Returns, in order, {year: rows} for
-    each, or the exception that stopped it. A year read is read once, for all
-    of the variables asked for in it."""
+    box)], box (west, east, south, north). Returns, in order, for each, {year:
+    its rows, or the exception that stopped that year}. A year read is read
+    once, for all of the variables asked for in it. Once GIVE_UP_AFTER years
+    in a row could not be read because the server did not answer (see
+    _worth_retrying), the rest are not asked for: each has the last one's
+    error."""
     by_year = {}
     for variable, first, last, box in wanted:
         for year in range(int(first), int(last) + 1):
             by_year.setdefault((year, tuple(box)), set()).add(variable)
+    pairs = sorted(by_year.items())
     rows, errors = {}, {}
-    for n, ((year, box), variables) in enumerate(sorted(by_year.items())):
+    in_a_row, down = 0, None
+    for n, ((year, box), variables) in enumerate(pairs):
+        if down is not None:
+            for variable in variables:
+                errors[(variable, year, box)] = down
+            continue
         try:
             got = year_rows(year, sorted(variables), box[:2], box[2:])
         except Exception as error:
+            print(f"WOD {year} could not be read: {_why(error)}")
             for variable in variables:
                 errors[(variable, year, box)] = error
+            in_a_row = in_a_row + 1 if _worth_retrying(error) else 0
+            if in_a_row >= GIVE_UP_AFTER and n + 1 < len(pairs):
+                down = error
+                print(f"WOD: {GIVE_UP_AFTER} years in a row could not be read, so the other "
+                      f"{len(pairs) - n - 1} are not asked for")
             continue
+        in_a_row = 0
         for variable, df in got.items():
             rows[(variable, year, box)] = df
-        print(f"WOD: {n + 1}/{len(by_year)} years read")
+        print(f"WOD: {n + 1}/{len(pairs)} years read")
     results = []
     for variable, first, last, box in wanted:
-        years = range(int(first), int(last) + 1)
-        failed = [errors[(variable, x, tuple(box))] for x in years if (variable, x, tuple(box)) in errors]
-        if failed:
-            results.append(failed[0])
-        else:
-            results.append({x: rows[(variable, x, tuple(box))] for x in years})
+        found = {}
+        for year in range(int(first), int(last) + 1):
+            key = (variable, year, tuple(box))
+            found[year] = errors[key] if key in errors else rows[key]
+        results.append(found)
     return results
 
 
 # the rows read in this run without a data store, as {(variable, year, box): their rows}
 _kept = {}
 _kept_lock = threading.Lock()
+# the years the user chose to go without in this run: a later matchup still
+# asks the server for them, but goes on without them if it fails again,
+# without asking (see download_point_data)
+_gone_without = set()
 
 
 def clear_kept():
-    """Forget the years read (a new run, or a test)."""
+    """Forget the years read, and those gone without (a new run, or a test)."""
     _kept.clear()
+    _gone_without.clear()
 
 
 atexit.register(clear_kept)
@@ -550,41 +614,203 @@ def _in_box(df, lon_lim, lat_lim):
     return df.loc[inside].reset_index(drop=True)
 
 
+def _runs(years):
+    """Years in runs of consecutive ones, as (first, last)."""
+    runs = []
+    for year in sorted(int(x) for x in years):
+        if runs and year == runs[-1][1] + 1:
+            runs[-1][1] = year
+        else:
+            runs.append([year, year])
+    return [tuple(x) for x in runs]
+
+
+def _said(years):
+    """Years as they are said: 1975-1978, 1980."""
+    return ", ".join(f"{first}" if first == last else f"{first}-{last}" for first, last in _runs(years))
+
+
+def _why(error):
+    """Why a year could not be read, in a few words: what the server answered,
+    if it is in trouble, else the error."""
+    answer = server_trouble.answer_of(error)
+    if answer is None:
+        text = " ".join(f"{type(error).__name__}: {error}".split())
+        return text if len(text) <= 200 else text[:197] + "..."
+    host = server_trouble.host_of(SITE)
+    server = server_trouble.server_of(host)
+    who = f"{server}'s server ({host})" if server != host else f"the server {host}"
+    return f"{who} answered HTTP {answer['status']} {answer['reason']}"
+
+
+def _groups(failed):
+    """The years that failed ({year: error}) grouped by why (_why), in order of
+    their first year, as (why, years, one of their errors)."""
+    groups = {}
+    for year in sorted(failed):
+        why = _why(failed[year])
+        groups.setdefault(why, ([], failed[year]))[0].append(year)
+    return [(why, years, error) for why, (years, error) in groups.items()]
+
+
 def _without_store(variable, years, lon_lim, lat_lim):
+    """A variable's rows of each year in the box, as a list of frames, read
+    once a process for each box (_kept), and the years that could not be read,
+    {year: error}. Those are not kept, so they are asked for again."""
     box = tuple(float(x) for x in (*lon_lim, *lat_lim))
-    frames = []
-    for n, year in enumerate(years):
-        with _kept_lock:
-            if (variable, year, box) not in _kept:
-                _kept[(variable, year, box)] = year_rows(year, [variable], lon_lim, lat_lim)[variable]
-            frames.append(_kept[(variable, year, box)])
-        print(f"WOD {variable}: {n + 1}/{len(years)} years read")
-    return frames
+    failed = {}
+    with _kept_lock:
+        todo = [x for x in years if (variable, x, box) not in _kept]
+        if todo:
+            asked = [(variable, first, last, box) for first, last in _runs(todo)]
+            for result in download_years(asked):
+                for year, got in result.items():
+                    if isinstance(got, BaseException):
+                        failed[year] = got
+                    else:
+                        _kept[(variable, year, box)] = got
+        frames = [_kept[(variable, x, box)] for x in years if (variable, x, box) in _kept]
+    return frames, failed
 
 
-def download_point_data(recipe, start_year, end_year, lon_lim, lat_lim):
-    """The WOD bottle values of recipe["variable"] in the years and box that
-    pass quality control, as ices.download_point_data gives ICES's
-    (POINT_COLUMNS)."""
+def _read(variable, years, lon_lim, lat_lim):
+    """A variable's frames of the years in the box, by way of the data store if
+    there is one, and the years that could not be read, {year: error}."""
     from oceanval import data_store
 
+    failed = {}
+    stored = data_store.wod([variable], years[0], years[-1], lon_lim, lat_lim, download_years, failed=failed)
+    if stored is None:
+        return _without_store(variable, years, lon_lim, lat_lim)
+    return stored[variable], {year: error for (_, year), error in failed.items()}
+
+
+def _question(variable, years, failed):
+    """What the user is asked of the years that could not be read."""
+    missing = sorted(failed)
+    read = [x for x in years if x not in failed]
+    if read:
+        lines = [f"WOD {variable}: {len(read)} of {len(years)} years read ({_said(read)})."]
+    else:
+        lines = [f"WOD {variable}: no year could be read."]
+    for why, group, error in _groups(failed):
+        answer = server_trouble.answer_of(error)
+        if answer is None:
+            said = f"{why}."
+        elif answer["status"] == 429:
+            said = f"{why}: it is limiting how fast it can be read from."
+        else:
+            said = f"{why}: a problem at its end, not with your simulation."
+        lines.append(f"Not read: {_said(group)}. {said[0].upper()}{said[1:]}")
+    them = str(missing[0]) if len(missing) == 1 else f"these {len(missing)} years"
+    lines.append(f"Try {them} again? (y/n) ")
+    return "\n".join(lines)
+
+
+def _try_again(variable, years, failed):
+    """Ask whether to read the years that could not be read ({year: error})
+    again: True to, False to go on without them."""
+    missing = sorted(failed)
+    labels = {
+        "y": "Try again",
+        "n": f"Continue without {missing[0]}" if len(missing) == 1 else "Continue without them",
+    }
+    question = _question(variable, years, failed)
+    while True:
+        try:
+            answer = prompts.ask(question, ("y", "n"), details={"kind": "wod_years", "labels": labels})
+        except EOFError:
+            return False
+        answer = str(answer).strip().lower()
+        if answer.startswith("y"):
+            return True
+        if answer.startswith("n"):
+            return False
+        print("Please answer y or n")
+
+
+def _went_without(variable, failed, asked):
+    """Say that the matchup of variable goes on without the years that could
+    not be read ({year: error}): at the end of the run, and, if no one could be
+    asked, loudly now."""
+    from oceanval.session import session_info
+
+    missing = sorted(failed)
+    _gone_without.update(missing)
+    groups = _groups(failed)
+    if len(groups) == 1:
+        why = f": {groups[0][0]}"
+    else:
+        why = " (" + "; ".join(f"{_said(years)}: {reason}" for reason, years, _ in groups) + ")"
+    it = "it" if len(missing) == 1 else "them"
+    message = (
+        f"WOD {variable} was matched up without {_said(missing)}{why}. The next matchup run tries {it} again."
+    )
+    if asked:
+        print(f"Going on without WOD {variable} for {_said(missing)}")
+    else:
+        from oceanval.utils import loud_warning
+
+        loud_warning(
+            f"WOD {variable.upper()} IS WITHOUT {_said(missing)}",
+            [f"Not read: {_said(years)}. {reason[0].upper()}{reason[1:]}." for reason, years, _ in groups]
+            + ["", "The other years were read, and are matched up."],
+        )
+    messages = session_info.setdefault("end_messages", [])
+    if message not in messages:
+        messages.append(message)
+
+
+def report_text(record):
+    """What a report page says of the years of the World Ocean Database left out
+    of its matchup, from the record of the matchup (matchup_dict.pkl); None if
+    none were."""
+    years = (record or {}).get("missing_years")
+    if not years:
+        return None
+    one = len(years) == 1
+    return (
+        f"The World Ocean Database's {'file' if one else 'files'} for {_said(years)} could not be downloaded "
+        f"when this matchup was made, so {'that year is' if one else 'those years are'} not compared."
+    )
+
+
+def download_point_data(recipe, start_year, end_year, lon_lim, lat_lim, ask=False):
+    """The WOD bottle values of recipe["variable"] in the years and box that
+    pass quality control, as ices.download_point_data gives ICES's
+    (POINT_COLUMNS).
+
+    A year the server will not send (see _retried) does not stop it. If ask
+    (matchup's own) and anyone can be asked (prompts.interactive), the user is
+    told which years were read and asked whether to try the rest again, as
+    often as they like, or to go on without them; else it goes on without
+    them. A year the user chose to go without for an earlier matchup of the
+    run is asked for again, but not asked about. The years gone without are
+    the frame's attrs["missing_years"]."""
     variable = recipe["variable"]
     if variable not in VARIABLES:
         raise ValueError(f"WOD has no {variable}: it has {', '.join(VARIABLES)}")
     start_year = max(int(start_year), FIRST_YEAR)
     if start_year > int(end_year):
-        return pd.DataFrame(columns=POINT_COLUMNS)
+        df = pd.DataFrame(columns=POINT_COLUMNS)
+        df.attrs["missing_years"] = []
+        return df
     years = list(range(start_year, int(end_year) + 1))
     print(f"Reading WOD bottle {variable} for {years[0]}-{years[-1]}, lon {tuple(lon_lim)}, lat {tuple(lat_lim)}")
-    stored = data_store.wod([variable], years[0], years[-1], lon_lim, lat_lim, download_years)
-    if stored is not None:
-        frames = stored[variable]
-    else:
-        frames = _without_store(variable, years, lon_lim, lat_lim)
+    frames, failed = _read(variable, years, lon_lim, lat_lim)
+    can_ask = bool(ask) and prompts.interactive()
+    while failed and can_ask and not set(failed) <= _gone_without:
+        if not _try_again(variable, years, failed):
+            break
+        # what was read is taken from the store, or kept: only these are asked for again
+        frames, failed = _read(variable, years, lon_lim, lat_lim)
+    if failed:
+        _went_without(variable, failed, asked=can_ask)
     frames = [x for x in frames if len(x) > 0]
     if not frames:
         df = pd.DataFrame(columns=POINT_COLUMNS)
     else:
         df = _in_box(pd.concat(frames, ignore_index=True), lon_lim, lat_lim).loc[:, POINT_COLUMNS]
+    df.attrs["missing_years"] = sorted(failed)
     print(f"{len(df)} WOD {variable} observations passed quality control")
     return df

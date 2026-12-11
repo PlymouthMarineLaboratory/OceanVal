@@ -4,7 +4,9 @@ ragged arrays), by their bytes through a stand-in server and from the file
 itself, the data store's pieces of it, Expand, and its recipe. No network."""
 
 import json
+import math
 import os
+import pickle
 
 import numpy as np
 import pandas as pd
@@ -13,7 +15,8 @@ import requests
 import xarray as xr
 
 from oceanval import app as app_module
-from oceanval import data_store, matchall, parsers, store_expand, store_view, wod
+from oceanval import data_store, matchall, parsers, prompts, server_trouble, store_expand, store_view, wod
+from oceanval.session import session_info
 from oceanval.create_recipes import POINT_RECIPE_CATALOGUE, default_selection
 
 FILL = -1.0e10
@@ -130,7 +133,8 @@ class FakeResponse:
 
     def raise_for_status(self):
         if self.status_code >= 400:
-            raise requests.HTTPError(f"{self.status_code}")
+            # as requests raises it, with the answer
+            raise requests.HTTPError(f"{self.status_code} Server Error", response=self)
 
     def iter_content(self, chunk_size=1):
         for i in range(0, len(self.content), chunk_size):
@@ -145,11 +149,23 @@ class FakeResponse:
 
 class FakeServer:
     """NCEI's server: the files it has, by address; whether it says it sends
-    byte ranges (ranges) and whether it does (sends_ranges); every GET asked of it."""
+    byte ranges (ranges) and whether it does (sends_ranges); every GET and
+    HEAD asked of it. trouble is how many more requests of an address it
+    answers 503 Service Unavailable (math.inf: every one)."""
 
     def __init__(self, files, ranges=True, sends_ranges=True, down=False):
         self.files, self.ranges, self.sends_ranges, self.down = files, ranges, sends_ranges, down
         self.gets = []
+        self.heads = []
+        self.trouble = {}
+
+    def busy(self, address):
+        """Whether the server turns this request of address away."""
+        left = self.trouble.get(address, 0)
+        if left > 0:
+            self.trouble[address] = left - 1
+            return True
+        return False
 
     def session(self):
         return FakeSession(self)
@@ -170,6 +186,9 @@ class FakeSession:
     def head(self, address, timeout=None, allow_redirects=True):
         if self.server.down:
             raise requests.ConnectionError("down")
+        self.server.heads.append(address)
+        if self.server.busy(address):
+            return FakeResponse(503)
         data = self._data(address)
         if data is None:
             return FakeResponse(404)
@@ -181,6 +200,8 @@ class FakeSession:
     def get(self, address, headers=None, timeout=None, stream=False):
         if self.server.down:
             raise requests.ConnectionError("down")
+        if self.server.busy(address):
+            return FakeResponse(503)
         data = self._data(address)
         if data is None:
             return FakeResponse(404)
@@ -274,6 +295,22 @@ class TestReading:
     def test_a_year_without_a_file_has_no_values(self, ncei):
         got = wod.year_rows(1991, ["nitrate"], *BOX)
         assert len(got["nitrate"]) == 0
+        # a 404 is the same the next time, so it is not asked again
+        assert ncei.heads == [wod.url(1991)]
+
+    def test_a_busy_server_is_asked_again(self, ncei):
+        # the HEAD, then the first block of the index, turned away
+        ncei.trouble[wod.url(1990)] = 2
+        got = wod.year_rows(1990, ["nitrate"], *BOX)
+        assert rows(got["nitrate"]) == expected("nitrate")
+        assert ncei.trouble[wod.url(1990)] == 0
+
+    def test_a_server_still_busy_after_every_attempt_raises_its_answer(self, ncei):
+        ncei.trouble[wod.url(1990)] = math.inf
+        with pytest.raises(requests.HTTPError) as raised:
+            wod.year_rows(1990, ["nitrate"], *BOX)
+        assert server_trouble.answer_of(raised.value) == {"status": 503, "reason": "Service Unavailable"}
+        assert ncei.heads == [wod.url(1990)] * wod.ATTEMPTS
 
     def test_a_server_that_does_not_answer_raises_its_own_error(self, ncei):
         ncei.down = True
@@ -288,6 +325,261 @@ class TestReading:
     def test_a_cast_without_a_time_takes_its_date(self):
         days = wod._cast_days(np.array([_days("2000-01-02") + 0.9, FILL, FILL]), np.array([0, 20010203, 0]), FILL)
         assert [str(x) for x in days] == ["2000-01-02", "2001-02-03", "NaT"]
+
+
+NITRATE = {"kind": "wod", "variable": "nitrate"}
+OXYGEN = {"kind": "wod", "variable": "oxygen"}
+SAID_503 = "NOAA's server (www.ncei.noaa.gov) answered HTTP 503 Service Unavailable"
+
+
+@pytest.fixture
+def end_messages(monkeypatch):
+    """The run's end messages, empty to start with."""
+    messages = []
+    monkeypatch.setitem(session_info, "end_messages", messages)
+    return messages
+
+
+def answering(*answers):
+    """An answerer for prompts.answered_by giving answers in turn, and the
+    questions asked of it, as (question, choices, details)."""
+    asked = []
+    left = iter(answers)
+
+    def answerer(question, choices, details):
+        asked.append((question, choices, details))
+        return next(left)
+
+    return answerer, asked
+
+
+class TestYearsNotRead:
+    """A year the server will not send does not stop the matchup: the user is
+    told which years were read, and tries the rest again or goes on without them."""
+
+    def test_the_user_is_told_the_years_read_and_tries_again_then_goes_on(self, ncei, end_messages):
+        ncei.trouble[wod.url(1991)] = math.inf
+        answerer, asked = answering("y", "n")
+        gets_of_1990 = []
+        with prompts.answered_by(lambda *args: gets_of_1990.append(
+                len([x for x in ncei.gets if x[0] == wod.url(1990)])) or answerer(*args)):
+            df = wod.download_point_data(NITRATE, 1990, 1991, *BOX, ask=True)
+
+        assert len(asked) == 2
+        question, choices, details = asked[0]
+        assert question.splitlines() == [
+            "WOD nitrate: 1 of 2 years read (1990).",
+            f"Not read: 1991. {SAID_503}: a problem at its end, not with your simulation.",
+            "Try 1991 again? (y/n) ",
+        ]
+        assert choices == ("y", "n")
+        assert details == {"kind": "wod_years", "labels": {"y": "Try again", "n": "Continue without 1991"}}
+        # tried again, 1991 alone was asked for: 1990 was kept
+        assert asked[1] == asked[0] and gets_of_1990[0] == gets_of_1990[1] > 0
+        assert ncei.heads.count(wod.url(1991)) == 2 * wod.ATTEMPTS
+
+        assert rows(df) == expected("nitrate") and df.attrs["missing_years"] == [1991]
+        assert end_messages == [
+            f"WOD nitrate was matched up without 1991: {SAID_503}. The next matchup run tries it again."
+        ]
+
+    def test_tried_again_once_the_server_is_back_nothing_is_missing(self, ncei, end_messages):
+        # busy for the whole of the first try
+        ncei.trouble[wod.url(1991)] = wod.ATTEMPTS
+        answerer, asked = answering("y")
+        with prompts.answered_by(answerer):
+            df = wod.download_point_data(NITRATE, 1990, 1991, *BOX, ask=True)
+        assert len(asked) == 1
+        assert rows(df) == expected("nitrate") and df.attrs["missing_years"] == []
+        assert end_messages == []
+
+    @pytest.mark.parametrize("ask, anyone", [(False, True), (True, False)], ids=["ask_false", "no_one_to_ask"])
+    def test_with_no_one_to_ask_it_goes_on_without_them(self, ncei, end_messages, monkeypatch, capsys, ask, anyone):
+        ncei.trouble[wod.url(1991)] = math.inf
+        monkeypatch.setattr(prompts, "interactive", lambda: anyone)
+        answerer, asked = answering()
+        with prompts.answered_by(answerer):
+            df = wod.download_point_data(NITRATE, 1990, 1991, *BOX, ask=ask)
+        assert asked == []
+        assert rows(df) == expected("nitrate") and df.attrs["missing_years"] == [1991]
+        said = capsys.readouterr().out
+        assert "WOD NITRATE IS WITHOUT 1991" in said and f"Not read: 1991. {SAID_503}." in said
+        assert len(end_messages) == 1
+
+    def test_a_year_gone_without_is_asked_for_again_but_not_asked_about(self, ncei, end_messages):
+        ncei.trouble[wod.url(1991)] = math.inf
+        answerer, asked = answering("n", "n")
+        with prompts.answered_by(answerer):
+            wod.download_point_data(NITRATE, 1990, 1991, *BOX, ask=True)
+            heads = ncei.heads.count(wod.url(1991))
+            # the same year again, for another variable: asked for, but not asked about
+            df = wod.download_point_data(OXYGEN, 1990, 1991, *BOX, ask=True)
+            assert ncei.heads.count(wod.url(1991)) == 2 * heads
+            assert len(asked) == 1 and df.attrs["missing_years"] == [1991]
+            assert rows(df) == expected("oxygen")
+            # another year is asked about, with those gone without
+            ncei.trouble[wod.url(1992)] = math.inf
+            df = wod.download_point_data(OXYGEN, 1990, 1992, *BOX, ask=True)
+        assert len(asked) == 2 and df.attrs["missing_years"] == [1991, 1992]
+        assert asked[1][0].splitlines()[1:] == [
+            f"Not read: 1991-1992. {SAID_503}: a problem at its end, not with your simulation.",
+            "Try these 2 years again? (y/n) ",
+        ]
+        assert asked[1][2]["labels"]["n"] == "Continue without them"
+        assert len(end_messages) == 3
+
+    def test_no_year_read_is_said_so(self, ncei, end_messages):
+        ncei.trouble[wod.url(1990)] = math.inf
+        answerer, asked = answering("n")
+        with prompts.answered_by(answerer):
+            df = wod.download_point_data(NITRATE, 1990, 1990, *BOX, ask=True)
+        assert asked[0][0].splitlines()[0] == "WOD nitrate: no year could be read."
+        assert len(df) == 0 and df.attrs["missing_years"] == [1990]
+
+    def test_once_years_in_a_row_cannot_be_read_the_rest_are_not_asked_for(self, ncei):
+        for year in range(1991, 1996):
+            ncei.trouble[wod.url(year)] = math.inf
+        box = (*BOX[0], *BOX[1])
+        [got] = wod.download_years([("nitrate", 1990, 1995, box)])
+        assert rows(got[1990]) == expected("nitrate")
+        assert all(isinstance(got[x], requests.HTTPError) for x in range(1991, 1996))
+        asked = sorted(set(ncei.heads) - {wod.url(1990)})
+        assert asked == [wod.url(x) for x in range(1991, 1991 + wod.GIVE_UP_AFTER)]
+
+    def test_with_a_store_the_years_read_are_kept_beside_one_that_was_not(self, ncei, store, end_messages):
+        root = store()
+        ncei.trouble[wod.url(1991)] = math.inf
+        df = wod.download_point_data(NITRATE, 1990, 1991, *BOX)
+        assert rows(df) == expected("nitrate") and df.attrs["missing_years"] == [1991]
+        assert [(x["variable"], x["year"]) for x in entries(root)] == [("nitrate", 1990)]
+
+        # once the server is back, 1991 alone is asked for
+        ncei.trouble.clear()
+        ncei.gets.clear()
+        df = wod.download_point_data(NITRATE, 1990, 1991, *BOX)
+        assert rows(df) == expected("nitrate") and df.attrs["missing_years"] == []
+        assert sorted((x["variable"], x["year"]) for x in entries(root)) == [("nitrate", 1990), ("nitrate", 1991)]
+        assert not any(address == wod.url(1990) for address, _ in ncei.gets)
+
+    def test_a_year_not_read_is_taken_from_the_store_if_it_has_it(self, ncei, store, end_messages):
+        store("fallback")
+        wod.download_point_data(NITRATE, 1990, 1991, *BOX)
+        # a new run, which asks the server again for what the store has, and is turned away for 1990
+        store("fallback")
+        ncei.trouble[wod.url(1990)] = math.inf
+        answerer, asked = answering()
+        with prompts.answered_by(answerer):
+            df = wod.download_point_data(NITRATE, 1990, 1991, *BOX, ask=True)
+        assert asked == [] and df.attrs["missing_years"] == []
+        assert rows(df) == expected("nitrate")
+        assert len(end_messages) == 1 and "the copy in your data store" in end_messages[0]
+
+    def test_filling_the_store_counts_the_years_not_read(self, ncei, store):
+        root = store()
+        ncei.trouble[wod.url(1991)] = math.inf
+        failed, told = {}, []
+        counts = data_store.wod(["oxygen"], 1990, 1991, *BOX, wod.download_years, store_only=True,
+                                on_piece=lambda what, status: told.append((what, status)), failed=failed)
+        assert counts["oxygen"]["saved"] == 1 and counts["oxygen"]["failed"] == 1
+        assert list(failed) == [("oxygen", 1991)] and told == [(("oxygen", 1990), "saved"), (("oxygen", 1991), "failed")]
+        assert [(x["variable"], x["year"]) for x in entries(root)] == [("oxygen", 1990)]
+
+    def test_without_failed_a_year_not_read_raises(self, ncei, store):
+        store()
+        ncei.trouble[wod.url(1991)] = math.inf
+        with pytest.raises(requests.HTTPError):
+            data_store.wod(["oxygen"], 1990, 1991, *BOX, wod.download_years)
+
+    def test_the_report_says_which_years_are_missing(self):
+        assert wod.report_text(None) is None
+        assert wod.report_text({"start": 1990}) is None
+        assert wod.report_text({"missing_years": []}) is None
+        assert wod.report_text({"missing_years": [1979]}) == (
+            "The World Ocean Database's file for 1979 could not be downloaded when this matchup was made, "
+            "so that year is not compared."
+        )
+        assert wod.report_text({"missing_years": [1979, 1980, 1983]}) == (
+            "The World Ocean Database's files for 1979-1980, 1983 could not be downloaded when this matchup "
+            "was made, so those years are not compared."
+        )
+
+
+class TestInAMatchup:
+    """A WOD matchup made without some years records them, its report page says
+    so, and the next run makes it again. The observations are a stand-in."""
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def runs(cls, tmp_path_factory):
+        import oceanval
+
+        obs = pd.read_csv("data/evaldata/point/nws/all/temperature/model_temperature.csv")
+        obs = obs.query("month == 1").iloc[::500].loc[:, wod.POINT_COLUMNS].reset_index(drop=True)
+        out_dir = tmp_path_factory.mktemp("wod_matchup")
+        calls, records = [], []
+
+        def download(recipe, start, end, lon_lim, lat_lim, **more):
+            calls.append(more)
+            df = obs.copy()
+            # the first run goes without a year
+            df.attrs["missing_years"] = [2000] if len(calls) == 1 else []
+            return df
+
+        patch = pytest.MonkeyPatch()
+        patch.setattr(wod, "download_point_data", download)
+        try:
+            # the third run has nothing to make again
+            for _ in range(3):
+                oceanval.reset()
+                oceanval.add_point_comparison(
+                    name="nitrate", model_variable="N3_n", recipe={"nitrate": "wod"},
+                    vertical=True, start=2000, end=2000,
+                )
+                matchall.matchup(
+                    sim_dir="data/example", start=2000, end=2000, ask=False,
+                    thickness="data/example/e3t.nc", cores=1, out_dir=str(out_dir),
+                )
+                [record] = glob_records(out_dir)
+                with open(record, "rb") as f:
+                    records.append(pickle.load(f))
+        finally:
+            patch.undo()
+            oceanval.reset()
+        return calls, records
+
+    def test_it_is_told_whether_to_ask(self, runs):
+        calls, _ = runs
+        assert calls[0] == {"ask": False}
+
+    def test_the_years_gone_without_are_recorded_and_said_on_its_page(self, runs):
+        _, records = runs
+        assert records[0]["missing_years"] == [2000]
+        assert "2000 could not be downloaded" in wod.report_text(records[0])
+
+    def test_the_next_run_makes_it_again(self, runs):
+        calls, records = runs
+        # made again by the second run alone: the third kept what the second made
+        assert len(calls) == 2
+        assert records[1]["missing_years"] == records[2]["missing_years"] == []
+        assert wod.report_text(records[1]) is None
+
+    def test_one_with_none_missing_is_kept(self, tmp_path):
+        out = str(tmp_path / "wod_all_nitrate.csv")
+        comparison = {"recipe": {"kind": "wod", "variable": "nitrate"}}
+        assert matchall._wod_missing_years(out, comparison) == []
+        for missing, said in [([1979, 1983], [1979, 1983]), ([], [])]:
+            with open(tmp_path / "matchup_dict.pkl", "wb") as f:
+                pickle.dump({"start": 1979, "missing_years": missing}, f)
+            assert matchall._wod_missing_years(out, comparison) == said
+        # another source's record never says so
+        assert matchall._wod_missing_years(out, {"recipe": {"kind": "ices"}}) == []
+
+
+def glob_records(out_dir):
+    """The matchup records of the point matchups in out_dir."""
+    import glob
+
+    return glob.glob(os.path.join(str(out_dir), "oceanval_matchups", "point", "*", "*", "*", "matchup_dict.pkl"))
 
 
 class TestDownload:

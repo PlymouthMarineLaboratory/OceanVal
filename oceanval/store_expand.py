@@ -303,10 +303,12 @@ def run(datasets, years, lon_lim, lat_lim, levels, builtin=None, progress=None):
             elif "wod" in item:
                 counts = data_store.wod(
                     item["wod"], years[0], years[1], box[:2], box[2:], _wod_download(),
-                    store_only=True, on_piece=on_piece,
+                    store_only=True, on_piece=on_piece, failed={},
                 )
                 if counts is None:
                     raise ValueError("The data store could not keep that area.")
+                # the years downloaded are kept, whichever others could not be
+                failed += sum(x["failed"] for x in counts.values())
             elif "hansell" in item:
                 counts = data_store.hansell(
                     item["hansell"], _hansell_download(), store_only=True, on_piece=on_piece,
