@@ -39,9 +39,9 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from oceanval import cdo_check, domain_mask, model_expr, netcdf_lock, prompts, regions, sim_unify, surface, z_levels
+from oceanval import cdo_check, domain_mask, model_expr, netcdf_lock, prompts, regions, sim_unify, surface, unfinished, z_levels
 from oceanval import time_res as time_resolution
-from oceanval.create_recipes import _file_pattern, _looks_like_fvcom, simulation_paths
+from oceanval.create_recipes import _file_pattern, _looks_like_fvcom, filter_paths, simulation_listing, simulation_paths
 from oceanval import fvcom as fvcom_mod
 from oceanval.matchall import _restores_nctoolkit_options
 
@@ -1467,21 +1467,30 @@ def _first_level_is_surface(row, stream):
     return fast, why, fast and surface.small_cache_helps(stream["files"][0], names, nlevels)
 
 
-def locate_rows(rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_index=None):
+def locate_rows(rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_index=None, skip_unfinished=True):
     """Find the output of each of rows (check_arguments's, with "as_missing")
     in the simulation in sim_dir, and say what it is: the stream, files, units,
     time resolution and the files and dates of each analysis. Checks that the
     output has what the rows ask of it. times_index is the path of the times of
     the files already read (see model_check.save_times_index), which are not
     read again if their files are unchanged. Raw FVCOM output is opened by
-    nctoolkit's open_fvcom (see oceanval.fvcom), on its own mesh. Raises
+    nctoolkit's open_fvcom (see oceanval.fvcom), on its own mesh. With
+    skip_unfinished, the files still being written by a simulation that is
+    running are left out, and said so (see oceanval.unfinished). Raises
     ValueError saying everything that is wrong."""
     from oceanval import time_stamps
     from oceanval.matchall import index_times
     from oceanval.model_check import files_in_years, load_times_index
 
     _say(f"Finding the files of the simulation in {sim_dir}")
-    found = streams(sim_dir, n_dirs_down, exclude, require)
+    # listed once: each row keeps its files, so a file the simulation writes after this is not read
+    listing = simulation_listing(sim_dir, n_dirs_down)
+    if skip_unfinished:
+        listing, left_out = unfinished.split(listing)
+        left_out = unfinished.told(filter_paths(left_out, exclude, require))
+        if left_out is not None:
+            _say(left_out)
+    found = streams(sim_dir, n_dirs_down, exclude, require, paths=filter_paths(listing, exclude, require))
     if not found:
         filtered = " that pass the exclude and require filters" if exclude or require else ""
         raise ValueError(
@@ -1726,6 +1735,7 @@ def analyze(
     times_index=None,
     name=None,
     community=None,
+    skip_unfinished=True,
 ):
     """
     Analyze a simulation on its own, with no observations, and build an HTML
@@ -1885,6 +1895,12 @@ def analyze(
         annual mean and in each month, and the dominant type (the one with the
         largest share of the annual mean), and draws the shares through the
         mean seasonal cycle (left out for output with one time a year). With community, variables may be left out.
+    skip_unfinished : bool
+        If True (the default), files still being written by a simulation that
+        is running are left out, so a run can be analyzed while it is going.
+        Only the last file of each output stream is checked: it is left out if
+        it changed in the last hour, or if it is a netCDF-4 file that has not
+        been closed. Set to False to read every file.
 
     Returns
     -------------
@@ -1909,6 +1925,8 @@ def analyze(
         require = [require]
     if not isinstance(figure_code, (bool, np.bool_)):
         raise ValueError("figure_code must be True or False.")
+    if not isinstance(skip_unfinished, (bool, np.bool_)):
+        raise ValueError("skip_unfinished must be True or False.")
     as_missing = check_as_missing(as_missing)
     if community is not None:
         community = analysis_community.check(community)
@@ -1934,7 +1952,10 @@ def analyze(
         times_index = os.path.abspath(os.fspath(times_index))
     tell_analyses(rows + community_rows, stages=("files",))
     tell_stage("files", "working")
-    locate_rows(rows + community_rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_index)
+    locate_rows(
+        rows + community_rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_index,
+        skip_unfinished=bool(skip_unfinished),
+    )
     require_thickness([row for row in rows if not row.get("fvcom")], thickness)
     problems = analysis_community.check_rows(community_rows) if community_rows else []
     if problems:

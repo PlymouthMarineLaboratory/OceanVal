@@ -34,7 +34,7 @@ from oceanval.session import session_info
 from oceanval.parsers import Validator, definitions, point_files
 from tqdm import tqdm
 from oceanval.utils import extension_of_directory
-from oceanval import cdo_check, file_workers
+from oceanval import cdo_check, file_workers, unfinished
 from oceanval import domain_mask as domain_mask_mod
 from oceanval.parsers import generate_mapping
 from oceanval.gridded import gridded_matchup, retry_failed_gridded, _lonlat_bounds
@@ -1491,6 +1491,25 @@ def mm_match(
 example_files = dict()
 
 
+def _freeze_files(sim_dir, n_dirs_down, exclude=(), require=None, skip_unfinished=True):
+    """List the simulation's files once, when matchup starts, and keep them as
+    the only ones it may read (see _usable). With skip_unfinished, those still
+    being written by a simulation that is running are left out (see
+    oceanval.unfinished), and named if the file filters would use them.
+    A file the simulation writes after this is not read either."""
+    from oceanval.create_recipes import filter_paths, simulation_listing
+
+    listing = simulation_listing(sim_dir, n_dirs_down)
+    kept, left_out = unfinished.split(listing) if skip_unfinished else (listing, [])
+    unfinished.freeze(sim_dir, kept)
+    unfinished.tell(filter_paths(left_out, exclude, require))
+
+
+def _usable(paths):
+    """Those of paths that matchup may read (see unfinished.usable)."""
+    return unfinished.usable(paths)
+
+
 def _stream_files(paths, example, strict_names, exclude=(), require=None):
     """The files in paths that belong to one output stream, whose example
     file is example: those the file filters keep and, with strict_names, whose
@@ -1540,7 +1559,7 @@ def get_time_res(x, folder=None, exclude=()):
     wild_card = wild_card.replace("**", "*")
 
     wild_card = os.path.basename(wild_card)
-    paths = sorted(str(y) for y in pathlib.Path(folder).glob(wild_card))
+    paths = _usable(sorted(str(y) for y in pathlib.Path(folder).glob(wild_card)))
     # the files matchup reads for the pattern, and no others
     paths = _stream_files(
         paths,
@@ -1819,7 +1838,7 @@ def _files_found(sim_dir, patterns, exclude, require, strict_names):
     found = dict()
     for pattern in patterns:
         paths = _stream_files(
-            glob.glob(sim_dir + final_extension + pattern),
+            _usable(glob.glob(sim_dir + final_extension + pattern)),
             example_files[pattern] if strict_names else None,
             strict_names,
             exclude,
@@ -1872,6 +1891,13 @@ def extract_variable_mapping(folder, exclude=[], n_check=None):
                     except:
                         pass
         options = glob.glob(new_directory + "/**.nc")
+        usable = _usable(options)
+        # a directory with a file still being written may lack that file's
+        # stream, so another is tried first (see _freeze_files)
+        if len(usable) < len(options) and levels > 0 and n < 100:
+            n += 1
+            continue
+        options = usable
         # if n_check is not None and an integer, limit options to n_check
         if n_check is not None and isinstance(n_check, int):
             options = random.sample(options, min(n_check, len(options)))
@@ -2048,6 +2074,7 @@ def matchup(
     time_shift = None,
     data_store = None,
     domain_mask = None,
+    skip_unfinished = True,
     **removed,
 ):
     """
@@ -2104,6 +2131,11 @@ def matchup(
         List of strings to exclude. This is useful if you have files in the directory that you do not want to include in the matchup.
     require : list
         List of strings to require. This is useful if you want to only include files that have certain strings in their names. Defaults to None, so there are no requirements.
+    skip_unfinished : bool
+        If True (the default), files still being written by a simulation that is running are left out, so a run
+        can be validated while it is going. Only the last file of each output stream is checked: it is left out if
+        it changed in the last hour, or if it is a netCDF-4 file that has not been closed. The files used are
+        those there when matchup starts. Set to False to read every file.
     cache : bool
         If True, caching will be used to speed up future matchups. Default is False.
     n_check : int
@@ -2252,6 +2284,12 @@ def matchup(
                 raise TypeError("each item in require must be a string")
 
     session_info["require"] = require
+
+    # the files still being written by a simulation that is running are left
+    # out, and those there now are the only ones read (see _freeze_files)
+    if not isinstance(skip_unfinished, bool):
+        raise TypeError("skip_unfinished must be a boolean")
+    _freeze_files(sim_dir, n_dirs_down, exclude, require, skip_unfinished)
 
 
     # check cache is a boolean
@@ -2415,6 +2453,8 @@ def matchup(
     wild_card = final_extension + pattern
     wild_card = wild_card.replace("**", "*")
     for x in pathlib.Path(sim_dir).glob(wild_card):
+        if not _usable([x]):
+            continue
         path = x
         # convert to string
         path = str(path)
@@ -3038,7 +3078,7 @@ def matchup(
             for pattern in patterns:
                 final_extension = extension_of_directory(sim_dir)
                 ensemble = _stream_files(
-                    glob.glob(sim_dir + final_extension + pattern),
+                    _usable(glob.glob(sim_dir + final_extension + pattern)),
                     example_files[pattern] if strict_names else None,
                     strict_names,
                     exclude,

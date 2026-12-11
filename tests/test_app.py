@@ -2027,6 +2027,25 @@ class TestServer:
         # the depth is right, so it is the filters that need changing
         found = probe(require="nothing_like_this")
         assert (found["files"], found["all_files"]) == (0, 4)
+        assert found["unfinished"] == []
+
+    def test_the_live_check_names_the_files_still_being_written(self, app, tmp_path):
+        """The last file of a stream that a running model has not closed is
+        left out of the counts, and named, if the filters would use it (see
+        oceanval.unfinished)."""
+        write_simulation(tmp_path / "sim", tracers=True)
+        # as far as the model has written it: its header is all there is
+        writing = tmp_path / "sim" / "2012" / "01" / "nemo_1m_20120101_20120131_ptrc_T.nc"
+        os.truncate(writing, 2000)
+
+        def probe(**filters):
+            return get_json(app, "/api/probe", simdir="sim", ndown="2", out="", **filters)[1]
+
+        found = probe()
+        assert (found["files"], found["all_files"]) == (3, 3)
+        assert found["unfinished"] == [writing.name]
+        found = probe(exclude="ptrc")
+        assert (found["files"], found["all_files"], found["unfinished"]) == (2, 3, [])
 
     def test_the_live_check_lists_the_files_once_for_a_burst_of_typing(self, app, tmp_path, monkeypatch):
         """The filters are applied to the listing, not asked of the disk: a
@@ -2036,13 +2055,13 @@ class TestServer:
         feel like it was finding every file again."""
         write_simulation(tmp_path / "sim", tracers=True)
         listed = []
-        original = app_module.simulation_paths
+        original = app_module.simulation_listing
 
         def counted(simdir, ndown, *args, **kwargs):
             listed.append((simdir, ndown))
             return original(simdir, ndown, *args, **kwargs)
 
-        monkeypatch.setattr(app_module, "simulation_paths", counted)
+        monkeypatch.setattr(app_module, "simulation_listing", counted)
         clock = [1000.0]
         monkeypatch.setattr(app, "_clock", lambda: clock[0])
 
@@ -5290,6 +5309,33 @@ def test_the_files_skipped_start_as_they_should_in_a_browser(browser, tmp_path, 
         assert "The filters are passed on" not in page.inner_text("#m-simulation")
         set_words(page, "#f-exclude", "")
         assert not amber()
+    finally:
+        app.close()
+
+
+def test_the_files_still_being_written_are_named_in_amber_in_a_browser(browser, tmp_path):
+    """The live check's "unfinished" (oceanval.unfinished) is a line of its own
+    under the count, in amber: what OceanVal assumed, with no control."""
+    write_simulation(tmp_path / "sim", tracers=True)
+    # as far as a running model has written it: its header is all there is
+    os.truncate(tmp_path / "sim" / "2012" / "01" / "nemo_1m_20120101_20120131_ptrc_T.nc", 2000)
+    app = App(cwd=str(tmp_path))
+    app.leftovers_asked = True
+    url = app.start()
+    try:
+        page = browser.new_page()
+        page.goto(url)
+        page.click("#home-analyze")
+        page.click("#model-bgc")
+        page.click("#menu-analyze")
+        page.wait_for_selector("#view-setup:not([hidden])")
+        page.fill("#f-simdir", "sim")
+        page.fill("#f-ndown", "2")
+        unfinished = page.wait_for_selector("#m-simulation .group__line.is-unfinished")
+        assert unfinished.inner_text() == (
+            "1 file still being written is left out: nemo_1m_20120101_20120131_ptrc_T.nc"
+        )
+        assert page.inner_text("#ndown-found") == "3 netCDF files found"
     finally:
         app.close()
 

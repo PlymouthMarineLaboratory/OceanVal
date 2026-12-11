@@ -265,16 +265,16 @@ class TestContinueDoesNotFindTheFilesAgain:
         # oceanval.create_recipes is the function, so the module is asked for by name
         create_recipes = importlib.import_module("oceanval.create_recipes")
         walks = []
-        original = create_recipes.simulation_paths
+        original = create_recipes.simulation_listing
 
         def counted(*args, **kwargs):
             walks.append(args[:2])
             return original(*args, **kwargs)
 
-        # every module that walks imported the function by name
-        monkeypatch.setattr(app_module, "simulation_paths", counted)
-        monkeypatch.setattr(viewer_catalogue, "simulation_paths", counted)
-        monkeypatch.setattr(create_recipes, "simulation_paths", counted)
+        # every walk is simulation_listing's: the window's own, and simulation_paths's (which the viewer's
+        # catalogue imported by name, and which looks it up in create_recipes)
+        monkeypatch.setattr(app_module, "simulation_listing", counted)
+        monkeypatch.setattr(create_recipes, "simulation_listing", counted)
         assert post(app, "/api/choose", {"action": "viewer"}) == (200, {"ok": True})
         asked = self._ask(app, simulation)
         found = get_json(app, "/api/probe", out="", **asked)[1]

@@ -27,13 +27,16 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   helper) opens; **over SSH nothing else does**, as `DISPLAY` is then an X11 forward (MobaXterm sets one) and the browser would open on the
   remote machine; else a display, macOS or Windows. `oceanval --no-browser` sets `OCEANVAL_BROWSER=0` in `os.environ`, so `app_child`
   (which reads the same function for the reports it opens) obeys it. When none is opened the link and `remote_hint` (`ssh -L`) are printed.
-- **Files are never left out unasked.** No code drops a file for having "restart" in its name: `create_recipes.simulation_paths`
+- **Files are never left out unasked**, except the last file of a stream that a running simulation is still writing (2026-12-11,
+  see matching-and-recipes.md, "Files still being written"). No code drops a file for having "restart" in its name: `create_recipes.simulation_paths`
   (Analyze, Compare, the window's live check and the output years), `_has_nc`, `model_check` and `matchall` leave that to `exclude`/`require`.
   **Every window's Skip file names containing list starts with `restart` and `spinup`** (the user's rule, 2026-11-10, reversing the
   2026-10-30 empty start): Validate, Analyze and View (`default_setup_form`), each Compare row (`sim_compare_forms.blank_sim`), the bank
   pop-out (`#bank-exclude`, when the simulation has no info yet) and the recipes window (`recipes_gui.default_form`). The words are removed
   with the × beside them. The Python API is unchanged: `matchup(exclude=[])` and `analyze(exclude=None)` still skip nothing by default, so
   `"restart"` must not be added to an `exclude` default there. `tests/test_app.py::test_the_files_skipped_start_as_they_should_in_a_browser` checks the windows. A Compare row is unused when all its boxes are empty (`sim_compare_forms.row_is_blank`, `scRowEmpty`).
+- **The live check names the files still being written** (`probe`'s `unfinished`, kept with the listing by `_simulation_listing`),
+  in amber under the file count (`unfinishedLine`); the counts are without them. No control: `skip_unfinished=False` in a script reads them.
 - **The live file check shows "Finding files"** (a spinner, `.is-finding`) from the edit of the directory, depth or filter boxes until the
   `/api/probe` answer is in: `probePending` in `askProbe` (the badge `#ndown-found`, Validate/Matchup/Analyze) and `scSims.pending[n]` in
   `scAskProbe` (`#sc-m-n`). The check's number is taken at the edit, so an earlier answer still on its way is dropped, and the last count is not

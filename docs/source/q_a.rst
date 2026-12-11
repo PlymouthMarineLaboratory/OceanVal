@@ -308,6 +308,29 @@ Just set strict_names to False as follows:
 
 In this case, the pattern stays the same, but OceanVal will not filter files based on the length of the basenames.
 
+Can I validate a simulation that is still running?
+--------------------------------------------------
+
+Yes. A running model is always writing one file of each of its output streams (or its run script is copying the
+period just finished into its archive), and that file cannot be read safely. `matchup`, `analyze` and
+`compare_simulations` leave it out, and say which files they left out. Only the last file of each stream (the files
+whose names differ only in their dates) is looked at, so the check is quick. It is left out if it changed in the last
+hour, or if it is a netCDF-4 file that has not been closed yet: when a netCDF-4 file is closed, its header gives its
+length, and a file still open, or half copied, is another length. The files used are those there when the run starts,
+so a file the model writes in the meantime is not read either. The `oceanval` command names the files left out
+under the file count on its first page.
+
+A simulation copied in with `cp` in the last hour looks new, so the last file of each stream is left out until it
+is an hour old. To read every file, give `skip_unfinished=False`:
+
+.. code:: ipython3
+
+    oceanval.matchup(
+        ...,
+        skip_unfinished = False,
+        ...
+    )
+
 My model dates each mean at the end of the period it covers. What can I do?
 ---------------------------------------------------------------------------
 

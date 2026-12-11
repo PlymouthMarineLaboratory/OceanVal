@@ -74,7 +74,7 @@ from oceanval import sim_compare
 from oceanval import analysis
 from oceanval import analysis_report
 from oceanval import data_store, store_view, stratification, thinning
-from oceanval import cdo_check, depths, file_workers, model_check, option_profiles, output_years, own_data, pattern_checks, recipe_checks, recipe_forms, release_figures, report_examples, report_items, selection, time_res, time_stamps, transects, units, user_cache, user_recipes, user_settings
+from oceanval import cdo_check, depths, file_workers, model_check, option_profiles, output_years, own_data, pattern_checks, recipe_checks, recipe_forms, release_figures, report_examples, report_items, selection, time_res, time_stamps, transects, unfinished, units, user_cache, user_recipes, user_settings
 from oceanval.create_recipes import (
     POINT_RECIPE_CATALOGUE,
     RECIPE_CATALOGUE,
@@ -87,6 +87,7 @@ from oceanval.create_recipes import (
     released,
     filter_paths,
     folder_layout,
+    simulation_listing,
     simulation_paths,
     simulation_years,
 )
@@ -5670,22 +5671,36 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
         same directories a second time.
 
         A few listings are kept, not one, as Compare simulations probes every
-        row at once. The listing itself is made without the lock held."""
+        row at once. The listing itself is made without the lock held.
+
+        The files still being written by a simulation that is running are left
+        out (see oceanval.unfinished) and kept apart, for the live check to name
+        (_left_out): as the listing is kept, so is what was left out, and a step
+        carried on from it reads the same files whatever the run has written
+        since."""
         key = (path, depth)
         now = self._clock()
         with self._lock:
             found = (self._listing or {}).get(key)
             if found is not None and (kept is None or now - found["when"] < kept):
                 return found["paths"]
-        paths = simulation_paths(path, depth)
+        paths, left_out = unfinished.split(simulation_listing(path, depth))
         with self._lock:
             listing = self._listing if self._listing is not None else {}
-            listing[key] = {"paths": paths, "when": self._clock()}
+            listing[key] = {"paths": paths, "left_out": left_out, "when": self._clock()}
             # the oldest go once there are more than the simulations a step can have
             for old in sorted(listing, key=lambda other: listing[other]["when"])[:-LISTINGS_KEPT]:
                 del listing[old]
             self._listing = listing
         return paths
+
+    def _left_out(self, path, depth):
+        """The files the listing of path, depth directories down, left out as
+        still being written (see _simulation_listing), or none if it has not
+        been listed."""
+        with self._lock:
+            found = (self._listing or {}).get((path, depth))
+        return list(found.get("left_out", ())) if found is not None else []
 
     def _simulation_files(self, simdir, ndown, exclude=None, require=None, kept=LISTING_KEPT):
         """The output files of a simulation that pass the file name filters,
@@ -5706,7 +5721,9 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
         in: whether the directory is there, how many output files are ndown
         directories below it that pass the file filters (exclude and
         require, as words separated by spaces) - and how many there are
-        without them - and the years their names cover. Also whether out_dir, where the
+        without them - and the years their names cover. "unfinished" names the
+        files left out as still being written (see _simulation_listing) that
+        the filters would use; the counts are without them. Also whether out_dir, where the
         matchups are saved, is a directory, and the matchups it has already
         (see existing_matchups)."""
         filters = {
@@ -5722,6 +5739,7 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
             "years": None,
             "layout": None,
             "file": False,
+            "unfinished": [],
         }
         found["out_exists"] = bool(out.strip()) and os.path.isfile(
             _path(out.strip(), self.cwd)
@@ -5772,6 +5790,10 @@ class App(AnalyzeSteps, SimCompareSteps, ViewerSteps):
             paths = filter_paths(all_paths, **filters) if filtered else all_paths
             found["files"] = len(paths)
             found["all_files"] = len(all_paths)
+            # those left out as still being written, that the filters would use
+            found["unfinished"] = [
+                os.path.basename(left) for left in filter_paths(self._left_out(path, depth), **filters)
+            ]
             if paths:
                 years = simulation_years(path, paths)
                 found["years"] = list(years) if years else None

@@ -265,6 +265,35 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   (`coverageInfo`, from `create_recipes._COVERAGE` → the catalogue's `coverage`: years covered, a note and a link). Ticking Vertical (`buildOptions`' change handler) with `#s-thickness` blank calls `askThickness`: a `.picker` pop-out with its own `#thickness-ask-input` (`variableBox` over `thicknessChoices()`, z_level first, one pick). Save sets the top box and fires its `input`, so the `FIELDS` listener stores it as usual; Cancel, Escape or a click outside leave Vertical ticked and the box empty. `thicknessProblem` is the check Save and `settingErrors` share.
 
 
+### Files still being written (`unfinished.py`)
+
+- **The file a running simulation is still writing is left out** (the user's request and decisions, 2026-12-11), so a run
+  can be validated, analysed or compared while it is going: `matchup`/`analyze`/`compare_simulations(skip_unfinished=True)`,
+  the default, and the window always. It is the one exception to "files are never left out unasked" (app-windows.md).
+- **Only the last file of each stream is looked at** (`unfinished.split`: grouped by `create_recipes._file_pattern`, the
+  greatest path of each group), as a run writes one file of a stream at a time, in date order. That is one `stat` and one
+  64-byte read a stream (12 ms for COMFORT's 4,093 files in 18 streams, warm; ~1.5 s on cold NFS), and a run copied in a
+  moment ago loses only its last file of each stream, not all of them. `unfinished.is_unfinished`: left out when it cannot
+  be stat'ed, changed less than `quiet()` (an hour, `QUIET`) ago, or `_closed` is False. `_closed` reads the HDF5
+  superblock (v0/1: size of offsets at byte 13, base and end-of-file addresses from byte 24, 28 for v1; v2/3: byte 9, from
+  byte 12, and flag bit 0 at byte 11 is open for writing): closed is `base + end == size`, as HDF5 sets the file's length to
+  that address when it closes it (all 171 closed NEMO files checked matched; a file netCDF4 has open does not, even straight
+  after `sync()`, with HDF5 2.2), and one that stops inside its superblock is False. Anything else is `None`, the hour
+  alone: classic netCDF, and an empty or broken file, which an hour old is broken rather than being written and is left
+  for the `cdo sinfo` check to report (the bank's and layout tests use such files).
+- **Decided once, at the start**: `simulation_paths(skip_unfinished=True)` (its glob is `simulation_listing`) leaves them out
+  of everything that lists through it. `matchup` lists the folder in six places, so `matchall._freeze_files` lists it once
+  after the file filters are checked and `unfinished.freeze` keeps the files that are not left out (`session_info["usable"]`,
+  keyed by `sim_dir`, so a set left by a failed run filters no other folder); `_usable`/`unfinished.usable` is applied right
+  after every glob of model files (`get_time_res`, `_files_found`, `extract_variable_mapping`'s directory, which another is
+  tried for when it holds a file left out, the first-file loop, `match_point_layer`, `gridded_matchup`). A file the model
+  writes during the run is not read either (it would have no times in `times_dict`). Analyze/Compare list once in
+  `analysis.locate_rows` and each row keeps its files. The window's `_simulation_listing` keeps what it left out
+  (`left_out`) with the listing; `probe` names those the filters would use (`unfinished`), shown in amber under the count
+  (`unfinishedLine`, `.group__line.is-unfinished`, Validate/Analyze/View setup and each Compare row).
+- **Tests**: `tests/conftest.py` sets `OCEANVAL_UNFINISHED_SECONDS=0` (`unfinished.QUIET_ENV`), as fixtures write
+  simulations just before reading them; the header check stays on. `tests/test_unfinished.py` sets the hour back.
+
 ### Stratification (`strat_match.py`, `stratification.py`, `en4.py`)
 
 A point variable of its own (recipes `{"stratification": "ices"|"en4"}`), always through the water column and by year, month and

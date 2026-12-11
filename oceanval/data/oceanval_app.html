@@ -5747,9 +5747,17 @@
   }
 
   function line(text, kind, ...extra) {
-    const pictures = { ok: "check", warn: "warn", error: "error", oceanval: "info", nofiles: "warn", detected: "info" };
+    const pictures = { ok: "check", warn: "warn", error: "error", oceanval: "info", nofiles: "warn", detected: "info", unfinished: "warn" };
     return el("span", { class: "group__line" + (kind ? ` is-${kind}` : "") },
       pictures[kind] ? icon(pictures[kind]) : null, el("span", {}, text, ...extra));
+  }
+
+  // the files left out as still being written by a simulation that is running (probe's "unfinished", see
+  // oceanval/unfinished.py), as unfinished.told words it
+  function unfinishedLine(names) {
+    const count = names.length;
+    const shown = names.slice(0, 5).join(", ") + (count > 5 ? ` and ${count - 5} more` : "");
+    return line(`${count} file${count === 1 ? "" : "s"} still being written ${count === 1 ? "is" : "are"} left out: ${shown}`, "unfinished");
   }
 
   function message(id, lines, error) {
@@ -5902,6 +5910,7 @@
       } else if (depth !== null) {
         simulation.push(line(`No netCDF files ${depthText(depth)}.`, "nofiles"));
       }
+      if (probe.unfinished && probe.unfinished.length) simulation.push(unfinishedLine(probe.unfinished));
     }
     // one file is used as it is, so the depth and the file name filters are not used
     const oneFile = !finding && Boolean(probe && probe.file) && probe.directory === "found";
@@ -14296,6 +14305,7 @@
         } else if (depth !== null) {
           lines.push(line(`No netCDF files ${depthText(depth)}.`, "nofiles"));
         }
+        if (probe.unfinished && probe.unfinished.length) lines.push(unfinishedLine(probe.unfinished));
       }
       message(`sc-m-${n}`, lines, false);
     }

@@ -15,6 +15,10 @@ if sys.platform.startswith("linux") and multiprocessing.get_start_method(allow_n
 # drawn (here, in the report's kernels and in the figure scripts' Pythons) can wait on a connection
 os.environ["PROJ_NETWORK"] = "OFF"
 
+# the tests write their simulations just before reading them, so no file is left out for having changed in the
+# last hour (oceanval.unfinished): one that has not been closed still is. tests/test_unfinished.py sets the hour
+os.environ.setdefault("OCEANVAL_UNFINISHED_SECONDS", "0")
+
 import pytest
 
 

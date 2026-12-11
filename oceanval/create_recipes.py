@@ -36,6 +36,7 @@ from oceanval import model_expr
 from oceanval import netcdf_lock
 from oceanval import prompts
 from oceanval import release_figures
+from oceanval import unfinished
 from oceanval import user_recipes
 from oceanval import variable_identify
 from oceanval import live as interim_report
@@ -1743,11 +1744,22 @@ def filter_paths(paths, exclude=None, require=None):
     return [path for path in paths if _passes_filters(path, exclude, require)]
 
 
-def simulation_paths(simdir, ndown, exclude=None, require=None):
-    """Every output file ndown directories below simdir, leaving out those
-    matchup() would, given its exclude and require."""
+def simulation_listing(simdir, ndown):
+    """Every output file ndown directories below simdir, sorted, before any is
+    left out."""
     pattern = os.path.join(simdir, *(["*"] * ndown), "*.nc")
-    return filter_paths(sorted(glob.glob(pattern)), exclude, require)
+    return sorted(glob.glob(pattern))
+
+
+def simulation_paths(simdir, ndown, exclude=None, require=None, skip_unfinished=True):
+    """Every output file ndown directories below simdir, leaving out those
+    matchup() would, given its exclude and require, and, with skip_unfinished,
+    those still being written by a simulation that is running (see
+    oceanval.unfinished)."""
+    paths = simulation_listing(simdir, ndown)
+    if skip_unfinished:
+        paths = unfinished.split(paths)[0]
+    return filter_paths(paths, exclude, require)
 
 
 _YEAR_DIR = re.compile(r"\d{4}")

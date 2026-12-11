@@ -225,6 +225,15 @@ oceanval.<a href="api.html#matchup"><span class="tok-fn">matchup</span></a>(...,
     </div>
 
     <div class="faq-item">
+      <button class="faq-question">Can I validate a simulation that is still running?<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
+      <div class="faq-answer"><div>
+        <p>Yes. A running model is always writing one file of each of its output streams (or its run script is copying the period just finished into its archive), and that file cannot be read safely. <code>matchup</code>, <code>analyze</code> and <code>compare_simulations</code> leave it out, and say which files they left out. Only the last file of each stream (the files whose names differ only in their dates) is looked at, so the check is quick. It is left out if it changed in the last hour, or if it is a netCDF-4 file that has not been closed yet: when a netCDF-4 file is closed, its header gives its length, and a file still open, or half copied, is another length. The files used are those there when the run starts, so a file the model writes in the meantime is not read either. The <code>oceanval</code> command names the files left out under the file count on its first page.</p>
+        <p>A simulation copied in with <code>cp</code> in the last hour looks new, so the last file of each stream is left out until it is an hour old. To read every file, give <code>skip_unfinished=False</code>:</p>
+        <div class="code-block"><div class="code-card__bar"><div class="code-card__dots"><span></span><span></span><span></span></div><span class="code-card__label">python</span></div><pre>oceanval.<a href="api.html#matchup"><span class="tok-fn">matchup</span></a>(..., skip_unfinished=<span class="tok-kw">False</span>, ...)</pre></div>
+      </div></div>
+    </div>
+
+    <div class="faq-item">
       <button class="faq-question">My model dates each mean at the end of the period it covers. What can I do?<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
       <div class="faq-answer"><div>
         <p>Some models, GETM among them, date a time mean at the end of the period it covers: a daily mean at 00:00 the next day, and January&rsquo;s mean at 00:00 on 1 February. Matched up as they are, each mean is taken for the next day or month, and the year&rsquo;s last mean falls in the next year and is left out.</p>

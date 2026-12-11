@@ -29,6 +29,7 @@ from oceanval import sea_ice
 from oceanval import server_trouble
 from oceanval import surface
 from oceanval import time_res
+from oceanval import unfinished
 from oceanval import domain_mask
 from oceanval.fixers import tidy_warnings
 from oceanval import fvcom as fvcom_mod
@@ -759,7 +760,8 @@ def gridded_matchup(
                 pattern = list(patterns)[0]
 
                 final_extension = extension_of_directory(folder)
-                paths = glob.glob(folder + final_extension + pattern)
+                # only the files there when matchup started (see unfinished.usable)
+                paths = unfinished.usable(glob.glob(folder + final_extension + pattern))
                 if session_info["strict_names"]:
                     len_example = len(os.path.basename(example_files[pattern]))
                     paths = [x for x in paths if len(os.path.basename(x)) == len_example]

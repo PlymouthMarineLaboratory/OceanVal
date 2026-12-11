@@ -475,6 +475,7 @@ def compare_simulations(
     view=True,
     name=None,
     community=None,
+    skip_unfinished=True,
 ):
     """
     Compare up to five simulations of the same variables, with everything
@@ -569,6 +570,10 @@ def compare_simulations(
         "end" years that every simulation has, e.g. {"types": {"Diatoms":
         "P1_Chl", "Nanophytoplankton": "P2_Chl"}, "start": 2000, "end": 2009}.
         With community, variables may be left out.
+    skip_unfinished : bool
+        If True (the default), files still being written by a simulation that
+        is running are left out, as in analyze(), so runs can be compared while
+        they are going. Set to False to read every file.
 
     Returns
     -------------
@@ -581,6 +586,8 @@ def compare_simulations(
         raise ValueError("Give cores, the number of cores OceanVal may use, a whole number of 1 or more.")
     if not isinstance(figure_code, (bool, np.bool_)):
         raise ValueError("figure_code must be True or False.")
+    if not isinstance(skip_unfinished, (bool, np.bool_)):
+        raise ValueError("skip_unfinished must be True or False.")
     # the cores the user gave are the ones nctoolkit uses for everything that follows
     nc.options(cores=int(cores))
     if simulations is None:
@@ -648,6 +655,7 @@ def compare_simulations(
                 sim["require"],
                 sim["time_shift"],
                 sim["times_index"],
+                skip_unfinished=bool(skip_unfinished),
             )
             require_thickness([row for row in rows_by_sim[sim["name"]] if not row.get("fvcom")], sim["thickness"])
         except ValueError as error:
