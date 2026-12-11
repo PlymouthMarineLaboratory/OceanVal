@@ -115,11 +115,11 @@ class TestRows:
             return None if row is None else [d["recipe"] for d in row["gridded"] + row["point"]]
 
         rows = recipe_rows({}, "global", cwd)
-        assert datasets(rows, "nitrate") == ["woa23", "glodap", "nsbc", "mysat", "glodapv3", "ices"]
+        assert datasets(rows, "nitrate") == ["woa23", "glodap", "nsbc", "mysat", "glodapv3", "wod", "ices"]
         # poc is built in (Hansell's bottle data), so its row stays, with the user's first
         assert datasets(rows, "poc") == ["hansell", "pocpts"]
         rows = recipe_rows({"nitrate": "N3_n"}, "global", cwd, replaced)
-        assert datasets(rows, "nitrate") == ["woa23", "glodap", "nsbc", "glodapv3", "ices"]
+        assert datasets(rows, "nitrate") == ["woa23", "glodap", "nsbc", "glodapv3", "wod", "ices"]
         assert "occci" in datasets(rows, "chlorophyll")
         # the user's poc recipe is left out, and the built-in one remains
         assert datasets(rows, "poc") == ["hansell"]
@@ -281,8 +281,10 @@ class TestErsemDetection:
             if dataset["vertical_option"]
         }
 
-        # woa23, nsbc, ices are depth-resolved gridded/point; glodap, glodapv3 and hansell's bottle data too
-        assert {recipe for _, recipe in offered} == {"woa23", "nsbc", "ices", "glodap", "glodapv3", "hansell", "en4"}
+        # woa23, nsbc, ices are depth-resolved gridded/point; glodap, glodapv3, hansell's and WOD's bottle data too
+        assert {recipe for _, recipe in offered} == {
+            "woa23", "nsbc", "ices", "glodap", "glodapv3", "hansell", "en4", "wod",
+        }
         # surface-only: satellite and sea surface temperature
         assert not offered & {
             ("chlorophyll", "occci"), ("kd490", "occci"),

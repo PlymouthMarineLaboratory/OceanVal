@@ -114,6 +114,7 @@ class TestWebsiteDatasets:
         "nsbc": "North Sea Biogeochemical Climatology",
         "glodapv3": "GLODAPv3 bottle data",
         "hansell": "Hansell et al. DOM compilation",
+        "wod": "World Ocean Database bottle data",
         "ices": "ICES Oceanographic database",
         "en4": "EN4",
         "nsbs": "North Sea Benthos Survey",

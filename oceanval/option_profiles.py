@@ -126,6 +126,15 @@ PROFILES = {
     (POINT, "ph", "glodapv3"): _POINT,
     (POINT, "phosphate", "glodapv3"): _POINT,
     (POINT, "silicate", "glodapv3"): _POINT,
+    # the World Ocean Database's bottle data, of the whole ocean
+    (POINT, "alkalinity", "wod"): _POINT,
+    (POINT, "chlorophyll", "wod"): _profile(PROFILE, DATED, log=True),
+    (POINT, "dic", "wod"): _POINT,
+    (POINT, "nitrate", "wod"): _POINT,
+    (POINT, "oxygen", "wod"): _POINT,
+    (POINT, "ph", "wod"): _POINT,
+    (POINT, "phosphate", "wod"): _POINT,
+    (POINT, "silicate", "wod"): _POINT,
     (POINT, "doc", "hansell"): _POINT,
     (POINT, "poc", "hansell"): _POINT,
     # dissolved iron, matched by month through the water column, its statistics of log10 values

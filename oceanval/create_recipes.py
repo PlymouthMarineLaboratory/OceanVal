@@ -774,6 +774,19 @@ _HANSELL_RECIPES = (
     ("poc", "Particulate organic carbon", "reported in micromoles per kilogram", "1995–2018"),
 )
 
+# the World Ocean Database bottle data: (variable, title, what its values are), its
+# units as the files give them (see oceanval.wod)
+_WOD_RECIPES = (
+    ("alkalinity", "Total Alkalinity", "reported in micromoles per litre"),
+    ("chlorophyll", "Chlorophyll", "reported in micrograms per litre"),
+    ("dic", "Dissolved inorganic carbon", "reported in millimoles per litre"),
+    ("nitrate", "Nitrate", "reported in micromoles per kilogram"),
+    ("oxygen", "Oxygen", "reported in micromoles per kilogram"),
+    ("ph", "pH", "on the scale each was measured on"),
+    ("phosphate", "Phosphate", "reported in micromoles per kilogram"),
+    ("silicate", "Silicate", "reported in micromoles per kilogram"),
+)
+
 # ICES's (variable, title, dataset, units)
 _ICES_RECIPES = (
     ("temperature", "Temperature", "CTD profiles and bottle data", "degrees Celsius"),
@@ -817,6 +830,14 @@ _POINT_UNITS = {
     ("stratification", "en4"): "\u00b0C, J/m\u00b3, m",
     ("temperature", "en4"): "\u00b0C",
     ("salinity", "en4"): "dimensionless",
+    ("alkalinity", "wod"): "\u00b5mol/l",
+    ("chlorophyll", "wod"): "\u00b5g/l",
+    ("dic", "wod"): "mmol/l",
+    ("nitrate", "wod"): "\u00b5mol/kg",
+    ("oxygen", "wod"): "\u00b5mol/kg",
+    ("ph", "wod"): "pH units",
+    ("phosphate", "wod"): "\u00b5mol/kg",
+    ("silicate", "wod"): "\u00b5mol/kg",
     ("macrobenthos", "nsbs"): "mg C/m2",
     ("iron", "geotraces"): "nmol/l",
 }
@@ -865,6 +886,17 @@ _POINT_COVERAGE = {
         ),
         "url": "https://doi.org/10.5285/42c92148-8d03-8be6-e063-7086abc09f0c",
     },
+    "wod": {
+        "years": "1900 to the present",
+        "range": (1900, None),
+        "spatial": "Point observations at stations, at the depths sampled",
+        "temporal": "Individual samples, by date",
+        "note": (
+            "Bottle data from the World Ocean Database, read a year at a time for the model's area alone. "
+            "Few bottle samples reach it for the years since 2018."
+        ),
+        "url": "https://www.ncei.noaa.gov/products/world-ocean-database",
+    },
     "en4": {
         "years": "1900 to the present",
         "range": (1900, None),
@@ -905,6 +937,7 @@ STRATIFICATION_NOTE = (
 POINT_SECTIONS = {
     "glodapv3": "Global - GLODAPv3 bottle data",
     "hansell": "Global - Hansell et al. DOM compilation",
+    "wod": "Global - World Ocean Database bottle data",
     "ices": "European - ICES point observations",
     "en4": "Global - EN4 profiles",
     "nsbs": "North Sea - North Sea Benthos Survey",
@@ -1007,6 +1040,24 @@ POINT_RECIPE_CATALOGUE = _STRATIFICATION_RECIPES + tuple(
         "arguments": ("vertical=False,  # set True to validate the full water column",),
     }
     for variable, title, reported, years in _HANSELL_RECIPES
+) + tuple(
+    {
+        "variable": variable,
+        "recipe": "wod",
+        "region": "Global",
+        "units": _POINT_UNITS[variable, "wod"],
+        "coverage": _POINT_COVERAGE["wod"],
+        "example_variable": variable,
+        "notes": (
+            f"{title} - World Ocean Database bottle data (https://www.ncei.noaa.gov/products/world-ocean-database)",
+            "recipe: 'wod'",
+            f"Bottle samples, 1900 to the present (few since 2018), {reported}.",
+            "Only values whose WOD flags (the value's, its depth's and its cast's) are 0 are kept.",
+            "Each year is read for the model's area alone, from the file of the whole ocean.",
+        ),
+        "arguments": ("vertical=False,  # set True to validate the full water column",),
+    }
+    for variable, title, reported in _WOD_RECIPES
 ) + tuple(
     {
         "variable": variable,
@@ -2397,8 +2448,10 @@ def _preferred_entries(mapping, domain):
     return preferred
 
 
-# the point recipes never ticked by default: EN4's years are 0.5 to 0.9 GB each
-OPT_IN_POINT_RECIPES = ("en4",)
+# the point recipes never ticked by default: EN4's years are 0.5 to 0.9 GB each, and
+# the World Ocean Database's bottle data overlap GLODAPv3's and ICES's, and take
+# 20 to 35 seconds a year to read
+OPT_IN_POINT_RECIPES = ("en4", "wod")
 
 
 def always_vertical(entry):
@@ -2452,7 +2505,8 @@ def default_selection(mapping, domain, cwd=None, global_model=None):
         (entry["variable"], entry["recipe"])
         for entry in POINT_RECIPE_CATALOGUE
         if entry["region"] == POINT_DOMAIN_REGIONS[domain]
-        # EN4 is downloaded a whole year at a time, for the whole ocean, so only by choice
+        # EN4 is downloaded a whole year at a time, for the whole ocean, and WOD overlaps
+        # GLODAPv3 and ICES, so they are only by choice
         and entry["recipe"] not in OPT_IN_POINT_RECIPES
         and point_offered(entry, domain, global_model)
         and mapping.get(DERIVED_VARIABLES.get(entry["variable"], entry["variable"])) is not None

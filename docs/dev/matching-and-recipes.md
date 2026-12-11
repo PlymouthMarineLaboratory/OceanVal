@@ -165,6 +165,13 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   `create_recipes.POINT_DOMAIN_REGIONS` maps it to `European` for the point catalogue (`default_selection`, the script's point sections), and the
   window's `context["regions"]` lists both so both kinds of chip are marked as the domain's. The `ices` recipe key, `source="ICES"` and the
   acknowledgements are unchanged.
+- **The World Ocean Database bottle data** (`wod`, 2026-12-09, the user's choice: bottle files only, the eight BGC variables
+  `wod.VARIABLES`, temperature and salinity left to EN4/ICES): a global point source (`matchall.POINT_SOURCES["wod"]`,
+  `parsers.WOD_VARIABLES`, `find_recipe`'s `wod_variable`, recipe dict `kind="wod"`), read for the model's box a year at a time
+  by byte ranges (see the data store notes). Units are the files' own (`wod.UNITS`): nutrients and oxygen µmol/kg (WOD's per-litre
+  values divided by 1.025), chlorophyll µg/l, alkalinity µmol/l, DIC mmol/l, pH none ("pH units"). QC keeps flag 0 of the value,
+  its depth and the cast's profile flag (where the variable has one; tCO2 has none). It is opt-in (`OPT_IN_POINT_RECIPES`): it
+  overlaps GLODAPv3 and, in Europe, ICES (82% of WOD's 1990 NW shelf nitrate stations were ICES's), and has few bottle data after 2017.
 - `oceanval/create_recipes.py` scans model output directories, maps model variables to
   observational variables via netCDF `long_name` matching, and writes out a matchup script with
   live/commented recipe blocks for built-in datasets (WOA23, NSBC, OCCCI, GLODAP, Hansell, ...).

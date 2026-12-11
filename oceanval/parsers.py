@@ -100,6 +100,14 @@ GLODAP_MAPPED = {
 GLODAPV3_VARIABLES = (
     "alkalinity", "chlorophyll", "dic", "doc", "nitrate", "oxygen", "ph", "phosphate", "silicate",
 )
+# the variables of the World Ocean Database bottle data (see oceanval.wod)
+WOD_VARIABLES = ("oxygen", "nitrate", "phosphate", "silicate", "chlorophyll", "ph", "alkalinity", "dic")
+WOD_SOURCE_INFO = (
+    "Bottle data of the World Ocean Database (https://www.ncei.noaa.gov/products/world-ocean-database), NOAA "
+    "National Centers for Environmental Information. Mishonov, A. V., T. P. Boyer, O. K. Baranova, et al., 2024: "
+    "World Ocean Database 2023. C. Bouchard, Technical Ed., NOAA Atlas NESDIS 97, 206 pp., "
+    "https://doi.org/10.25923/z885-h264."
+)
 # the variables of the Hansell et al. DOM compilation (see oceanval.hansell)
 HANSELL_VARIABLES = ("doc", "poc")
 # the variable of the North Sea Benthos Survey (see oceanval.nsbs)
@@ -353,6 +361,17 @@ def find_recipe(x, start=None, end=None, cwd=None):
             output["point"] = True
             output["glodap_variable"] = name.lower()
             return output
+
+    if value == "wod":
+        # the World Ocean Database's bottle data, read for the model's area (oceanval.wod)
+        if name.lower() not in WOD_VARIABLES:
+            raise ValueError(f"Recipe value wod is only for {', '.join(WOD_VARIABLES)}, not {name}.")
+        output["source"] = "WOD"
+        output["source_info"] = WOD_SOURCE_INFO
+        output["name"] = name.lower()
+        output["point"] = True
+        output["wod_variable"] = name.lower()
+        return output
 
     if value == "hansell":
         if name.lower() in HANSELL_VARIABLES:
@@ -1127,8 +1146,9 @@ class Validator:
 
         binning (list): Binning information [lon_resolution, lat_resolution]
 
-        recipe (dict): Built-in point recipe, e.g. {"temperature": "ices"} or
-        {"nitrate": "glodapv3"}. The observations are downloaded during matchup
+        recipe (dict): Built-in point recipe, e.g. {"temperature": "ices"},
+        {"nitrate": "glodapv3"} or {"nitrate": "wod"} (the World Ocean
+        Database's bottle data). The observations are downloaded during matchup
         for the years and lon/lat range being matched, so obs_path is not used.
 
         point_time_res (str or list): Which of "year", "month" and "day" the
@@ -1196,6 +1216,8 @@ class Validator:
                 recipe = dict(kind="glodapv3", variable=recipe_info["glodap_variable"])
             elif recipe_info["builtin"] == "hansell":
                 recipe = dict(kind="hansell", variable=recipe_info["hansell_variable"])
+            elif recipe_info["builtin"] == "wod":
+                recipe = dict(kind="wod", variable=recipe_info["wod_variable"])
             elif recipe_info["builtin"] == "nsbs":
                 recipe = dict(kind="nsbs", variable=recipe_info["nsbs_variable"])
                 # one spring's survey, 1986, which no model's benthos will be of: it is

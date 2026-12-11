@@ -51,6 +51,7 @@ from oceanval import nsbs
 from oceanval import ices
 from oceanval import en4
 from oceanval import thinning as thinning_mod
+from oceanval import wod
 from oceanval import strat_match
 from oceanval import stratification
 from oceanval import live
@@ -66,7 +67,9 @@ from oceanval import user_cache
 
 # the module that downloads each built-in point source, by the "kind" of the
 # recipe dict add_point_comparison keeps
-POINT_SOURCES = {"ices": ices, "glodapv3": glodap, "hansell": hansell, "nsbs": nsbs, "en4": en4, "geotraces": iron}
+POINT_SOURCES = {
+    "ices": ices, "glodapv3": glodap, "hansell": hansell, "nsbs": nsbs, "en4": en4, "geotraces": iron, "wod": wod,
+}
 
 
 def climatological(point_time_res):

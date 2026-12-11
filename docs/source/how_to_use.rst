@@ -55,7 +55,7 @@ An example is shown below:
         obs_path="/path/to/obs_data/",
     )
 
-Instead of `obs_path`, you can use a built-in point recipe, which downloads the observations for you when `oceanval.matchup` runs. Ten European variables from the ICES Oceanographic database are available this way. The observations are downloaded for the years being matched and the `lon_lim`/`lat_lim` area given to `matchup` (or the model's own extent, if these are not given). The name, source and labels all come from the recipe:
+Instead of `obs_path`, you can use a built-in point recipe, which downloads the observations for you when `oceanval.matchup` runs. Ten European variables from the ICES Oceanographic database are available this way, and eight global ones from the World Ocean Database's bottle data (`{"nitrate": "wod"}`, for one). The observations are downloaded for the years being matched and the `lon_lim`/`lat_lim` area given to `matchup` (or the model's own extent, if these are not given). The name, source and labels all come from the recipe:
 
 .. code:: ipython3
 
@@ -176,7 +176,7 @@ The following optional parameters can also be specified:
 - `as_missing`: A float or list of floats providing a range , i.e [min, max], specifying values to be treated as missing in the model output.
 - `live_validation`: Build an interim HTML validation report as the matchups are made, so that each one's results can be looked at as soon as it is made. See "Looking at the results while the matchups run" below.
 - `time_shift`: The number of days to shift every model time by before matching up, e.g. -1 for output that dates each time mean at the end of the period it covers (as GETM does: January's mean at 00:00 on 1 February). By default OceanVal checks whether the model's times look like that and, if so, asks whether to shift them back a day. Set 0 to leave the times as they are without checking. See the Q&A.
-- `data_store`: Whether to use your data store, the folder set in the oceanval window's Preferences where the built-in observational data downloaded (WOA23, OC-CCI, NSBC, COBE2, OISST, CoralTemp, OSTIA, NSIDC, GLODAP, Hansell and ICES) is kept for later matchups. Your own data is never kept in it. By default it is used if one is set; `False` leaves it out for this run.
+- `data_store`: Whether to use your data store, the folder set in the oceanval window's Preferences where the built-in observational data downloaded (WOA23, OC-CCI, NSBC, COBE2, OISST, CoralTemp, OSTIA, NSIDC, GLODAP, Hansell, ICES and the World Ocean Database) is kept for later matchups. Your own data is never kept in it. By default it is used if one is set; `False` leaves it out for this run.
 - `domain_mask`: Match up only part of the domain: the path of a netCDF file with a single variable at a single time step, 1 in the cells wanted and 0 or missing elsewhere. It is checked before anything is done and copied, as 1 and missing, to `oceanval_matchups/domain_mask.nc`. Gridded matchups put the model's monthly means on the file's grid by nearest neighbour and keep only the cells of 1; point matchups keep only the locations in a cell of 1. Default `None`, the whole domain.
 
 An example is shown below:

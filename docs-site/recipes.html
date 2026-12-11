@@ -121,7 +121,7 @@
       </span>
       <span class="script-card__body">
         <span class="script-card__title">Get every recipe as one Python script</span>
-        <span class="script-card__sub">recipe-examples.py — all 60 recipes, plus the matchup and validate calls to finish the job.</span>
+        <span class="script-card__sub">recipe-examples.py — all 69 recipes, plus the matchup and validate calls to finish the job.</span>
       </span>
       <span class="script-card__arrow">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
@@ -661,7 +661,7 @@
     </div>
 
     <h2 id="point-recipes" style="margin-top:2.4rem;">Point data recipes</h2>
-    <p style="max-width:70ch;">Point recipes are used with <a href="api.html#add_point_comparison"><code>oceanval.add_point_comparison</code></a> in place of <code>obs_path</code>. Instead of reading csv files from disk, OceanVal downloads the observations when <a href="api.html#matchup"><code>oceanval.matchup</code></a> runs, for the years being matched and the <code>lon_lim</code>/<code>lat_lim</code> area given to <code>matchup</code>. If no <code>lon_lim</code> and <code>lat_lim</code> are given, the model's own longitude/latitude extent is used. The ICES recipes are the European datasets, covering European and neighbouring seas. See <a href="#ices-data">how ICES data is treated</a> for what is kept.</p>
+    <p style="max-width:70ch;">Point recipes are used with <a href="api.html#add_point_comparison"><code>oceanval.add_point_comparison</code></a> in place of <code>obs_path</code>. Instead of reading csv files from disk, OceanVal downloads the observations when <a href="api.html#matchup"><code>oceanval.matchup</code></a> runs, for the years being matched and the <code>lon_lim</code>/<code>lat_lim</code> area given to <code>matchup</code>. If no <code>lon_lim</code> and <code>lat_lim</code> are given, the model's own longitude/latitude extent is used. The ICES recipes are the European datasets, covering European and neighbouring seas. See <a href="#ices-data">how ICES data is treated</a> for what is kept. The <code>wod</code> recipes are the bottle data of the World Ocean Database, which has few bottle samples after 2017: see <a href="datasets.html#wod-data">how it is treated</a>.</p>
     <div class="code-block" style="max-width:760px;">
       <div class="code-card__bar"><div class="code-card__dots"><span></span><span></span><span></span></div><span class="code-card__label">python</span></div>
       <pre>oceanval.<a href="api.html#add_point_comparison"><span class="tok-fn">add_point_comparison</span></a>(
@@ -715,6 +715,30 @@
           </tr>
           <tr>
             <td>Global</td><td>Particulate Organic Carbon</td><td><code>hansell</code></td><td><a href="https://www.ncei.noaa.gov/data/oceans/ncei/ocads/metadata/0227166.html">Hansell et al. DOM compilation</a>, bottle samples from 1995 to 2018</td><td>&micro;mol/kg</td><td><span class="badge badge-yes">Yes</span></td>
+          </tr>
+          <tr>
+            <td>Global</td><td>Total Alkalinity</td><td><code>wod</code></td><td><a href="https://www.ncei.noaa.gov/products/world-ocean-database">World Ocean Database bottle data</a>, bottle samples from 1900, read for your area a year at a time</td><td>&micro;mol/l</td><td><span class="badge badge-yes">Yes</span></td>
+          </tr>
+          <tr>
+            <td>Global</td><td>Chlorophyll</td><td><code>wod</code></td><td><a href="https://www.ncei.noaa.gov/products/world-ocean-database">World Ocean Database bottle data</a>, bottle samples from 1900, read for your area a year at a time</td><td>&micro;g/l</td><td><span class="badge badge-yes">Yes</span></td>
+          </tr>
+          <tr>
+            <td>Global</td><td>Dissolved Inorganic Carbon</td><td><code>wod</code></td><td><a href="https://www.ncei.noaa.gov/products/world-ocean-database">World Ocean Database bottle data</a>, bottle samples from 1900, read for your area a year at a time</td><td>mmol/l</td><td><span class="badge badge-yes">Yes</span></td>
+          </tr>
+          <tr>
+            <td>Global</td><td>Nitrate</td><td><code>wod</code></td><td><a href="https://www.ncei.noaa.gov/products/world-ocean-database">World Ocean Database bottle data</a>, bottle samples from 1900, read for your area a year at a time</td><td>&micro;mol/kg</td><td><span class="badge badge-yes">Yes</span></td>
+          </tr>
+          <tr>
+            <td>Global</td><td>Oxygen</td><td><code>wod</code></td><td><a href="https://www.ncei.noaa.gov/products/world-ocean-database">World Ocean Database bottle data</a>, bottle samples from 1900, read for your area a year at a time</td><td>&micro;mol/kg</td><td><span class="badge badge-yes">Yes</span></td>
+          </tr>
+          <tr>
+            <td>Global</td><td>pH</td><td><code>wod</code></td><td><a href="https://www.ncei.noaa.gov/products/world-ocean-database">World Ocean Database bottle data</a>, bottle samples from 1900, read for your area a year at a time</td><td>pH units</td><td><span class="badge badge-yes">Yes</span></td>
+          </tr>
+          <tr>
+            <td>Global</td><td>Phosphate</td><td><code>wod</code></td><td><a href="https://www.ncei.noaa.gov/products/world-ocean-database">World Ocean Database bottle data</a>, bottle samples from 1900, read for your area a year at a time</td><td>&micro;mol/kg</td><td><span class="badge badge-yes">Yes</span></td>
+          </tr>
+          <tr>
+            <td>Global</td><td>Silicate</td><td><code>wod</code></td><td><a href="https://www.ncei.noaa.gov/products/world-ocean-database">World Ocean Database bottle data</a>, bottle samples from 1900, read for your area a year at a time</td><td>&micro;mol/kg</td><td><span class="badge badge-yes">Yes</span></td>
           </tr>
           <tr>
             <td>Global</td><td>Temperature</td><td><code>en4</code></td><td><a href="https://www.metoffice.gov.uk/hadobs/en4/">EN4.2.2 quality controlled profiles</a>, the whole ocean from 1900, a year at a time</td><td>&deg;C</td><td><span class="badge badge-yes">Yes</span></td>

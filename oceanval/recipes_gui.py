@@ -64,6 +64,7 @@ DATASET_LABELS = {
     "coraltemp": "CoralTemp",
     "en4": "EN4",
     "glodapv3": "GLODAPv3",
+    "wod": "WOD",
     "hansell": "Hansell",
     "geotraces": "GEOTRACES + Tagliabue",
     "ices": "ICES",

@@ -17,7 +17,8 @@ mistake here could cost you files of your own, it keeps to four rules:
 What is replaced is not removed for a day, as another run may be reading it.
 
 Only OceanVal's own datasets are kept (WOA23, NSBC, OCCCI, COBE2, OISST, CoralTemp, OSTIA, NSIDC, GLODAP, the
-GLODAPv3 and Hansell bottle data, ICES, and the GEOTRACES and Tagliabue iron), never data of yours.
+GLODAPv3 and Hansell bottle data, ICES, the World Ocean Database bottle data, and the GEOTRACES and Tagliabue
+iron), never data of yours.
 The store is used in one of two ways:
 
 - ``"always"``: what is in the store is used, and only what is missing is
@@ -43,6 +44,10 @@ What the store holds is in pieces, listed in ``oceanval_data_store.json``:
   file, which is kept whole.
 - ICES data: one ICES dataset for one year in a box, with every parameter in
   it, as ICES exports them. The box is cut by ICES, so it is not widened.
+- World Ocean Database bottle data: one variable for one year in a box, the
+  rows OceanVal keeps of it (see oceanval.wod), read from the year's file of
+  the whole ocean for the box rounded out to whole degrees (or the whole
+  globe, if it has 90% of it), as gridded data's are.
 - GLODAPv3 bottle data: one variable, the whole globe and every year, as the
   rows OceanVal keeps of it (see oceanval.glodap). Its server has it as one
   file, so every variable is kept as the file is first downloaded.
@@ -111,7 +116,7 @@ DOMAINS = {"nsbc": [-15, 15, 48, 65]}
 GRIDDED = ("woa23", "nsbc", "occci", "cobe2", "oisst", "coraltemp", "ostia", "glodap", "mpisom", "socat", "copepod",
            "nsidc")
 # the point datasets the store keeps, each in a folder of its own
-POINT_KINDS = ("ices", "glodapv3", "hansell", "nsbs", "geotraces")
+POINT_KINDS = ("ices", "glodapv3", "hansell", "nsbs", "geotraces", "wod")
 # a gridded dataset kept a year at a time, as its server has every year in one
 # file (CoralTemp's ERDDAP server and Copernicus Marine, for OSTIA, are asked
 # for a year at a time)
@@ -330,8 +335,10 @@ def start(store):
     _fresh.clear()
     del _held[:]
     from oceanval import ices as _ices_module
+    from oceanval import wod as _wod_module
 
     _ices_module.clear_kept()
+    _wod_module.clear_kept()
     if store is not None:
         try:
             prepare(store["folder"])
@@ -1117,11 +1124,17 @@ def _runs(years):
     return [tuple(x) for x in runs]
 
 
+def _year_unit(kind, field, key, year):
+    """Whether an entry is a piece of a dataset kept a year at a time in a box
+    (kind), of one of its keys (its field: the ICES dataset, the WOD variable)."""
+    def matches(entry):
+        return entry.get("kind") == kind and entry.get(field) == key and entry.get("year") == year
+    return matches
+
+
 def _ices_unit(dataset, year):
     """Whether an entry is a piece of this ICES dataset's year."""
-    def matches(entry):
-        return entry.get("kind") == "ices" and entry.get("dataset") == dataset and entry.get("year") == year
-    return matches
+    return _year_unit("ices", "dataset", dataset, year)
 
 
 def _read_rows(path):
@@ -1153,98 +1166,130 @@ def ices(datasets, start_year, end_year, lon_lim, lat_lim, download, store_only=
     asked for, so that a long download shows its progress, and one that fails
     part way keeps what was done.
     """
+    return _by_year(
+        "ices", "dataset", "ICES", datasets, start_year, end_year, lon_lim, lat_lim, download,
+        store_only, on_piece, waves,
+        lambda dataset, year, box, rows: dict(kind="ices", dataset=dataset, year=year, box=box, rows=rows),
+    )
+
+
+def wod(variables, start_year, end_year, lon_lim, lat_lim, download, store_only=False, on_piece=None):
+    """World Ocean Database bottle values by way of the data store, or None
+    when the store is not used (there is none, or the box is not one it can
+    keep): one piece for each variable and year in a box, of the rows OceanVal
+    keeps (see oceanval.wod), as ices keeps ICES's exports.
+
+    Returns {variable: [rows of a year, ...]}, rows of a box with lon_lim x
+    lat_lim in it, still to be cut to it. download is oceanval.wod.download_years;
+    store_only and on_piece((variable, year), status) are as for ices.
+    """
+    from oceanval.wod import url
+
+    return _by_year(
+        "wod", "variable", "WOD", variables, start_year, end_year, lon_lim, lat_lim, download,
+        store_only, on_piece, None,
+        lambda variable, year, box, rows: dict(kind="wod", dataset="wod", variable=variable, url=url(year),
+                                               year=year, box=box, rows=rows),
+    )
+
+
+def _by_year(kind, field, name, keys, start_year, end_year, lon_lim, lat_lim, download, store_only, on_piece,
+             waves, entry_of):
+    """A point dataset kept a year at a time in a box, by way of the data store,
+    for ices and wod: kind is its kind, field what its keys are (an ICES
+    dataset, a WOD variable), name how it is said, and entry_of(key, year, box,
+    rows) the entry of a piece of it."""
     store = active()
     if store is None:
         return None
     box = snap(lon_lim, lat_lim)
     if box is None:
-        bypassed(f"ICES {', '.join(str(x) for x in datasets)}")
+        bypassed(f"{name} {', '.join(str(x) for x in keys)}")
         return None
     want =[float(lon_lim[0]), float(lon_lim[1]), float(lat_lim[0]), float(lat_lim[1])]
     root_dir = store["root"]
     entries = _entries(root_dir)
     years = list(range(int(start_year), int(end_year) + 1))
     stored = {
-        (dataset, year): _covering(entries, _ices_unit(dataset, year), want)
-        for dataset in datasets for year in years
+        (key, year): _covering(entries, _year_unit(kind, field, key, year), want)
+        for key in keys for year in years
     }
 
-    def wanted(dataset, year):
-        piece = stored[(dataset, year)]
+    def wanted(key, year):
+        piece = stored[(key, year)]
         return piece is None or (store["use"] == "fallback" and not _is_fresh(piece))
 
     requests = [
-        (dataset, first, last, box)
-        for dataset in datasets
-        for first, last in _runs([x for x in years if wanted(dataset, x)])
+        (key, first, last, box)
+        for key in keys
+        for first, last in _runs([x for x in years if wanted(key, x)])
     ]
     groups = (waves(requests) if waves is not None else [requests]) if requests else []
 
-    found = {dataset: {} for dataset in datasets}
-    counts = {dataset: {"saved": 0, "held": 0, "empty": 0} for dataset in datasets}
-    for dataset in datasets:
+    found = {key: {} for key in keys}
+    counts = {key: {"saved": 0, "held": 0, "empty": 0} for key in keys}
+    for key in keys:
         for year in years:
-            if stored[(dataset, year)] is not None and not wanted(dataset, year):
-                counts[dataset]["held"] += 1
-                _told(on_piece, (dataset, year), "held")
+            if stored[(key, year)] is not None and not wanted(key, year):
+                counts[key]["held"] += 1
+                _told(on_piece, (key, year), "held")
 
-    def keep(dataset, first, last, result):
+    def keep(key, first, last, result):
         run = range(first, last + 1)
         if isinstance(result, BaseException):
-            if any(stored[(dataset, x)] is None for x in run):
+            if any(stored[(key, x)] is None for x in run):
                 raise result
             years_said = f"{first}" if first == last else f"{first}-{last}"
-            _fallen_back(f"ICES {dataset} data for {years_said}", result, [stored[(dataset, x)] for x in run])
+            _fallen_back(f"{name} {key} data for {years_said}", result, [stored[(key, x)] for x in run])
             return
         for year in run:
             rows = result.get(year)
             if rows is not None and len(rows) == 0:
                 rows = None
-            entry = dict(kind="ices", dataset=dataset, year=year, box=box,
-                         rows=0 if rows is None else int(len(rows)))
+            entry = entry_of(key, year, box, 0 if rows is None else int(len(rows)))
             kept = _save(
                 root_dir, entry,
                 None if rows is None else (lambda path, rows=rows: rows.to_csv(path, index=False, compression="gzip")),
                 ".csv.gz",
-                lambda old, matches=_ices_unit(dataset, year): matches(old) and contains(box, old["box"]),
+                lambda old, matches=_year_unit(kind, field, key, year): matches(old) and contains(box, old["box"]),
             )
             if kept is None:
-                _told(on_piece, (dataset, year), "unsaved")
+                _told(on_piece, (key, year), "unsaved")
             elif rows is None:
-                counts[dataset]["empty"] += 1
-                _told(on_piece, (dataset, year), "empty")
+                counts[key]["empty"] += 1
+                _told(on_piece, (key, year), "empty")
             else:
-                counts[dataset]["saved"] += 1
-                _told(on_piece, (dataset, year), "saved")
+                counts[key]["saved"] += 1
+                _told(on_piece, (key, year), "saved")
             if rows is None:
-                found[dataset][year] = None
+                found[key][year] = None
             elif store_only:
-                found[dataset][year] = None
+                found[key][year] = None
             elif kept is not None:
-                found[dataset][year] = _read_rows(_file(kept, root_dir))
+                found[key][year] = _read_rows(_file(kept, root_dir))
             else:
-                found[dataset][year] = pd.read_csv(io.StringIO(rows.to_csv(index=False)), low_memory=False)
+                found[key][year] = pd.read_csv(io.StringIO(rows.to_csv(index=False)), low_memory=False)
 
     for group in groups:
-        for (dataset, first, last, _), result in zip(group, download(group)):
-            keep(dataset, first, last, result)
+        for (key, first, last, _), result in zip(group, download(group)):
+            keep(key, first, last, result)
 
     if store_only:
         return counts
-    for dataset in datasets:
+    for key in keys:
         used = []
         for year in years:
-            piece = stored[(dataset, year)]
-            if year in found[dataset] or piece is None:
+            piece = stored[(key, year)]
+            if year in found[key] or piece is None:
                 continue
             used.append(piece)
-            found[dataset][year] = None if piece.get("file") is None else _read_rows(_file(piece, root_dir))
+            found[key][year] = None if piece.get("file") is None else _read_rows(_file(piece, root_dir))
         if used:
-            print(f"ICES {dataset}: {len(used)} of {len(years)} years taken from your data store "
+            print(f"{name} {key}: {len(used)} of {len(years)} years taken from your data store "
                   f"(downloaded {_when(used)})")
     return {
-        dataset: [found[dataset][x] for x in years if found[dataset].get(x) is not None]
-        for dataset in datasets
+        key: [found[key][x] for x in years if found[key].get(x) is not None]
+        for key in keys
     }
 
 
@@ -1491,6 +1536,8 @@ def _describe(entry):
         return f"An entry ({entry!r})"
     if entry.get("kind") == "ices":
         return f"ICES {entry.get('dataset')} for {entry.get('year')}"
+    if entry.get("kind") == "wod":
+        return f"WOD {entry.get('variable')} for {entry.get('year')}"
     if entry.get("kind") == "glodapv3":
         return f"GLODAPv3 {entry.get('variable')}"
     if entry.get("kind") == "hansell":
@@ -1684,7 +1731,7 @@ def check(root_dir):
         if kind == "ices":
             continue
         why = None
-        if kind in ("glodapv3", "hansell", "nsbs", "geotraces"):
+        if kind in ("glodapv3", "hansell", "nsbs", "geotraces", "wod"):
             url = entry.get("url")
             parsed = urllib.parse.urlparse(url) if isinstance(url, str) else None
             if parsed is None or parsed.scheme not in ("http", "https") or parsed.hostname not in BUILTIN_HOSTS:

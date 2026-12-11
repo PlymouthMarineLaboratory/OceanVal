@@ -40,7 +40,7 @@ WHERE_LABELS = {
 # the keys of the recipes OceanVal comes with, which cannot be used for your own
 BUILTIN_SOURCES = (
     "cobe2", "copepod", "coraltemp", "en4", "geotraces", "glodap", "glodapv3", "hansell", "ices", "mpisom", "nsbc", "nsbs",
-    "nsidc", "occci", "oisst", "ostia", "socat", "woa23",
+    "nsidc", "occci", "oisst", "ostia", "socat", "woa23", "wod",
 )
 
 # what a variable's recipes are called in the report, for the variables

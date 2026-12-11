@@ -24,8 +24,9 @@ _recipes = {}
 # Complete, not Expand, as expanding it would fetch nothing.
 #
 # the datasets whose past years keep gaining observations, so the store never
-# holds all of them
-LIVE = ("ices",)
+# holds all of them: ICES's, and the World Ocean Database's, whose files NCEI
+# rewrites as data reach it
+LIVE = ("ices", "wod")
 # the years of a dataset kept a year at a time, (first, last), last None for "to
 # the present" (the catalogue's range), by (variable, recipe): COBE2's sea ice
 # ends before its sea surface temperature
@@ -164,7 +165,7 @@ def _box_of_file(path, kind):
         return _looked_at[key]
     box = None
     try:
-        if kind in ("glodapv3", "hansell", "nsbs", "geotraces"):
+        if kind in ("glodapv3", "hansell", "nsbs", "geotraces", "wod"):
             import pandas as pd
 
             found = pd.read_csv(path, usecols=["lon", "lat"])
@@ -208,8 +209,8 @@ def _extent(pieces):
         if piece.get("path"):
             groups.setdefault((piece["kind"], tuple(piece.get("box") or ())), []).append(piece)
     for (kind, _), group in groups.items():
-        # ICES files differ in where their stations are, so each is looked at
-        for piece in (group if kind == "ices" else group[:1]):
+        # ICES and WOD files differ in where their stations are, so each is looked at
+        for piece in (group if kind in ("ices", "wod") else group[:1]):
             box = _box_of_file(piece["path"], kind)
             if box is not None:
                 boxes.append(box)
@@ -235,6 +236,14 @@ def _stored(row, held, extent=True):
             years = "1972–2023"
         column = "Sea bed" if row["recipe"] == "nsbs" else "All depths"
         return years if mine[0].get("rows") else "No data found", column, area(mine), "All years", True
+    if row["point"] and row["recipe"] == "wod":
+        # a piece for each variable and year; NCEI's files keep gaining bottle data,
+        # so it is never complete (LIVE)
+        mine = [p for p in held if p["kind"] == "wod" and p.get("variable") == row["name"]]
+        with_data = [p for p in mine if p.get("rows")]
+        if not with_data:
+            return ("No data found" if mine else None), None, None, None, False
+        return years_text(p["year"] for p in with_data), "All depths", area(with_data), None, False
     if row["point"]:
         # one export of an ICES dataset and year serves every variable from it;
         # its years keep gaining observations, so it is never complete (LIVE)

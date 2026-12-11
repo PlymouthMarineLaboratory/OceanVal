@@ -157,6 +157,14 @@ seas.
    :header: "Region", "Variable", "Recipe", "Dataset", "Units", "Water-column"
    :widths: 18, 14, 12, 28, 10, 12
 
+   "Global", "Total Alkalinity", "``wod``", "`World Ocean Database bottle data <https://www.ncei.noaa.gov/products/world-ocean-database>`_, bottle samples from 1900, read for your area a year at a time", "µmol/l", "Yes"
+   "Global", "Chlorophyll", "``wod``", "`World Ocean Database bottle data <https://www.ncei.noaa.gov/products/world-ocean-database>`_, bottle samples from 1900, read for your area a year at a time", "µg/l", "Yes"
+   "Global", "Dissolved Inorganic Carbon", "``wod``", "`World Ocean Database bottle data <https://www.ncei.noaa.gov/products/world-ocean-database>`_, bottle samples from 1900, read for your area a year at a time", "mmol/l", "Yes"
+   "Global", "Nitrate", "``wod``", "`World Ocean Database bottle data <https://www.ncei.noaa.gov/products/world-ocean-database>`_, bottle samples from 1900, read for your area a year at a time", "µmol/kg", "Yes"
+   "Global", "Oxygen", "``wod``", "`World Ocean Database bottle data <https://www.ncei.noaa.gov/products/world-ocean-database>`_, bottle samples from 1900, read for your area a year at a time", "µmol/kg", "Yes"
+   "Global", "pH", "``wod``", "`World Ocean Database bottle data <https://www.ncei.noaa.gov/products/world-ocean-database>`_, bottle samples from 1900, read for your area a year at a time", "pH units", "Yes"
+   "Global", "Phosphate", "``wod``", "`World Ocean Database bottle data <https://www.ncei.noaa.gov/products/world-ocean-database>`_, bottle samples from 1900, read for your area a year at a time", "µmol/kg", "Yes"
+   "Global", "Silicate", "``wod``", "`World Ocean Database bottle data <https://www.ncei.noaa.gov/products/world-ocean-database>`_, bottle samples from 1900, read for your area a year at a time", "µmol/kg", "Yes"
    "Global", "Temperature", "``en4``", "`EN4.2.2 quality controlled profiles <https://www.metoffice.gov.uk/hadobs/en4/>`_, the whole ocean from 1900, a year at a time", "°C", "Yes"
    "Global", "Salinity", "``en4``", "`EN4.2.2 quality controlled profiles <https://www.metoffice.gov.uk/hadobs/en4/>`_, the whole ocean from 1900, a year at a time", "dimensionless", "Yes"
    "European", "Temperature", "``ices``", "`ICES Oceanographic database <https://ocean.ices.dk>`_, CTD profiles and bottle data", "°C", "Yes"
@@ -202,6 +210,16 @@ under EN4's years, and in a script with ``thinning``:
 
 ``thinning=False`` matches every profile and level. Each page of the report made from
 thinned profiles says, under its title, how they were thinned.
+
+**The World Ocean Database** (`Mishonov et al., 2024 <https://doi.org/10.25923/z885-h264>`_)
+is kept by NOAA's NCEI as one file a year for the whole ocean, of up to 680 MB. OceanVal
+reads its bottle data, and only the part of each year's file for your area: first every
+cast's position, date and number of samples (1 to 6 MB), then the samples of the casts in
+your area, about 5 to 35 seconds a year. A value is kept only if the database's flags for
+it, its depth and its cast's profile are all 0 (accepted). Bottle data reach the database
+years after they are taken, so there are few after 2017. Nutrients and oxygen are per
+kilogram, converted by the database from per litre with a density of 1.025 kg/l. In
+European seas much of it is ICES's too.
 
 .. _ices-data:
 

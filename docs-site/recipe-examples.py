@@ -575,6 +575,106 @@ oceanval.add_point_comparison(
 
 
 # ==========================================================================
+# Global - World Ocean Database bottle data
+# ==========================================================================
+
+# Total Alkalinity - World Ocean Database bottle data (https://www.ncei.noaa.gov/products/world-ocean-database)
+# recipe: 'wod'
+# Bottle samples, 1900 to the present (few since 2018), reported in micromoles per litre.
+# Only values whose WOD flags (the value's, its depth's and its cast's) are 0 are kept.
+# Each year is read for the model's area alone, from the file of the whole ocean.
+oceanval.add_point_comparison(
+    name="alkalinity",
+    model_variable="alkalinity",
+    recipe={"alkalinity": "wod"},
+    vertical=False,  # set True to validate the full water column
+)
+
+# Chlorophyll - World Ocean Database bottle data (https://www.ncei.noaa.gov/products/world-ocean-database)
+# recipe: 'wod'
+# Bottle samples, 1900 to the present (few since 2018), reported in micrograms per litre.
+# Only values whose WOD flags (the value's, its depth's and its cast's) are 0 are kept.
+# Each year is read for the model's area alone, from the file of the whole ocean.
+oceanval.add_point_comparison(
+    name="chlorophyll",
+    model_variable="chlorophyll",
+    recipe={"chlorophyll": "wod"},
+    vertical=False,  # set True to validate the full water column
+)
+
+# Dissolved inorganic carbon - World Ocean Database bottle data (https://www.ncei.noaa.gov/products/world-ocean-database)
+# recipe: 'wod'
+# Bottle samples, 1900 to the present (few since 2018), reported in millimoles per litre.
+# Only values whose WOD flags (the value's, its depth's and its cast's) are 0 are kept.
+# Each year is read for the model's area alone, from the file of the whole ocean.
+oceanval.add_point_comparison(
+    name="dic",
+    model_variable="dic",
+    recipe={"dic": "wod"},
+    vertical=False,  # set True to validate the full water column
+)
+
+# Nitrate - World Ocean Database bottle data (https://www.ncei.noaa.gov/products/world-ocean-database)
+# recipe: 'wod'
+# Bottle samples, 1900 to the present (few since 2018), reported in micromoles per kilogram.
+# Only values whose WOD flags (the value's, its depth's and its cast's) are 0 are kept.
+# Each year is read for the model's area alone, from the file of the whole ocean.
+oceanval.add_point_comparison(
+    name="nitrate",
+    model_variable="nitrate",
+    recipe={"nitrate": "wod"},
+    vertical=False,  # set True to validate the full water column
+)
+
+# Oxygen - World Ocean Database bottle data (https://www.ncei.noaa.gov/products/world-ocean-database)
+# recipe: 'wod'
+# Bottle samples, 1900 to the present (few since 2018), reported in micromoles per kilogram.
+# Only values whose WOD flags (the value's, its depth's and its cast's) are 0 are kept.
+# Each year is read for the model's area alone, from the file of the whole ocean.
+oceanval.add_point_comparison(
+    name="oxygen",
+    model_variable="oxygen",
+    recipe={"oxygen": "wod"},
+    vertical=False,  # set True to validate the full water column
+)
+
+# pH - World Ocean Database bottle data (https://www.ncei.noaa.gov/products/world-ocean-database)
+# recipe: 'wod'
+# Bottle samples, 1900 to the present (few since 2018), on the scale each was measured on.
+# Only values whose WOD flags (the value's, its depth's and its cast's) are 0 are kept.
+# Each year is read for the model's area alone, from the file of the whole ocean.
+oceanval.add_point_comparison(
+    name="ph",
+    model_variable="ph",
+    recipe={"ph": "wod"},
+    vertical=False,  # set True to validate the full water column
+)
+
+# Phosphate - World Ocean Database bottle data (https://www.ncei.noaa.gov/products/world-ocean-database)
+# recipe: 'wod'
+# Bottle samples, 1900 to the present (few since 2018), reported in micromoles per kilogram.
+# Only values whose WOD flags (the value's, its depth's and its cast's) are 0 are kept.
+# Each year is read for the model's area alone, from the file of the whole ocean.
+oceanval.add_point_comparison(
+    name="phosphate",
+    model_variable="phosphate",
+    recipe={"phosphate": "wod"},
+    vertical=False,  # set True to validate the full water column
+)
+
+# Silicate - World Ocean Database bottle data (https://www.ncei.noaa.gov/products/world-ocean-database)
+# recipe: 'wod'
+# Bottle samples, 1900 to the present (few since 2018), reported in micromoles per kilogram.
+# Only values whose WOD flags (the value's, its depth's and its cast's) are 0 are kept.
+# Each year is read for the model's area alone, from the file of the whole ocean.
+oceanval.add_point_comparison(
+    name="silicate",
+    model_variable="silicate",
+    recipe={"silicate": "wod"},
+    vertical=False,  # set True to validate the full water column
+)
+
+# ==========================================================================
 # European - ICES point observations
 # ==========================================================================
 

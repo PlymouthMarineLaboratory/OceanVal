@@ -42,6 +42,17 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   in a temp folder for the run (`ices._kept`, cleared by `data_store.start`), so variables from the same dataset share them.
   ICES's `parameterGroups` criterion (group = `codeP02` of `/api/Parameters`) cuts the download about 6x but is not used: store
   pieces hold every parameter and the server time did not fall.
+- **World Ocean Database bottle data** (`wod.py`, 2026-12-09): NCEI keeps WOD as one netCDF file a year per instrument
+  (`wod_osd_<year>.nc` for bottles, up to 680 MB, global). Its variables are contiguous and uncompressed and NCEI sends byte
+  ranges, so only the model's box is read: the year's index (per-cast lon/lat/time/row sizes and each 1-D variable's byte
+  offset, `dset.id.get_offset()`) through h5py on `wod.RemoteFile` (256 KB blocks: 1-4 s, 1-6 MB; netCDF-C's `#mode=bytes`
+  took 81 s), then the casts' runs of values, depths and flags with plain Range GETs (`_ByBytes`, 8 at once, runs within 64 KB
+  joined; no lock held while waiting). A server without ranges, or a chunked/compressed variable, downloads the year whole
+  (`read_local`, h5py slicing). Pieces: `kind="wod"`, `dataset="wod"`, variable x year x snapped box, the rows kept
+  (`POINT_COLUMNS`), by `data_store.wod`, which shares `_by_year` with `data_store.ices`. `wod.download_years` reads a year's
+  file once for every variable asked for in it. A year without a file (404: no bottle data, e.g. 2026) is an empty piece.
+  WOD is `LIVE` (NCEI rewrites past years' files as data arrive). Bottle data almost stop after 2017 (the 2020-2025 files
+  are 1-2 MB), so the recipe is opt-in (`OPT_IN_POINT_RECIPES`), as EN4 is.
 
 ### The data store page and Expand (`oceanval/store_view.py`, `store_expand.py`)
 
@@ -55,7 +66,7 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   year range (year-based datasets, and the decades of WOA23 temperature/salinity), lon-lat extent (not GLODAP or Hansell, kept whole), water column Yes/No (WOA23 only: `all`/`top`).
   `store_expand.check` validates the form, `store_expand.run` fetches **with the arguments a matchup gives**, through `data_store.gridded(..., store_only=True, on_piece=)` and
   `data_store.ices(..., store_only=True, on_piece=)` (nothing opened or read back; they return counts; a callback that raises never stops the work), with the use mode forced to
-  "always" (what is held is not downloaded again), so areas widen, levels replace only as a matchup's do, and `top` never downgrades `all`. It runs in a killable child (`app_child expand <json>`,
+  "always" (what is held is not downloaded again; `data_store.wod` for WOD, one item for every WOD variable), so areas widen, levels replace only as a matchup's do, and `top` never downgrades `all`. It runs in a killable child (`app_child expand <json>`,
   news by `prompts.tell` `{"kind": "expand", ...}`), **in the background and one job at a time** (`App._store_jobs`, `state()["store_expand"]["jobs"]`, routes
   `/api/store_expand`, `_cancel`, `_clear`): a circle turns beside the button while any is queued/working, the form closes on submit so another can be asked for, a working job
   counts in `_busy()` (closing the browser does not kill it), Restart and quit stop every job (`_drop_store_expand`), and what was downloaded stays. Tests: `tests/test_store_expand.py`.
@@ -66,7 +77,7 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   `data_store.DOMAINS` for NSBC, its grid's outer cell centres) and, for WOA23, with `levels == "all"`. A 1° global fetch is `box == GLOBAL` (`_widen`). Units:
   `find_recipe`'s files (every decade's for WOA23 T/S; OCCCI's 1998-2024 list), or for `BY_YEAR` every year of the catalogue `range`, an open end being
   **last year** (`_last_full_year`; the year now is never kept), from 1982 for OISST (`_FIRST_KEPT`: 1981 has 4 months). Kept-whole datasets (GLODAPv3, Hansell,
-  and the plain files SOCAT, MPI-SOM, COPEPOD, GLODAP) are complete once held. **ICES is never complete** (`LIVE`: past years keep gaining data). Complete rows are
+  and the plain files SOCAT, MPI-SOM, COPEPOD, GLODAP) are complete once held. **ICES and WOD are never complete** (`LIVE`: past years keep gaining data). Complete rows are
   "complete" and cannot be picked in Expand multiple variables, and `App.store_expand` refuses a request of complete datasets alone.
 - **Complete means no download, for any model area** (2026-11-16, a global model re-downloaded NSBC that the page called Complete): the lookup
   (`gridded`'s `_covering`) needs the held piece's box to contain the model's box, but the page needs only the dataset's `DOMAINS`. So `gridded` cuts the

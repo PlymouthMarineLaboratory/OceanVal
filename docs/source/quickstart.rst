@@ -120,7 +120,7 @@ as everything you entered in the window is then discarded (a run in progress is 
 from a clean slate. Your Preferences, your own recipes in ``.oceanvalrc`` and the simulations OceanVal remembers are kept.
 
 The **data store** is a folder for keeping the built-in observational data that is downloaded
-(WOA23, OC-CCI, NSBC, COBE2, OISST, CoralTemp, OSTIA, NSIDC, GLODAP, Hansell and ICES), so later matchups need not download it again.
+(WOA23, OC-CCI, NSBC, COBE2, OISST, CoralTemp, OSTIA, NSIDC, GLODAP, Hansell, ICES and the World Ocean Database), so later matchups need not download it again.
 Your own data is never kept in it. The folder must already exist: OceanVal keeps everything in an
 ``oceanval_datastore`` folder it makes inside it, and never writes or removes anything outside
 that. Choose a disk with a reasonable amount of free space, as the store can come to several GB.
@@ -128,7 +128,7 @@ Choose **Always use data from your data store, if available** to download only w
 have, or **Only use the data store when download fails** to download everything each time (and
 keep it), using what is kept only for what cannot be downloaded. The store keeps track of the
 area and years of what it has: gridded data is kept for the model's area, rounded out to whole
-degrees (the whole globe for a model covering 90% of it), ICES data a year at a time, and a
+degrees (the whole globe for a model covering 90% of it), ICES and World Ocean Database data a year at a time, and a
 matchup inside what is kept takes it from the store. The setting is used by every matchup,
 including those run from Python; ``matchup(..., data_store=False)`` leaves it out for one run.
 **Run a check on the data store** looks for data held twice, files that are missing or not the
@@ -146,8 +146,8 @@ downloaded again), in the background, one request at a time; a circle turns besi
 while any is going, and you can ask for another straight away. A dataset the store holds all of
 (every year or file it has, its whole area and, for World Ocean Atlas 2023, the water column)
 shows **Complete** in place of Expand, and one whose years are all held says **All years** under
-them. A dataset that runs to the present needs every year up to last year. ICES is never complete,
-as its past years keep gaining observations.
+them. A dataset that runs to the present needs every year up to last year. ICES and the World Ocean
+Database are never complete, as their past years keep gaining observations.
 
 The script it runs is written first, to ``matchup.py`` (``matchup1.py``, ``matchup2.py`` and so on if that file exists already), so you can read it
 and run it again later. Every step is described on the website, in

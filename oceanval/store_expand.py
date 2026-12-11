@@ -3,7 +3,7 @@ store page.
 
 What is asked for is a set of built-in datasets, a range of years, an area
 and whether to keep the water column. It is fetched by data_store.gridded,
-data_store.ices and data_store.glodapv3 with the arguments a matchup gives them, so the store grows by
+data_store.ices, data_store.wod and data_store.glodapv3 with the arguments a matchup gives them, so the store grows by
 the same rules (areas are widened to cover what is held, a piece is replaced
 only by one that covers it, what is held is not downloaded again).
 
@@ -20,7 +20,7 @@ from oceanval.parsers import find_recipe
 from oceanval.recipes_gui import _check_pair, check_limits
 
 # the datasets kept a year at a time, or by the files of a year
-YEARLY = ("cobe2", "oisst", "coraltemp", "ostia", "occci", "ices")
+YEARLY = ("cobe2", "oisst", "coraltemp", "ostia", "occci", "ices", "wod")
 # whose files have levels, so that only the top may be kept (as a matchup does)
 LEVELLED = ("woa23",)
 # a plain file, which is downloaded and kept whole, whatever the area: the
@@ -200,7 +200,7 @@ def run(datasets, years, lon_lim, lat_lim, levels, builtin=None, progress=None):
     elif any(not needs_area(x["recipe"]) for x in datasets):
         box = tuple(data_store.GLOBAL)
 
-    items, codes, glodapv3, hansell_names, nsbs_names, iron_names = [], {}, [], [], [], []
+    items, codes, glodapv3, hansell_names, nsbs_names, iron_names, wod_names = [], {}, [], [], [], [], []
     for each in datasets:
         name, recipe = each["name"], each["recipe"]
         if recipe == "ices":
@@ -213,6 +213,10 @@ def run(datasets, years, lon_lim, lat_lim, levels, builtin=None, progress=None):
             continue
         if recipe == "hansell":
             hansell_names.append(name)
+            continue
+        if recipe == "wod":
+            # each year's file is read once for all of them
+            wod_names.append(name)
             continue
         if recipe == "nsbs":
             nsbs_names.append(name)
@@ -236,6 +240,10 @@ def run(datasets, years, lon_lim, lat_lim, levels, builtin=None, progress=None):
 
         items.append({"key": "glodapv3", "label": "GLODAPv3 bottle data (every variable)",
                       "glodapv3": glodapv3, "total": len(VARIABLES), "jobs": []})
+    if wod_names:
+        n = (years[1] - years[0] + 1) if years else 0
+        items.append({"key": "wod", "label": "World Ocean Database bottle data", "wod": wod_names,
+                      "total": n * len(wod_names), "jobs": []})
     if hansell_names:
         from oceanval.hansell import VARIABLES as HANSELL_VARIABLES
 
@@ -292,6 +300,13 @@ def run(datasets, years, lon_lim, lat_lim, levels, builtin=None, progress=None):
                 if counts is None:
                     raise ValueError("The data store could not be used for it.")
                 failed += counts["failed"]
+            elif "wod" in item:
+                counts = data_store.wod(
+                    item["wod"], years[0], years[1], box[:2], box[2:], _wod_download(),
+                    store_only=True, on_piece=on_piece,
+                )
+                if counts is None:
+                    raise ValueError("The data store could not keep that area.")
             elif "hansell" in item:
                 counts = data_store.hansell(
                     item["hansell"], _hansell_download(), store_only=True, on_piece=on_piece,
@@ -366,6 +381,12 @@ def _glodapv3_download():
     from oceanval import glodap
 
     return glodap.download_all
+
+
+def _wod_download():
+    from oceanval import wod
+
+    return wod.download_years
 
 
 def _hansell_download():
