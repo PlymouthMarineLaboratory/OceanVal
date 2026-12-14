@@ -49,7 +49,29 @@ The rule's point is kept, and must be:
   has blown up. They are left out of the numbers and counted with the values that are not finite (eORCA1's first monthly
   file has 1e34 in 2,918 cells of `zos`, whose `_FillValue` is 1e20).
 
-Raw FVCOM output is refused for now (`monitor_forms.streams_of`).
+**Raw FVCOM output** (2026-12-14) is read the same way, on its mesh, with no nctoolkit (`open_fvcom` would convert every
+value): h5py reads a time step of a variable on its nodes or elements as it reads NEMO's (aqua_v16: one chunk of 24
+layers × 39,318 nodes a step, 0.06 to 0.75 s cold on NFS), and every node or element counts the same in the mean, as cells
+do. What is FVCOM's own:
+
+- The surface: FVCOM's `siglay`/`siglev` coordinate is 2-D (`siglay(siglay, node)`, positive up, about −0.02 at the
+  surface to −0.98), so `_surface_end` compares the means of its first and last levels. Raw FVCOM output with no sigma
+  coordinate (`_is_raw_fvcom`: on `node`/`nele`, with `nv`) has its first layer at the surface, as FVCOM writes it.
+  `tests/test_monitor_read.py::TestRawFVCOMOutput` checks it upside down too.
+- The times: FVCOM's `time` is 32-bit (a few minutes out for hourly output), so `_fvcom_days` reads `Itime` + `Itime2`.
+- **Drying nodes** (the user's choice, 2026-12-14): FVCOM-ERSEM writes its fill (−2e20) at a dry node, and a mean over
+  a time a node was partly dry has the fill averaged into it (aqua_v16: 15 nodes of 3 m on the Brittany coast, means of
+  −7e17 to −1.3e19 in `O3_fair`, `O2_AOU`, `O2_eO2mO2`, which made three variables "running away"). In raw FVCOM output a
+  value of the sign of a declared fill of `HUGE` or more and at least `FILL_SHARE` (1e-9) of its size is left out as
+  missing (`_valid(..., averaged=True)`): not a cell with a value, not counted as not finite. A fill of a size a value
+  can have (−999) is not shared, and output that is not raw FVCOM is not touched.
+  `tests/test_monitor_read.py::TestFVCOMDryingNodes`.
+- A sum or formula must have its parts on the same part of the mesh and the same levels (`sim_monitor.same_place_on_mesh`,
+  at `locate`).
+
+**0 is a value in raw FVCOM output**, FVCOM-ERSEM included (the user's choice, 2026-12-14: its mesh is all water, and
+aqua_v16 has real zeros of `P1_Chl`): `ersem_output` leaves FVCOM streams out, and the window fills 0 only for NEMO-ERSEM
+files (`monitor_app._monitor_ersem`).
 
 ## What is kept, and what is read again
 
@@ -65,7 +87,7 @@ Raw FVCOM output is refused for now (`monitor_forms.streams_of`).
 **Missing values**: the files' own, plus `as_missing`. Left out, **0 is treated as missing in NEMO-ERSEM output** (the
 user's rule, 2026-12-11: ERSEM writes 0 on land and below the sea bed, so its minima would all be 0, and validate and
 Analyze assume the same): `locate` sets it when `ersem_output(found)` (`recipes_gui.is_likely_nemo_ersem` over the
-streams' variable names), and `monitor()` says so. It is part of each variable's definition, so it changes what is cached.
+variable names of the streams that are not raw FVCOM), and `monitor()` says so. It is part of each variable's definition, so it changes what is cached.
 
 A variable is read from the **coarsest set of files holding it** (monthly means, where there are any) unless `files` names
 another (`choose_stream`; a set with far fewer files than the others, a single leftover file, is passed over:

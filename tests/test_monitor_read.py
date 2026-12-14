@@ -424,6 +424,178 @@ class TestOutputLikeGETMs:
         assert found == self.numbers(three_ways["right_way"])[1]
 
 
+# the days of 2012-01-01 since 1858-11-17, FVCOM's modified Julian day
+MJD_2012 = 55927
+
+
+def fvcom_like(path, temp, siglay=None, hours=None, fill=None, mesh=True):
+    """A file laid out as raw FVCOM output: temp on (time, siglay, node), with
+    the mesh's triangles (nv, unless not mesh) and FVCOM's times (a 32-bit
+    time, Itime and Itime2), a time step an hour apart from 2012-01-01 if
+    hours, else a day. siglay is (siglay, node), positive up, as FVCOM writes
+    it; None leaves it out. fill is temp's _FillValue, if it has one."""
+    steps, layers, nodes = temp.shape
+    offsets = np.arange(steps) / 24.0 if hours else np.arange(steps, dtype="f8")
+    with netCDF4.Dataset(path, "w") as ds:
+        for name, size in (("node", nodes), ("nele", 1), ("three", 3), ("siglay", layers), ("time", None)):
+            ds.createDimension(name, size)
+        if mesh:
+            ds.createVariable("nv", "i4", ("three", "nele"))[:] = [[1], [2], [3]]
+        if siglay is not None:
+            coordinate = ds.createVariable("siglay", "f4", ("siglay", "node"))
+            coordinate.positive = "up"
+            coordinate[:] = np.repeat(np.asarray(siglay, dtype="f4")[:, None], nodes, axis=1)
+        time = ds.createVariable("time", "f4", ("time",))
+        time.units = "days since 1858-11-17 00:00:00"
+        time[:] = MJD_2012 + offsets
+        itime = ds.createVariable("Itime", "i4", ("time",))
+        itime.units = "days since 1858-11-17 00:00:00"
+        itime[:] = MJD_2012 + np.floor(offsets)
+        itime2 = ds.createVariable("Itime2", "i4", ("time",))
+        itime2.units = "msec since 00:00:00"
+        itime2[:] = np.round((offsets - np.floor(offsets)) * 86_400_000)
+        variable = ds.createVariable("temp", "f4", ("time", "siglay", "node"), fill_value=fill)
+        variable.set_auto_maskandscale(False)
+        variable.units = "degrees_C"
+        variable[:] = temp.astype("f4")
+    return str(path)
+
+
+@pytest.fixture(scope="module")
+def fvcom(tmp_path_factory):
+    """A file of raw FVCOM output, as tests/viewer_simulations.fvcom_file writes it"""
+    from viewer_simulations import fvcom_file
+
+    return fvcom_file(str(tmp_path_factory.mktemp("monitor_fvcom") / "estuary_0001.nc"), n_times=3)
+
+
+class TestRawFVCOMOutput:
+    """FVCOM's own layout (tests/viewer_simulations.fvcom_file): values on the
+    nodes or elements of its mesh, sigma layers on a 2-D coordinate whose first
+    is the surface, its times; and the same turned upside down"""
+
+    def test_the_first_sigma_layer_is_the_surface(self, fvcom):
+        assert monitor_read.surface_plan(fvcom, ["temp"], 5) == [monitor_read.LEVEL, 0]
+        assert monitor_read.surface_plan(fvcom, ["u"], 5) == [monitor_read.LEVEL, 0]
+        assert monitor_read.surface_plan(fvcom, ["zeta"], 1) is None
+
+    @pytest.mark.parametrize("name, levels", [("temp", 5), ("u", 5), ("zeta", 1)])
+    def test_the_nodes_and_elements_as_numpy_gives_them(self, fvcom, name, levels):
+        """Every node or element counts the same in the surface mean"""
+        with netCDF4.Dataset(fvcom) as ds:
+            values = np.asarray(ds[name][:], dtype="f8")
+        plan = monitor_read.surface_plan(fvcom, [name], levels)
+
+        rows = rows_of(fvcom, [name], levels=levels, surface=plan)
+
+        assert len(rows) == 3
+        for row, step in zip(rows, values):
+            assert row["mean"] == pytest.approx(float(np.mean(step[0] if levels > 1 else step)), rel=1e-12)
+            assert (row["min"], row["max"]) == (float(step.min()), float(step.max()))
+            assert (row["cells"], row["nonfinite"]) == (step.size, 0)
+        assert [row["time"] for row in rows] == ["2012-01-01T00:00:00", "2012-01-02T00:00:00", "2012-01-03T00:00:00"]
+
+    def test_upside_down_gives_the_same(self, tmp_path):
+        """A sigma axis from the bottom (the layers and their coordinate both
+        turned over) has its surface at the end"""
+        temp = np.random.default_rng(3).normal(10.0, 2.0, (3, 4, 6))
+        siglay = np.array([-0.125, -0.375, -0.625, -0.875])
+        right_way = fvcom_like(tmp_path / "right.nc", temp, siglay)
+        upside_down = fvcom_like(tmp_path / "up.nc", temp[:, ::-1], siglay[::-1])
+
+        plan = monitor_read.surface_plan(upside_down, ["temp"], 4)
+
+        assert monitor_read.surface_plan(right_way, ["temp"], 4) == [monitor_read.LEVEL, 0]
+        assert plan == [monitor_read.LEVEL, 3]
+        found = rows_of(upside_down, ["temp"], levels=4, surface=plan)
+        assert found == rows_of(right_way, ["temp"], levels=4)
+        assert found[1]["mean"] == pytest.approx(float(np.mean(temp[1, 0].astype("f4").astype("f8"))), rel=1e-12)
+
+    def test_with_no_sigma_coordinate_its_first_layer_is_the_surface(self, tmp_path):
+        """As FVCOM writes them; a file not on a mesh that says nothing is still refused"""
+        path = fvcom_like(tmp_path / "t.nc", np.ones((2, 3, 4)))
+
+        assert monitor_read.surface_plan(path, ["temp"], 3) == [monitor_read.LEVEL, 0]
+
+    def test_times_more_often_than_daily_are_read_exactly(self, tmp_path):
+        """FVCOM's 32-bit time is minutes out; its Itime and Itime2 are not"""
+        path = fvcom_like(tmp_path / "t.nc", np.ones((3, 2, 4)), [-0.25, -0.75], hours=True)
+        import cftime
+
+        out = cftime.num2date(float(np.float32(MJD_2012 + 1 / 24)), "days since 1858-11-17 00:00:00")
+
+        rows = rows_of(path, ["temp"], levels=2)
+
+        assert [row["time"] for row in rows] == ["2012-01-01T00:00:00", "2012-01-01T01:00:00", "2012-01-01T02:00:00"]
+        assert (out.hour, out.minute) != (1, 0)
+
+
+def dried(fill=-2e20):
+    """temp on (time, layer, node), with nodes 1 and 2 dry for 4% of the second
+    mean and node 3 for 6.6% of the third, as FVCOM-ERSEM averages its fill
+    into them (aqua_v16's 3 m nodes), whole columns; and where those are."""
+    temp = np.random.default_rng(5).normal(10.0, 2.0, (3, 4, 6))
+    dry = np.zeros(temp.shape, dtype=bool)
+    dry[1, :, 1:3] = True
+    dry[2, :, 3] = True
+    temp[1, :, 1:3] = fill * 0.04 + 0.96 * temp[1, :, 1:3]
+    temp[2, :, 3] = fill * 0.066 + 0.934 * temp[2, :, 3]
+    return temp, dry
+
+
+class TestFVCOMDryingNodes:
+    """A node dry for part of a mean has FVCOM's fill value averaged into it:
+    left out as missing in raw FVCOM output (the user's choice, 2026-12-14)"""
+
+    SIGLAY = [-0.125, -0.375, -0.625, -0.875]
+
+    def test_a_mean_with_the_fill_averaged_into_it_is_left_out(self, tmp_path):
+        temp, dry = dried()
+        path = fvcom_like(tmp_path / "t.nc", temp, self.SIGLAY, fill=-2e20)
+
+        plan = monitor_read.surface_plan(path, ["temp"], 4)
+        rows = rows_of(path, ["temp"], levels=4, surface=plan)
+
+        assert plan == [monitor_read.LEVEL, 0]
+        written = np.where(dry, np.nan, temp.astype("f4").astype("f8"))
+        for row, step in zip(rows, written):
+            assert row["mean"] == pytest.approx(float(np.nanmean(step[0])), rel=1e-12)
+            assert (row["min"], row["max"]) == (float(np.nanmin(step)), float(np.nanmax(step)))
+            assert (row["cells"], row["nonfinite"]) == (int(np.count_nonzero(~np.isnan(step))), 0)
+        assert [row["cells"] for row in rows] == [24, 16, 20]
+
+    def test_only_in_raw_fvcom_output(self, tmp_path):
+        """The same file without FVCOM's mesh: the means are values, or too large to be"""
+        temp, _ = dried()
+        path = fvcom_like(tmp_path / "t.nc", temp, self.SIGLAY, fill=-2e20, mesh=False)
+
+        rows = rows_of(path, ["temp"], levels=4)
+
+        assert rows[1]["min"] == float(np.float32(temp[1, :, 1:3].min()))
+        # 6.6% of -2e20 is more than HUGE: not finite, not missing
+        assert (rows[2]["cells"], rows[2]["nonfinite"]) == (24, 4)
+
+    def test_a_fill_of_a_size_a_value_can_have_is_not_shared(self, tmp_path):
+        """-999 averaged into a mean cannot be told from a value"""
+        temp, _ = dried(fill=-999.0)
+        path = fvcom_like(tmp_path / "t.nc", temp, self.SIGLAY, fill=-999.0)
+
+        rows = rows_of(path, ["temp"], levels=4)
+
+        assert [row["cells"] for row in rows] == [24, 24, 24]
+        assert rows[1]["min"] == float(np.float32(temp[1, :, 1:3].min()))
+
+    def test_in_a_sum(self, tmp_path):
+        """A cell dry in a part of a sum is missing in the sum"""
+        temp, dry = dried()
+        path = fvcom_like(tmp_path / "t.nc", temp, self.SIGLAY, fill=-2e20)
+
+        rows = rows_of(path, ["temp"], tree=model_expr.tree("temp+temp"), levels=4)
+
+        assert [row["cells"] for row in rows] == [24, 16, 20]
+        assert rows[1]["min"] == pytest.approx(2 * float(np.nanmin(np.where(dry, np.nan, temp.astype("f4"))[1])))
+
+
 class TestOnlyATimeStepIsEverHeld:
     def test_the_values_are_read_a_time_step_at_a_time(self, tmp_path, monkeypatch):
         path = write(tmp_path / "t.nc", {"votemper": ocean(), "vosaline": ocean(3)})

@@ -249,9 +249,13 @@ def streams_holding(model_variable, found):
     many}]. Raises ValueError as oceanval.analysis.place does."""
     from oceanval import analysis
 
-    holding = [stream for stream in analysis.place(model_variable, found) if not stream.get("fvcom")]
+    holding = analysis.place(model_variable, found)
     rows = [
-        {"pattern": stream["pattern"], "time_res": analysis.stream_time_res(stream["files"]), "files": len(stream["files"])}
+        {
+            "pattern": stream["pattern"],
+            "time_res": analysis.stream_time_res(stream["files"], bool(stream.get("fvcom"))),
+            "files": len(stream["files"]),
+        }
         for stream in holding
     ]
     return sorted(
@@ -284,20 +288,19 @@ def locate(rows, sim_dir, n_dirs_down, exclude=None, require=None, as_missing=No
 
     def time_res_of(stream):
         if stream["pattern"] not in resolutions:
-            resolutions[stream["pattern"]] = analysis.stream_time_res(stream["files"])
+            resolutions[stream["pattern"]] = analysis.stream_time_res(stream["files"], bool(stream.get("fvcom")))
         return resolutions[stream["pattern"]]
 
     for row in rows:
         name = row["name"]
         try:
             holding = analysis.place(row["model_variable"], found)
-            if all(stream.get("fvcom") for stream in holding):
-                raise ValueError("it is in raw FVCOM output, which the monitor cannot read yet.")
-            holding = [stream for stream in holding if not stream.get("fvcom")]
             stream, resolution = choose_stream(holding, row.get("files_asked"), time_res_of)
             about = analysis.describe_variable(row["model_variable"], stream)
             parts = analysis.model_variable_names(row["model_variable"])
             alone = model_expr.kind(row["model_variable"]) == model_expr.NAME
+            if stream.get("fvcom") and len(parts) > 1:
+                same_place_on_mesh(stream["files"][0], parts)
             row.update(
                 pattern=stream["pattern"],
                 time_res=resolution,
@@ -316,12 +319,32 @@ def locate(rows, sim_dir, n_dirs_down, exclude=None, require=None, as_missing=No
     return rows
 
 
+def same_place_on_mesh(path, parts):
+    """Check that the model variables parts, of a sum or formula in the raw
+    FVCOM file at path, are on the same part of its mesh (its nodes or its
+    elements) and on the same vertical dimension (its sigma layers, its sigma
+    levels, or none), as the monitor works them out cell by cell. Raises
+    ValueError if not."""
+    from oceanval import fvcom
+
+    fvcom.location(path, parts)
+    vertical = fvcom.vertical(path, parts)
+    if len(set(vertical.values())) > 1:
+        said = {fvcom.SIGLAY: "the sigma layers", fvcom.SIGLEV: "the sigma levels", None: "no vertical dimension"}
+        raise ValueError(
+            " and ".join(f"{name} ({said[dim]})" for name, dim in vertical.items())
+            + " are not all on the same levels of the FVCOM mesh, so cannot be used together."
+        )
+
+
 def ersem_output(found):
     """Whether the streams found (see oceanval.analysis.streams) are NEMO-ERSEM
-    output, which has 0 where there is no water."""
+    output, which has 0 where there is no water. Raw FVCOM output is left out
+    of it: every cell of its mesh is water, so an ERSEM 0 in it is a value (the
+    user's choice, 2026-12-14)."""
     from oceanval.recipes_gui import is_likely_nemo_ersem
 
-    return is_likely_nemo_ersem({name for stream in found for name in stream["variables"]})
+    return is_likely_nemo_ersem({name for stream in found if not stream.get("fvcom") for name in stream["variables"]})
 
 
 def attach_bounds(rows, given=None):
@@ -802,8 +825,9 @@ def monitor(
     Monitor a simulation as it runs, to see whether it is running away.
 
     For each variable, and each time step of the output files holding it, the
-    mean of the surface (every cell counting the same: cell areas are not
-    used, for speed) and the minimum and maximum over every level and cell are
+    mean of the surface (every cell counting the same, or every node or element
+    of a raw FVCOM mesh: cell areas are not used, for speed) and the minimum and
+    maximum over every level and cell are
     kept, checked, and plotted in an HTML report with a summary of the variables
     that look to be running away. Each file is read once, when the simulation
     has finished writing it; what is read is kept in
@@ -839,7 +863,10 @@ def monitor(
         A value, or a [minimum, maximum] range, treated as missing, as well as
         the files' own missing values (e.g. 0 for a model that writes 0 on land).
         Left out, 0 is treated as missing in NEMO-ERSEM output, which writes 0
-        on land and below the sea bed. Values of 1e19 or more in size are always left out: they are missing
+        on land and below the sea bed, but not in raw FVCOM output (FVCOM-ERSEM
+        included), whose every cell is water; there, a mean with FVCOM's fill
+        value averaged into it (a node dry for part of the time) is left out
+        instead. Values of 1e19 or more in size are always left out: they are missing
         values a file does not declare, or numbers that have blown up, and are
         counted with the values that are not finite.
     interval : float

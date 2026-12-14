@@ -79,9 +79,7 @@ def streams_of(model_variable, streams, resolutions):
     oceanval.analysis.streams found, resolutions the time resolution of each
     by its pattern. Raises ValueError, as oceanval.analysis.place does, if the
     simulation does not hold the variable."""
-    holding = [stream for stream in analysis.place(model_variable, streams) if not stream.get("fvcom")]
-    if not holding:
-        raise ValueError("it is in raw FVCOM output, which the monitor cannot read yet.")
+    holding = analysis.place(model_variable, streams)
     rows = sorted(
         (
             {

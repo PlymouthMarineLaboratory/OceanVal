@@ -343,6 +343,40 @@ class TestTheMissingValue:
         assert (shown["form"]["missing_from"], shown["form"]["missing_to"]) == ("-999", "-999")
         assert not shown["missing_probed"]
 
+    @pytest.mark.parametrize("fvcom", [False, True])
+    def test_zero_for_nemo_ersem_output_not_for_raw_fvcom(self, app, tmp_path, no_probe, fvcom):
+        """NEMO-ERSEM writes 0 on land and below the sea bed; FVCOM's mesh is all water, so its zeros are values"""
+        import netCDF4
+        import numpy as np
+        from oceanval.recipes_gui import ERSEM_VARIABLES
+        from test_monitor import monthly_path, write_file
+        from viewer_simulations import fvcom_file
+
+        names = ["N3_n", *sorted(ERSEM_VARIABLES - {"N3_n"})[:21]]
+        for month in (1, 2):
+            if fvcom:
+                folder = tmp_path / "ersem" / "2012" / f"{month:02d}"
+                folder.mkdir(parents=True)
+                path = fvcom_file(str(folder / f"estuary_2012{month:02d}.nc"), first_day=31 * (month - 1))
+                with netCDF4.Dataset(path, "a") as ds:
+                    for name in names:
+                        variable = ds.createVariable(name, "f4", ("time", "siglay", "node"))
+                        variable.units = "mmol N/m^3"
+                        variable[:] = np.full(variable.shape, 5.0)
+            else:
+                write_file(monthly_path(str(tmp_path / "ersem"), 2000, month), 2000, month, (15,), variables=names)
+        rows = [{"name": "Nitrate", "model_variable": "N3_n", "files": ""}]
+
+        to_variables(app, "ersem")
+        assert post(app, "/api/monitor_variables", {"rows": rows}) == (200, {"ok": True})
+        sent = [{"name": row["name"], "low": row["low"], "high": row["high"]} for row in monitor(app)["bounds_rows"]]
+        assert post(app, "/api/monitor_bounds", {"bounds": sent, "confirmed": True}) == (200, {"ok": True})
+        wait_for(lambda: not app.monitor_missing_probing)
+
+        shown = monitor(app)
+        assert (shown["form"]["missing_from"], shown["form"]["missing_to"]) == (("", "") if fvcom else ("0", "0"))
+        assert shown["nemo_ersem"] is not fvcom
+
 
 @pytest.mark.history_question
 class TestTheLastPage:

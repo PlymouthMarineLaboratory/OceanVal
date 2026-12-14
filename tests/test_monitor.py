@@ -212,6 +212,77 @@ class TestWhatIsKept:
             assert kept(folder, "nitrate")["min"].min() == 0
         assert kept(given, "nitrate")["min"].min() == 0
 
+
+@pytest.fixture(scope="module")
+def estuary(tmp_path_factory):
+    """Two months of daily raw FVCOM output (tests/viewer_simulations.fvcom_months)"""
+    from viewer_simulations import fvcom_months
+
+    return fvcom_months(str(tmp_path_factory.mktemp("estuary") / "sim"), months=((2012, 1), (2012, 2)))
+
+
+class TestRawFVCOMOutput:
+    """Raw FVCOM output (tests/viewer_simulations.fvcom_months): read on its
+    mesh, every node or element counting the same, its first sigma layer the
+    surface; the numbers expected are read with netCDF4"""
+
+    def test_the_nodes_and_elements_of_each_time_step(self, estuary, tmp_path):
+        folder = run(
+            estuary, tmp_path / "out", n_dirs_down=1,
+            variables={"Temperature": "temp", "Eastward velocity": "u", "Sea surface height": "zeta"},
+        )
+
+        info = sim_monitor.load(folder)
+        assert [one["key"] for one in info["variables"]] == ["temperature", "eastward_velocity", "sea_surface_height"]
+        assert info["as_missing"] is None
+        for key, name in (("temperature", "temp"), ("eastward_velocity", "u"), ("sea_surface_height", "zeta")):
+            frame = kept(folder, key)
+            assert len(frame) == 31 + 29
+            for month in (1, 2):
+                path = os.path.join(estuary, "2012", f"estuary_2012{month:02d}.nc")
+                with netCDF4.Dataset(path) as ds:
+                    values = np.asarray(ds[name][:], dtype="f8")
+                rows = frame[frame["file"] == os.path.join("2012", os.path.basename(path))]
+                assert list(rows["time"][:2]) == [f"2012-{month:02d}-01T00:00:00", f"2012-{month:02d}-02T00:00:00"]
+                for row, step in zip(rows.itertuples(), values):
+                    surface = step[0] if step.ndim == 2 else step
+                    assert row.mean == pytest.approx(float(np.mean(surface)))
+                    assert (row.min, row.max) == (float(step.min()), float(step.max()))
+
+    @pytest.mark.parametrize(
+        "model_variable, said",
+        [
+            ("temp+u", "Both: temp and u are not all on the same part of the FVCOM mesh"),
+            ("temp+zeta", r"Both: temp \(the sigma layers\) and zeta \(no vertical dimension\) are not all on the same levels"),
+        ],
+    )
+    def test_a_sum_of_parts_on_different_parts_of_the_mesh_is_refused(self, estuary, tmp_path, model_variable, said):
+        with pytest.raises(ValueError, match=said):
+            run(estuary, tmp_path / "out", n_dirs_down=1, variables={"Both": model_variable})
+
+    def test_zeros_are_values_in_fvcom_ersem_output(self, tmp_path):
+        """Every cell of FVCOM's mesh is water, so an ERSEM 0 in it is a value (the user's choice, 2026-12-14)"""
+        from oceanval.recipes_gui import ERSEM_VARIABLES
+        from viewer_simulations import fvcom_file
+
+        (tmp_path / "sim").mkdir()
+        path = fvcom_file(str(tmp_path / "sim" / "estuary_0001.nc"))
+        with netCDF4.Dataset(path, "a") as ds:
+            for name in ["N3_n", *sorted(ERSEM_VARIABLES - {"N3_n"})[:21]]:
+                variable = ds.createVariable(name, "f4", ("time", "siglay", "node"))
+                variable.units = "mmol N/m^3"
+                values = np.full(variable.shape, 5.0)
+                values[1, 2, 3] = 0.0
+                variable[:] = values
+
+        folder = run(str(tmp_path / "sim"), tmp_path / "out", n_dirs_down=0, variables={"Nitrate": "N3_n"})
+
+        assert sim_monitor.load(folder)["as_missing"] is None
+        assert kept(folder, "nitrate")["min"].min() == 0
+        streams = [{"pattern": "estuary_**.nc", "files": [path], "variables": dict.fromkeys(ERSEM_VARIABLES), "fvcom": True}]
+        assert not sim_monitor.ersem_output(streams)
+        assert sim_monitor.ersem_output([dict(streams[0], fvcom=False)])
+
     def test_the_bounds_of_the_literature_converted_your_own_and_none(self, sim, tmp_path):
         variables = {"Temperature": "votemper", "Salinity": "vosaline", "Mine": "zos"}
         folder = run(sim, tmp_path / "out", variables=variables, bounds={"Salinity": None, "Mine": (-0.05, 0.05)})

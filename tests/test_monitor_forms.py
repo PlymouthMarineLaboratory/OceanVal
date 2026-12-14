@@ -122,10 +122,18 @@ class TestTheFilesOfAVariable:
         with pytest.raises(ValueError, match="not in the same files"):
             monitor_forms.streams_of("votemper+N3_n", STREAMS, RESOLUTIONS)
 
-    def test_raw_fvcom_output_is_refused(self):
-        fvcom = [dict(stream("fvcom_**.nc", ["temp"]), fvcom=True)]
-        with pytest.raises(ValueError, match="raw FVCOM output"):
-            monitor_forms.streams_of("temp", fvcom, {})
+    def test_raw_fvcom_output_is_offered_coarsest_first(self):
+        daily = dict(stream("estuary_**_**.nc", ["temp", "zeta"], files=12), fvcom=True)
+        monthly = dict(stream("estuary_avg_**_**.nc", ["temp", "zeta"]), fvcom=True)
+
+        rows, default = monitor_forms.streams_of(
+            "temp", [daily, monthly], {daily["pattern"]: "1d", monthly["pattern"]: "monthly"}
+        )
+
+        assert [(one["pattern"], one["label"]) for one in rows] == [
+            ("estuary_avg_**_**.nc", "Monthly"), ("estuary_**_**.nc", "Daily"),
+        ]
+        assert default == "estuary_avg_**_**.nc"
 
 
 class TestTheRowsAreChecked:

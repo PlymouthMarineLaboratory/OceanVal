@@ -227,19 +227,26 @@ class MonitorSteps:
         except ValueError:
             return
         pattern = self.monitor_chosen["files"].get(name, default)
-        files = next((list(stream["files"]) for stream in found["streams"] if stream["pattern"] == pattern), [])
-        if not files:
+        stream = next((stream for stream in found["streams"] if stream["pattern"] == pattern), None)
+        if stream is None or not stream["files"]:
             return
         self._monitor_probe_number += 1
         self.monitor_missing_probing = True
         threading.Thread(
             target=self._monitor_probe_thread,
-            args=(self._monitor_probe_number, files, model_expr.names(model_variable)[0]),
+            args=(self._monitor_probe_number, list(stream["files"]), model_expr.names(model_variable)[0]),
+            kwargs={"ersem": self._monitor_ersem() and not stream.get("fvcom")},
             name="oceanval-monitor-missing",
             daemon=True,
         ).start()
 
-    def _monitor_probe_thread(self, number, files, name):
+    def _monitor_ersem(self):
+        """Whether the simulation is NEMO-ERSEM output, with 0 where there is
+        no water (raw FVCOM output is not: see sim_monitor.ersem_output)."""
+        found = self.analyze_found or {}
+        return bool(found.get("ersem")) and any(not stream.get("fvcom") for stream in found.get("streams") or [])
+
+    def _monitor_probe_thread(self, number, files, name, ersem=False):
         try:
             value = missing_probe.probe(files, name)
         except Exception:
@@ -253,8 +260,9 @@ class MonitorSteps:
                 return
             if value is not None:
                 self.monitor_form = dict(self.monitor_form, missing_from=str(value), missing_to=str(value))
-            elif (self.analyze_found or {}).get("ersem"):
-                # as in validate and Analyze, ERSEM output has zeros where there is no water
+            elif ersem:
+                # as in validate and Analyze, NEMO-ERSEM output has zeros where there is no water (raw
+                # FVCOM's mesh is all water, so its zeros are values: the user's choice, 2026-12-14)
                 self.monitor_form = dict(self.monitor_form, missing_from="0", missing_to="0")
             self.monitor_missing_probed = value is not None
             self._notify()
@@ -404,7 +412,7 @@ class MonitorSteps:
             "form": dict(self.monitor_form),
             "missing_probed": self.monitor_missing_probed,
             "missing_probing": self.monitor_missing_probing,
-            "nemo_ersem": bool((found or {}).get("ersem")),
+            "nemo_ersem": self._monitor_ersem(),
             "cpu_count": os.cpu_count(),
             "folder": sim_monitor.FOLDER,
             # a monitor in the directory already is carried on from
