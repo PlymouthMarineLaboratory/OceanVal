@@ -1,0 +1,3 @@
+file,variable,long_name,unit,nlevels
+amm7_1d_20030501_20030531_grid_T.nc,votemper,temperature,degC,51
+amm7_1d_20030501_20030531_ptrc_T.nc,N3_n,nitrate nitrogen,mmol N/m^3,51

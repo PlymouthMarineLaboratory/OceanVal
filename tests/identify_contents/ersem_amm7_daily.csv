@@ -1,0 +1,83 @@
+file,variable,long_name,unit,nlevels
+amm7_1d_19900101_19900131_O2_sat_bottom_T.nc,O2_sat_bottom,,,1
+amm7_1d_19900101_19900131_O2_sat_bottom_T.nc,e3t,,,1
+amm7_1d_19900101_19900131_grid_T.nc,votemper,sea_water_potential_temperature,degC,51
+amm7_1d_19900101_19900131_grid_T.nc,vosaline,sea_water_salinity,1e-3,51
+amm7_1d_19900101_19900131_grid_T.nc,nutracer,tracer vertical eddy diffusivity,m2/s,51
+amm7_1d_19900101_19900131_grid_T.nc,empmr,water_flux_into_sea_water,kg/m2/s,1
+amm7_1d_19900101_19900131_grid_T.nc,mldr10_1,Mixed Layer Depth (dsigma = 0.01 wrt 10m),m,1
+amm7_1d_19900101_19900131_grid_T.nc,qsr,surface_net_downward_shortwave_flux,W/m2,1
+amm7_1d_19900101_19900131_grid_T.nc,qt,surface_net_downward_total_heat_flux,W/m2,1
+amm7_1d_19900101_19900131_grid_T.nc,INP_rono3,riverine oxidised nitrogen input,mmol/m^3/s,51
+amm7_1d_19900101_19900131_grid_T.nc,INP_ronh4,riverine reduced nitrogen input,mmol/m^3/s,51
+amm7_1d_19900101_19900131_grid_T.nc,INP_rosio2,riverine silicate input,mmol/m^3/s,51
+amm7_1d_19900101_19900131_grid_T.nc,INP_rop,riverine phosphate input,mmol/m^3/s,51
+amm7_1d_19900101_19900131_grid_T.nc,INP_robioalk,riverine bioalkalinity input,umol/kg/s,51
+amm7_1d_19900101_19900131_grid_T.nc,INP_N3_flux,atmospheric deposition of oxidised nitrogen,mmol/m^2/s,1
+amm7_1d_19900101_19900131_grid_T.nc,INP_N4_flux,atmospheric deposition of reduced nitrogen,mmol/m^2/s,1
+amm7_1d_19900101_19900131_grid_T.nc,INP_gelbstoff_absorption_satellite,background gelbstoff absoprtion,1/m,1
+amm7_1d_19900101_19900131_grid_T.nc,e3t,T-cell thickness,m,51
+amm7_1d_19900101_19900131_grid_U.nc,uoce,sea_water_x_velocity,m/s,51
+amm7_1d_19900101_19900131_grid_U.nc,tauuo,surface_downward_x_stress,N/m2,1
+amm7_1d_19900101_19900131_grid_V.nc,voce,sea_water_y_velocity,m/s,51
+amm7_1d_19900101_19900131_grid_V.nc,tauvo,surface_downward_y_stress,N/m2,1
+amm7_1d_19900101_19900131_grid_W.nc,woce,ocean vertical velocity,m/s,51
+amm7_1d_19900101_19900131_ptrc_T.nc,N1_p,phosphate phosphorus,mmol P/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,N3_n,nitrate nitrogen,mmol N/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,N4_n,ammonium nitrogen,mmol N/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,N5_s,silicate silicate,mmol Si/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,O3_c,carbonate total dissolved inorganic carbon,mmol C/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,O3_TA,carbonate total alkalinity,umol/kg,51
+amm7_1d_19900101_19900131_ptrc_T.nc,O3_pH,carbonate pH on total scale,-,51
+amm7_1d_19900101_19900131_ptrc_T.nc,O3_pCO2,carbonate partial pressure of CO2,1e-6,51
+amm7_1d_19900101_19900131_ptrc_T.nc,O3_Om_arg,carbonate aragonite saturation,-,51
+amm7_1d_19900101_19900131_ptrc_T.nc,O2_o,oxygen oxygen,mmol O_2/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,P1_Chl,diatoms chlorophyll a,mg/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,P2_Chl,nanophytoplankton chlorophyll a,mg/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,P3_Chl,picophytoplankton chlorophyll a,mg/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,P4_Chl,microphytoplankton chlorophyll a,mg/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,P1_c,diatoms carbon,mg C/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,P2_c,nanophytoplankton carbon,mg C/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,P3_c,picophytoplankton carbon,mg C/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,P4_c,microphytoplankton carbon,mg C/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,B1_c,bacteria carbon,mg C/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,Z4_c,mesozooplankton carbon,mg C/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,Z5_c,microzooplankton carbon,mg C/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,Z6_c,nanoflagellates carbon,mg C/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,R4_c,small-size pom carbon,mg C/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,R6_c,medium-size pom carbon,mg C/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,R8_c,large-size pom carbon,mg C/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,R1_c,labile dissolved organic matter carbon,mg C/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,R2_c,semi-labile dissolved organic matter carbon,mg C/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,R3_c,semi-refractory dissolved organic matter carbon,mg C/m^3,51
+amm7_1d_19900101_19900131_ptrc_T.nc,Q1_c,benthic dissolved organic matter carbon,mg C/m^2,1
+amm7_1d_19900101_19900131_ptrc_T.nc,Q6_c,benthic particulate organic matter carbon,mg C/m^2,1
+amm7_1d_19900101_19900131_ptrc_T.nc,Q7_c,benthic refractory matter carbon,mg C/m^2,1
+amm7_1d_19900101_19900131_ptrc_T.nc,Q17_c,benthic buried matter carbon,mg C/m^2,1
+amm7_1d_19900101_19900131_ptrc_T.nc,H1_c,benthic aerobic bacteria carbon,mg C/m^2,1
+amm7_1d_19900101_19900131_ptrc_T.nc,H2_c,benthic anaerobic bacteria carbon,mg C/m^2,1
+amm7_1d_19900101_19900131_ptrc_T.nc,Y2_c,benthic deposit feeder carbon,mg C/m^2,1
+amm7_1d_19900101_19900131_ptrc_T.nc,Y3_c,benthic suspension feeder carbon,mg C/m^2,1
+amm7_1d_19900101_19900131_ptrc_T.nc,Y4_c,benthic meiofauna carbon,mg C/m^2,1
+amm7_1d_19900101_19900131_ptrc_T.nc,ben_col_D1m,benthic column depth of bottom interface of oxygenated layer,m,1
+amm7_1d_19900101_19900131_ptrc_T.nc,ben_col_D2m,benthic column depth of bottom interface of oxidized layer,m,1
+amm7_1d_19900101_19900131_ptrc_T.nc,Q6_pen_depth_c,benthic particulate organic matter penetration depth of carbon,m,1
+amm7_1d_19900101_19900131_ptrc_T.nc,Q7_pen_depth_c,benthic refractory matter penetration depth of carbon,m,1
+amm7_1d_19900101_19900131_ptrc_T.nc,K1_p,benthic phosphate phosphorus,mmol/m^2,1
+amm7_1d_19900101_19900131_ptrc_T.nc,K3_n,benthic nitrate nitrogen,mmol/m^2,1
+amm7_1d_19900101_19900131_ptrc_T.nc,K4_n,benthic ammonium nitrogen,mmol/m^2,1
+amm7_1d_19900101_19900131_ptrc_T.nc,K5_s,benthic silicate silicate,mmol/m^2,1
+amm7_1d_19900101_19900131_ptrc_T.nc,G2_o,benthic oxygen oxygen,mmol/m^2,1
+amm7_1d_19900101_19900131_ptrc_T.nc,G3_c,benthic dissolved inorganic carbon carbon,mmol/m^2,1
+amm7_1d_19900101_19900131_ptrc_T.nc,G3_c_pb_flux,benthic dissolved inorganic carbon flux of carbon from benthos to pelagic,mmol/m^2/d,1
+amm7_1d_19900101_19900131_ptrc_T.nc,K1_p_pb_flux,benthic phosphate flux of phosphorus from benthos to pelagic,mmol/m^2/d,1
+amm7_1d_19900101_19900131_ptrc_T.nc,K3_n_pb_flux,benthic nitrate flux of nitrogen from benthos to pelagic,mmol/m^2/d,1
+amm7_1d_19900101_19900131_ptrc_T.nc,K4_n_pb_flux,benthic ammonium flux of nitrogen from benthos to pelagic,mmol/m^2/d,1
+amm7_1d_19900101_19900131_ptrc_T.nc,K5_s_pb_flux,benthic silicate flux of silicate from benthos to pelagic,mmol/m^2/d,1
+amm7_1d_19900101_19900131_ptrc_T.nc,G2_o_pb_flux,benthic oxygen flux of oxygen from benthos to pelagic,mmol/m^2/d,1
+amm7_1d_19900101_19900131_ptrc_T.nc,bL2_dissolution,benthic calcite dissolution,mg C/m^2/d,1
+amm7_1d_19900101_19900131_ptrc_T.nc,e3t,T-cell thickness,m,51
+amm7_1d_19900101_19900131_ptrc_T.nc,light_xEPS,light attenuation coefficient of shortwave flux,1/m,51
+amm7_1d_19900101_19900131_ptrc_T.nc,O3_wind,carbonate surface wind speed,m/s,1
+amm7_1d_19900101_19900131_ptrc_T.nc,O3_fair,carbonate air-sea flux of CO2,mmol C/m^2/d,1
+amm7_1d_19900101_19900131_ptrc_T.nc,net_PelBen_POC_result,flux of particulate organic carbon from pelagic to benthos result,mg/m^3/d,1

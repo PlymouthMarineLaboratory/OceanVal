@@ -191,6 +191,40 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   **The plankton groups** (`mesozooplankton`, `microzooplankton`, `diatoms`, `picophytoplankton`, `bacteria`,
   `create_recipes._PLANKTON_TERMS`) are the group's carbon: no chlorophyll, process word or "of/to/from" (ERSEM's
   "mesozooplankton predation of bacteria carbon" is a rate), so `P1_c`, `P3_c`, `B1_c`, `Z5_c`, `Z4_c`.
+  **ERSEM, BFM and NEMO-PISCES are identified by long_names alone** (2026-12-11, the user's rule: nothing model-specific
+  in the rules; `variable_identify.MODEL_NAMES` stays a last resort). `tests/test_identify_models.py` holds what each writes,
+  taken from the models (`tests/identify_contents/`: real ERSEM AMM7 headers with what OceanVal found in them before,
+  `ersem_expected.json`, which must not change; BFM's layouts of three configurations; NEMO 4.2.0/4.2.2/5's
+  `field_def_nemo-pisces.xml` ptrc_T and diad_T for PISCES and PISCES-QUOTA; raw ogstm), each file mapped and then voted on,
+  and asserts `found_by is None` (long_names, not the table). What made them work, all wording and units:
+  - **Units say what is measured** (`variable_identify.constituent`: "mg C/m3" carbon, "mg Chl/m3" chlorophyll, "mmol eq/m3"
+    equivalents, ...). BFM gives every part of a group its member's name (P1c, P1n, P1p, P1l are all "Diatoms"; O3c and
+    O3h, the alkalinity, are both "Dissolved Inorganic Carbon"), so a long_name several variables share is searched as
+    long_name + constituent (`qualified_long_names`; `contents_mapping` keeps the written one as `written_long_name`).
+    ERSEM's long_names are never shared, so are untouched. `units_fit` refuses units naming another constituent
+    (`MEASURED`: dic/doc/poc/mesozooplankton carbon, nitrate nitrogen, ...), units of an amount with no "per" (`is_amount`,
+    BFM's "Total Mass in Pelagic", g Si) and, now for **every** variable (`fitting` was a list of some), flux or per-area
+    units (PISCES's diad_T "Export of Silicate", mol/m2/s).
+  - **Quotas and ratios are never the quantity** (`_RATIO`: "Quotum PIC/POC in Phytoplankton" was BFM's poc).
+  - **Several matches** (`_one_or_all`): one written long_name in one constituent is one quantity in different units
+    (BFM's DIC, umol/kg, and O3c, mg C/m3): the first by name. Several mesozooplankton groups' carbon (BFM's Z3c, Z4c) are
+    summed. Chlorophyll drops a bare total beside the types' ("Chlorophyll-a", BFM's Chla, `_bare_chlorophyll`), as it
+    drops "total" ones.
+  - Wordings: PISCES's "Dissolved inorganic Concentration" (dic), "Dissolved organic Concentration" (doc), "Small/Big
+    organic carbon Concentration" (poc), "chlorophyl"/"Chl" (chlorophyll), "PH" (pH as a word in any case), "DIC flux" on a
+    2-D field (co2flux); silicate leaves out what plankton or particles hold ("Diatoms Silicate", "Sinking biogenic
+    Silicate"); iron leaves out an oxidation state ("Iron III"), ligands, plankton's iron ("Nano iron") and no longer
+    "ratio", which matched inside every "concentration"; dic leaves out the carbonate system's other quantities (FABM-BFM's
+    "dissolved inorganic carbon alkalinity [umol/kg]") and prefers a single "total"; pco2 prefers the partial pressure to
+    the fugacity; alkalinity, if no long_name names it, is a variable in equivalents (BFM's O3h).
+  - **The vote** (`voted_mapping`) breaks a tie by the water column, then by the stream holding more recipe variables
+    (PISCES's ptrc_T over its diad_T, whose "Bioavailable iron" would otherwise win alphabetically), then by name.
+  - **Raw ogstm** (OGS's BFM, `ave.<date>.<var>.nc`): its long_name is the variable's own name, with no units and **no
+    time variable** (dates only in `DateStart`/`Date__End` and the file name; CDO reads every time as 0000-00-00). Only
+    `MODEL_NAMES["BFM"]` identifies it (the user's choice), and as each file holds one variable a sum is never found
+    (chlorophyll is BFM's `Chla` or OGS's aggregate `P_l`; no doc or mesozooplankton). **Matchups cannot read it yet**:
+    giving each file its date needs a decision (see the conversation of 2026-12-11), so it is not on the user-facing pages.
+  - Known: PISCES chlorophyll is in mg/m3 but NEMO 4.2.0 and 5 label it `gChl/m3`, so the units step suggests ×0.001.
 - `oceanval/pyplots.py` holds the plotting functions (maps, scatter, Taylor diagrams, seasonal
   grids, etc.) used inside the generated notebooks.
 - **Earlier matchups**: `matchup()` never removes matchups from `out_dir`. It records the ones each run made or kept

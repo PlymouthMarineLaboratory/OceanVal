@@ -1,0 +1,203 @@
+# BFM OGS_PELAGIC layout (github.com/inogs/BiogeochemicalFluxModelMER build/configurations/OGS_PELAGIC/layout): the long_name and units BFM writes for each variable, a group's parts sharing the member's name
+file,variable,long_name,unit,nlevels
+bfm,Depth,Gridpoint Depth,m,50
+bfm,Volume,Gridpoint Volume,m3,50
+bfm,Area,Gridpoint Area,m2,50
+bfm,Area2d,2-D Gridpoint Area,m2,1
+bfm,ThereIsLight,Switch for day/night cycle,-,1
+bfm,SUNQ,Daylength in hours,h,1
+bfm,EWIND,Wind speed,m/s,1
+bfm,EICE,Sea-ice fraction,-,1
+bfm,ETAUB,Bottom Stress,N m/s,1
+bfm,ETW,temperature,C,50
+bfm,ESW,Salinity,-,50
+bfm,ERHO,Seawater Density,kg/m3,50
+bfm,EIR,Irradiance,uE/m2/s,50
+bfm,ESS,Suspended Sediments,g/m3,50
+bfm,EPR,Water Pressure,dbar,50
+bfm,O2o,Oxygen,mmol O2/m3,50
+bfm,N1p,Phosphate,mmol P/m3,50
+bfm,N3n,Nitrate,mmol N/m3,50
+bfm,N4n,Ammonium,mmol N/m3,50
+bfm,O4n,NitrogenSink,mmol N/m3,50
+bfm,N5s,Silicate,mmol Si/m3,50
+bfm,N6r,Reduction Equivalents,mmol S--/m3,50
+bfm,B1c,Aerobic and Anaerobic Bacteria,mg C/m3,50
+bfm,B1n,Aerobic and Anaerobic Bacteria,mmol N/m3,50
+bfm,B1p,Aerobic and Anaerobic Bacteria,mmol P/m3,50
+bfm,P1c,Diatoms,mg C/m3,50
+bfm,P1n,Diatoms,mmol N/m3,50
+bfm,P1p,Diatoms,mmol P/m3,50
+bfm,P1l,Diatoms,mg Chl/m3,50
+bfm,P1s,Diatoms,mmol Si/m3,50
+bfm,P2c,Flagellates,mg C/m3,50
+bfm,P2n,Flagellates,mmol N/m3,50
+bfm,P2p,Flagellates,mmol P/m3,50
+bfm,P2l,Flagellates,mg Chl/m3,50
+bfm,P3c,PicoPhytoplankton,mg C/m3,50
+bfm,P3n,PicoPhytoplankton,mmol N/m3,50
+bfm,P3p,PicoPhytoplankton,mmol P/m3,50
+bfm,P3l,PicoPhytoplankton,mg Chl/m3,50
+bfm,P4c,Large Phytoplankton,mg C/m3,50
+bfm,P4n,Large Phytoplankton,mmol N/m3,50
+bfm,P4p,Large Phytoplankton,mmol P/m3,50
+bfm,P4l,Large Phytoplankton,mg Chl/m3,50
+bfm,Z3c,Carnivorous Mesozooplankton,mg C/m3,50
+bfm,Z3n,Carnivorous Mesozooplankton,mmol N/m3,50
+bfm,Z3p,Carnivorous Mesozooplankton,mmol P/m3,50
+bfm,Z4c,Omnivorous Mesozooplankton,mg C/m3,50
+bfm,Z4n,Omnivorous Mesozooplankton,mmol N/m3,50
+bfm,Z4p,Omnivorous Mesozooplankton,mmol P/m3,50
+bfm,Z5c,Microzooplankton,mg C/m3,50
+bfm,Z5n,Microzooplankton,mmol N/m3,50
+bfm,Z5p,Microzooplankton,mmol P/m3,50
+bfm,Z6c,Heterotrophic Nanoflagellates (HNAN),mg C/m3,50
+bfm,Z6n,Heterotrophic Nanoflagellates (HNAN),mmol N/m3,50
+bfm,Z6p,Heterotrophic Nanoflagellates (HNAN),mmol P/m3,50
+bfm,R1c,Labile Dissolved Organic Matter,mg C/m3,50
+bfm,R1n,Labile Dissolved Organic Matter,mmol N/m3,50
+bfm,R1p,Labile Dissolved Organic Matter,mmol P/m3,50
+bfm,R2c,Semi-labile Dissolved Organic Carbon,mg C/m3,50
+bfm,R3c,Semi-refractory Dissolved Organic Carbon,mg C/m3,50
+bfm,R6c,Particulate Organic Matter,mg C/m3,50
+bfm,R6n,Particulate Organic Matter,mmol N/m3,50
+bfm,R6p,Particulate Organic Matter,mmol P/m3,50
+bfm,R6s,Particulate Organic Matter,mmol Si/m3,50
+bfm,O3c,Dissolved Inorganic Carbon,mg C/m3,50
+bfm,O3h,Dissolved Inorganic Carbon,mmol eq/m3,50
+bfm,O5c,Calcite,mg C/m3,50
+bfm,EPCO2air,Atmospheric CO2 Partial Pressure,uatm,1
+bfm,CO2airflux,Sea-air CO2 Flux,mmol/m2/d,1
+bfm,dpco2,Air-Sea pCO2 difference,uatm,1
+bfm,DIC,Dissolved Inorganic Carbon,umol/kg,50
+bfm,CO2,CO2(aq),umol/kg,50
+bfm,pCO2,Oceanic pCO2,uatm,50
+bfm,HCO3,Bicarbonate,umol/kg,50
+bfm,CO3,Carbonate,umol/kg,50
+bfm,ALK,Alkalinity,umol eq/kg,50
+bfm,pH,pH,-,50
+bfm,OCalc,Saturation state of Calcite,-,50
+bfm,OArag,Saturation state of Aragonite,-,50
+bfm,ffCO2,CO2 fugacity,uatm,50
+bfm,totpelc,Total Mass in Pelagic,g C,50
+bfm,totpeln,Total Mass in Pelagic,g N,50
+bfm,totpelp,Total Mass in Pelagic,g P,50
+bfm,totpels,Total Mass in Pelagic,g Si,50
+bfm,cxoO2,Oxygen Saturation,mmol O2/m3,50
+bfm,eO2mO2,Relative Oxygen saturation,-,50
+bfm,Chla,Chlorophyll-a,mg Chl/m3,50
+bfm,flPTN6r,Pelagic Anaerobic Mineralization Rate,mmol O2/m3/d,50
+bfm,flN3O4n,Pelagic Denitrification Rate,mmol N/m3/d,50
+bfm,flN4N3n,Pelagic Nitrification Rate,mmol N/m3/d,50
+bfm,qpcPPY_iiP1,Quotum P/C in Phytoplankton,mmol P/mg C,50
+bfm,qpcPPY_iiP2,Quotum P/C in Phytoplankton,mmol P/mg C,50
+bfm,qpcPPY_iiP3,Quotum P/C in Phytoplankton,mmol P/mg C,50
+bfm,qpcPPY_iiP4,Quotum P/C in Phytoplankton,mmol P/mg C,50
+bfm,qncPPY_iiP1,Quotum N/C in Phytoplankton,mmol N/mg C,50
+bfm,qncPPY_iiP2,Quotum N/C in Phytoplankton,mmol N/mg C,50
+bfm,qncPPY_iiP3,Quotum N/C in Phytoplankton,mmol N/mg C,50
+bfm,qncPPY_iiP4,Quotum N/C in Phytoplankton,mmol N/mg C,50
+bfm,qscPPY_iiP1,Quotum Si/C in Phytoplankton,mmol Si/mg C,50
+bfm,qscPPY_iiP2,Quotum Si/C in Phytoplankton,mmol Si/mg C,50
+bfm,qscPPY_iiP3,Quotum Si/C in Phytoplankton,mmol Si/mg C,50
+bfm,qscPPY_iiP4,Quotum Si/C in Phytoplankton,mmol Si/mg C,50
+bfm,qlcPPY_iiP1,Quotum Chl/C in Phytoplankton,mg Chl /mg C,50
+bfm,qlcPPY_iiP2,Quotum Chl/C in Phytoplankton,mg Chl /mg C,50
+bfm,qlcPPY_iiP3,Quotum Chl/C in Phytoplankton,mg Chl /mg C,50
+bfm,qlcPPY_iiP4,Quotum Chl/C in Phytoplankton,mg Chl /mg C,50
+bfm,qccPPY_iiP1,Quotum PIC/POC in Phytoplankton,mg C/mg C,50
+bfm,qccPPY_iiP2,Quotum PIC/POC in Phytoplankton,mg C/mg C,50
+bfm,qccPPY_iiP3,Quotum PIC/POC in Phytoplankton,mg C/mg C,50
+bfm,qccPPY_iiP4,Quotum PIC/POC in Phytoplankton,mg C/mg C,50
+bfm,qpcMEZ_iiZ3,Quotum P/C in Mesozooplankton,mmol P/mg C,50
+bfm,qpcMEZ_iiZ4,Quotum P/C in Mesozooplankton,mmol P/mg C,50
+bfm,qncMEZ_iiZ3,Quotum N/C in Mesozooplankton,mmol N/mg C,50
+bfm,qncMEZ_iiZ4,Quotum N/C in Mesozooplankton,mmol N/mg C,50
+bfm,qpcMIZ_iiZ5,Quotum P/C in Z5(MicroZooPlankton),mmol P/mg C,50
+bfm,qpcMIZ_iiZ6,Quotum P/C in Z6(MicroZooPlankton),mmol P/mg C,50
+bfm,qncMIZ_iiZ5,Quotum N/C in Z5(MicroZooPlankton),mmol N/mg C,50
+bfm,qncMIZ_iiZ6,Quotum N/C in Z6(MicroZooPlankton),mmol N/mg C,50
+bfm,qpcOMT_iiR1,Quotum P/C in Organic Matter,mmol N/mg C,50
+bfm,qpcOMT_iiR2,Quotum P/C in Organic Matter,mmol N/mg C,50
+bfm,qpcOMT_iiR3,Quotum P/C in Organic Matter,mmol N/mg C,50
+bfm,qpcOMT_iiR6,Quotum P/C in Organic Matter,mmol N/mg C,50
+bfm,qncOMT_iiR1,Quotum N/C in Organic Matter,mmol P/mg C,50
+bfm,qncOMT_iiR2,Quotum N/C in Organic Matter,mmol P/mg C,50
+bfm,qncOMT_iiR3,Quotum N/C in Organic Matter,mmol P/mg C,50
+bfm,qncOMT_iiR6,Quotum N/C in Organic Matter,mmol P/mg C,50
+bfm,qscOMT_iiR1,Quotum Si/C in Organic Matter,mmol Si/mg C,50
+bfm,qscOMT_iiR2,Quotum Si/C in Organic Matter,mmol Si/mg C,50
+bfm,qscOMT_iiR3,Quotum Si/C in Organic Matter,mmol Si/mg C,50
+bfm,qscOMT_iiR6,Quotum Si/C in Organic Matter,mmol Si/mg C,50
+bfm,qpcPBA_iiB1,Quotum P/C in Pelagic Bacteria,mmol P/mg C,50
+bfm,qncPBA_iiB1,Quotum N/C in Pelagic Bacteria,mmol N/mg C,50
+bfm,sediPPY_iiP1,P1(PhytoPlankton) sedimentation rate,m/d,50
+bfm,sediPPY_iiP2,P2(PhytoPlankton) sedimentation rate,m/d,50
+bfm,sediPPY_iiP3,P3(PhytoPlankton) sedimentation rate,m/d,50
+bfm,sediPPY_iiP4,P4(PhytoPlankton) sedimentation rate,m/d,50
+bfm,sediMIZ_iiZ5,Z5(MicroZooPlankton) sedimentation rate,m/d,50
+bfm,sediMIZ_iiZ6,Z6(MicroZooPlankton) sedimentation rate,m/d,50
+bfm,sediMEZ_iiZ3,Z3(MesoZooPlankton) sedimentation rate,m/d,50
+bfm,sediMEZ_iiZ4,Z4(MesoZooPlankton) sedimentation rate,m/d,50
+bfm,sediR2,Colloidal OMT sedimentation rate,m/d,50
+bfm,sediR3,Refractory OMT sedimentation rate,m/d,50
+bfm,sediR6,Detritus sedimentation rate,m/d,50
+bfm,sediO5,Calcite sedimentation rate,m/d,50
+bfm,sunPPY_iiP1,Specific Net Production of P1(PhytoPlankton),1/d,50
+bfm,sunPPY_iiP2,Specific Net Production of P2(PhytoPlankton),1/d,50
+bfm,sunPPY_iiP3,Specific Net Production of P3(PhytoPlankton),1/d,50
+bfm,sunPPY_iiP4,Specific Net Production of P4(PhytoPlankton),1/d,50
+bfm,eiPPY_iiP1,Regulating Factor for Light in P1(PhytoPlankton),-,50
+bfm,eiPPY_iiP2,Regulating Factor for Light in P2(PhytoPlankton),-,50
+bfm,eiPPY_iiP3,Regulating Factor for Light in P3(PhytoPlankton),-,50
+bfm,eiPPY_iiP4,Regulating Factor for Light in P4(PhytoPlankton),-,50
+bfm,xEPS,Total Extinction Coefficient,1/m,50
+bfm,ELiPPY_iiP1,Optimal light in P1(PhytoPlankton),W/m2,50
+bfm,ELiPPY_iiP2,Optimal light in P2(PhytoPlankton),W/m2,50
+bfm,ELiPPY_iiP3,Optimal light in P3(PhytoPlankton),W/m2,50
+bfm,ELiPPY_iiP4,Optimal light in P4(PhytoPlankton),W/m2,50
+bfm,ABIO_eps,Abiotic Extinction Coefficient,1/m,50
+bfm,BGE,Bac growth efficiency,-,50
+bfm,BIOALK,O3h biological rate of change,mmol/m3,50
+bfm,exPPYR2ac_iiP1,activity exudation to R2,mg C/ m3/d,50
+bfm,exPPYR2ac_iiP2,activity exudation to R2,mg C/ m3/d,50
+bfm,exPPYR2ac_iiP3,activity exudation to R2,mg C/ m3/d,50
+bfm,exPPYR2ac_iiP4,activity exudation to R2,mg C/ m3/d,50
+bfm,BAC_ACT_FACT,Bacteria activity factor depth dependent,,50
+bfm,dpo2,Air-Sea pO2 difference,atm,1
+bfm,Q1c,Surface Sediment Labile organic Matter,mg C/m2,1
+bfm,Q1n,Surface Sediment Labile organic Matter,mmol N/m2,1
+bfm,Q1p,Surface Sediment Labile organic Matter,mmol P/m2,1
+bfm,Q11c,Deep Sediment Labile organic Matter,mg C/m2,1
+bfm,Q11n,Deep Sediment Labile organic Matter,mmol N/m2,1
+bfm,Q11p,Deep Sediment Labile organic Matter,mmol P/m2,1
+bfm,Q6c,Surface Sediment Particulate organic Matter,mg C/m2,1
+bfm,Q6n,Surface Sediment Particulate organic Matter,mmol N/m2,1
+bfm,Q6p,Surface Sediment Particulate organic Matter,mmol P/m2,1
+bfm,Q6s,Surface Sediment Particulate organic Matter,mmol Si/m2,1
+bfm,Q16c,Deep Sediment Particulate organic Matter,mg C/m2,1
+bfm,Q16n,Deep Sediment Particulate organic Matter,mmol N/m2,1
+bfm,Q16p,Deep Sediment Particulate organic Matter,mmol P/m2,1
+bfm,Q16s,Deep Sediment Particulate organic Matter,mmol Si/m2,1
+bfm,totbenc,total mass present in benthos,g C,1
+bfm,totbenn,total mass present in benthos,g N,1
+bfm,totbenp,total mass present in benthos,g P,1
+bfm,totbens,total mass present in benthos,g Si,1
+bfm,qpcBOM_iiQ1,Quotum P/C in Benthic Organic Matter,mmol N/mg C,1
+bfm,qpcBOM_iiQ11,Quotum P/C in Benthic Organic Matter,mmol N/mg C,1
+bfm,qpcBOM_iiQ6,Quotum P/C in Benthic Organic Matter,mmol N/mg C,1
+bfm,qpcBOM_iiQ16,Quotum P/C in Benthic Organic Matter,mmol N/mg C,1
+bfm,qncBOM_iiQ1,Quotum N/C in Benthic Organic Matter,mmol P/mg C,1
+bfm,qncBOM_iiQ11,Quotum N/C in Benthic Organic Matter,mmol P/mg C,1
+bfm,qncBOM_iiQ6,Quotum N/C in Benthic Organic Matter,mmol P/mg C,1
+bfm,qncBOM_iiQ16,Quotum N/C in Benthic Organic Matter,mmol P/mg C,1
+bfm,qscBOM_iiQ1,Quotum Si/C in Benthic Organic Matter,mmol Si/mg C,1
+bfm,qscBOM_iiQ11,Quotum Si/C in Benthic Organic Matter,mmol Si/mg C,1
+bfm,qscBOM_iiQ6,Quotum Si/C in Benthic Organic Matter,mmol Si/mg C,1
+bfm,qscBOM_iiQ16,Quotum Si/C in Benthic Organic Matter,mmol Si/mg C,1
+bfm,totsysc,total mass,g C,1
+bfm,totsysn,total mass,g N,1
+bfm,totsysp,total mass,g P,1
+bfm,totsyss,total mass,g Si,1
+bfm,ruPPYc,Gross Primary Production,mg C/m3/d,50
+bfm,resPPYc,Phytoplankton Respiration,mg C/m3/d,50

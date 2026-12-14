@@ -1,0 +1,133 @@
+file,variable,long_name,unit,nlevels
+amm7_1m_19900101_19900131_grid_T.nc,avtaubot,bottom stress module,N/m2,1
+amm7_1m_19900101_19900131_grid_T.nc,maxtaubot,bottom stress module,N/m2,1
+amm7_1m_19900101_19900131_grid_W.nc,e3w,W-cell thickness,m,51
+amm7_1m_19900101_19900131_grid_W.nc,difvho,ocean_vertical_heat_diffusivity,m2/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,L2_c,calcite carbon,mg C/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P1_fN3PIn,diatoms uptake of oxidised N,mmol N/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P1_fN4PIn,diatoms uptake of reduced N,mmol N/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P1_fN1PIp,diatoms uptake of P,mmol P/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P1_fN5PIs,diatoms uptake of Si,mmol Si/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P1_fO3PIc,diatoms gross primary production,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P1_fPIO3c,diatoms respiration,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P1_fPIR1c,diatoms loss to labile DOC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P1_fPIR2c,diatoms loss to semi-labile DOC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P1_fPIRPc,diatoms loss to POC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P2_fN3PIn,nanophytoplankton uptake of oxidised N,mmol N/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P2_fN4PIn,nanophytoplankton uptake of reduced N,mmol N/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P2_fN1PIp,nanophytoplankton uptake of P,mmol P/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P2_fO3PIc,nanophytoplankton gross primary production,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P2_fPIO3c,nanophytoplankton respiration,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P2_fPIR1c,nanophytoplankton loss to labile DOC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P2_fPIR2c,nanophytoplankton loss to semi-labile DOC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P2_fPIRPc,nanophytoplankton loss to POC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P3_fN3PIn,picophytoplankton uptake of oxidised N,mmol N/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P3_fN4PIn,picophytoplankton uptake of reduced N,mmol N/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P3_fN1PIp,picophytoplankton uptake of P,mmol P/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P3_fO3PIc,picophytoplankton gross primary production,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P3_fPIO3c,picophytoplankton respiration,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P3_fPIR1c,picophytoplankton loss to labile DOC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P3_fPIR2c,picophytoplankton loss to semi-labile DOC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P3_fPIRPc,picophytoplankton loss to POC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P4_fN3PIn,microphytoplankton uptake of oxidised N,mmol N/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P4_fN4PIn,microphytoplankton uptake of reduced N,mmol N/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P4_fN1PIp,microphytoplankton uptake of P,mmol P/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P4_fO3PIc,microphytoplankton gross primary production,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P4_fPIO3c,microphytoplankton respiration,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P4_fPIR1c,microphytoplankton loss to labile DOC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P4_fPIR2c,microphytoplankton loss to semi-labile DOC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P4_fPIRPc,microphytoplankton loss to POC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z4_fprey1c,mesozooplankton ingestion of prey 1 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z4_fprey2c,mesozooplankton ingestion of prey 2 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z4_fprey3c,mesozooplankton ingestion of prey 3 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z4_fprey4c,mesozooplankton ingestion of prey 4 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z4_fprey5c,mesozooplankton ingestion of prey 5 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z4_fprey6c,mesozooplankton ingestion of prey 6 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z4_fprey7c,mesozooplankton ingestion of prey 7 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z4_fprey8c,mesozooplankton ingestion of prey 8 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z4_fprey9c,mesozooplankton ingestion of prey 9 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z4_fZIO3c,mesozooplankton respiration,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z4_fZIRPc,mesozooplankton loss to POC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z4_fZIRDc,mesozooplankton loss to DOC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z4_calcification,mesozooplankton contribution to total calcification,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z5_fprey1c,microzooplankton ingestion of prey 1 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z5_fprey2c,microzooplankton ingestion of prey 2 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z5_fprey3c,microzooplankton ingestion of prey 3 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z5_fprey4c,microzooplankton ingestion of prey 4 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z5_fprey5c,microzooplankton ingestion of prey 5 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z5_fprey6c,microzooplankton ingestion of prey 6 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z5_fprey7c,microzooplankton ingestion of prey 7 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z5_fZIO3c,microzooplankton respiration,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z5_fZIRPc,microzooplankton loss to POC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z5_fZIRDc,microzooplankton loss to DOC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z5_calcification,microzooplankton contribution to total calcification,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z6_fprey1c,nanoflagellates ingestion of prey 1 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z6_fprey2c,nanoflagellates ingestion of prey 2 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z6_fprey3c,nanoflagellates ingestion of prey 3 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z6_fprey4c,nanoflagellates ingestion of prey 4 carbon,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z6_fZIO3c,nanoflagellates respiration,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z6_fZIRPc,nanoflagellates loss to POC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z6_fZIRDc,nanoflagellates loss to DOC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z6_calcification,nanoflagellates contribution to total calcification,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,B1_fR1B1c,bacteria uptake of labile DOC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,B1_fR2B1c,bacteria uptake of semi-labile DOC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,B1_fR3B1c,bacteria uptake of semi-refractory DOC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,B1_fRPB1c,bacteria total uptake of POC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,B1_fB1O3c,bacteria respiration,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,B1_fB1R1c,bacteria release of labile DOC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,B1_fB1R2c,bacteria release of semi-labile DOC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,B1_fB1R3c,bacteria release of semi-refractory DOC,mg C/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,B1_minn,bacteria mineralisation of DON to DIN,mmol N/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,B1_minp,bacteria mineralisation of DOP to DIP,mmol P/m^3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,pel_nit_rate,pelagic nitrification rate,mmol/m3/d,51
+amm7_1m_19900101_19900131_ptrc_T.nc,erosion_v_er,erosion erosion rate,m/d,1
+amm7_1m_19900101_19900131_ptrc_T.nc,max_erosion_v_er,erosion erosion rate,m/d,1
+amm7_1m_19900101_19900131_ptrc_T.nc,ben_nit_nrate,benthic nitrogen cycle benthic nitrification rate,mmol N/m^2/d,1
+amm7_1m_19900101_19900131_ptrc_T.nc,e3t,T-cell thickness,m,51
+amm7_1m_19900101_19900131_ptrc_T.nc,XAD_Phyto_c_e3t,phytoplankton carbon XAD trend cell depth integrated,mg C/m^2/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,XAD_Zoo_c_e3t,zooplankton carbon XAD trend cell depth integrated,mg C/m^2/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,XAD_B1_c_e3t,bacteria carbon cell depth integrated XAD trend,mg C/m^3*m/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,XAD_DO_c_e3t,dissolved organic carbon XAD trend cell depth integrated,mg C/m^2/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,XAD_PO_c_e3t,particulate organic carbon XAD trend cell depth integrated,mg C/m^2/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,XAD_N1_p_e3t,phosphate phosphorus cell depth integrated XAD trend,mmol P/m^3*m/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,XAD_N3_n_e3t,nitrate nitrogen cell depth integrated XAD trend,mmol N/m^3*m/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,XAD_N4_n_e3t,ammonium nitrogen cell depth integrated XAD trend,mmol N/m^3*m/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,XAD_N5_s_e3t,silicate silicate cell depth integrated XAD trend,mmol Si/m^3*m/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,XAD_O3_c_e3t,carbonate total dissolved inorganic carbon cell depth integrated XAD trend,mmol C/m^3*m/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,XAD_O3_bioalk_e3t,carbonate bioalkalinity cell depth integrated XAD trend,umol/kg*m/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,YAD_Phyto_c_e3t,phytoplankton carbon YAD trend cell depth integrated,mg C/m^2/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,YAD_Zoo_c_e3t,zooplankton carbon YAD trend cell depth integrated,mg C/m^2/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,YAD_B1_c_e3t,bacteria carbon cell depth integrated YAD trend,mg C/m^3*m/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,YAD_DO_c_e3t,dissolved organic carbon YAD trend cell depth integrated,mg C/m^2/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,YAD_PO_c_e3t,particulate organic carbon YAD trend cell depth integrated,mg C/m^2/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,YAD_N1_p_e3t,phosphate phosphorus cell depth integrated YAD trend,mmol P/m^3*m/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,YAD_N3_n_e3t,nitrate nitrogen cell depth integrated YAD trend,mmol N/m^3*m/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,YAD_N4_n_e3t,ammonium nitrogen cell depth integrated YAD trend,mmol N/m^3*m/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,YAD_N5_s_e3t,silicate silicate cell depth integrated YAD trend,mmol Si/m^3*m/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,YAD_O3_c_e3t,carbonate total dissolved inorganic carbon cell depth integrated YAD trend,mmol C/m^3*m/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,YAD_O3_bioalk_e3t,carbonate bioalkalinity cell depth integrated YAD trend,umol/kg*m/s,51
+amm7_1m_19900101_19900131_ptrc_T.nc,B1_n,bacteria nitrogen,mmol N/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,B1_p,bacteria phosphorus,mmol P/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P1_n,diatoms nitrogen,mmol N/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P1_p,diatoms phosphorus,mmol P/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P1_s,diatoms silicate,mmol Si/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P2_n,nanophytoplankton nitrogen,mmol N/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P2_p,nanophytoplankton phosphorus,mmol P/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P3_n,picophytoplankton nitrogen,mmol N/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P3_p,picophytoplankton phosphorus,mmol P/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P4_n,microphytoplankton nitrogen,mmol N/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,P4_p,microphytoplankton phosphorus,mmol P/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z5_n,microzooplankton nitrogen,mmol N/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z5_p,microzooplankton phosphorus,mmol P/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z6_n,nanoflagellates nitrogen,mmol N/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,Z6_p,nanoflagellates phosphorus,mmol P/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,R1_n,labile dissolved organic matter nitrogen,mmol N/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,R1_p,labile dissolved organic matter phosphorus,mmol P/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,R4_n,small-size pom nitrogen,mmol N/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,R4_p,small-size pom phosphorus,mmol P/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,R6_n,medium-size pom nitrogen,mmol N/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,R6_p,medium-size pom phosphorus,mmol P/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,R6_s,medium-size pom silicate,mmol Si/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,R8_n,large-size pom nitrogen,mmol N/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,R8_p,large-size pom phosphorus,mmol P/m^3,51
+amm7_1m_19900101_19900131_ptrc_T.nc,R8_s,large-size pom silicate,mmol Si/m^3,51

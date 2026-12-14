@@ -1,0 +1,154 @@
+# NEMO 4.2.2 cfgs/SHARED/field_def_nemo-pisces.xml (forge.nemo-ocean.eu): ptrc_T and diad_T as XIOS writes them; PISCES (p4z) tracers
+file,variable,long_name,unit,nlevels
+ptrc_T,DIC,Dissolved inorganic Concentration,mmol/m3,75
+ptrc_T,Alkalini,Total Alkalinity Concentration,mmol/m3,75
+ptrc_T,O2,Oxygen Concentration,mmol/m3,75
+ptrc_T,CaCO3,Calcite Concentration,mmol/m3,75
+ptrc_T,PO4,Phosphate Concentration,mmol/m3,75
+ptrc_T,POC,Small organic carbon Concentration,mmol/m3,75
+ptrc_T,Si,Silicate Concentration,mmol/m3,75
+ptrc_T,PHY,(Nano)Phytoplankton Concentration,mmol/m3,75
+ptrc_T,ZOO,(Micro)Zooplankton Concentration,mmol/m3,75
+ptrc_T,DOC,Dissolved organic Concentration,mmol/m3,75
+ptrc_T,PHY2,Diatoms Concentration,mmol/m3,75
+ptrc_T,ZOO2,Mesozooplankton Concentration,mmol/m3,75
+ptrc_T,DSi,Diatoms Silicate Concentration,mmol/m3,75
+ptrc_T,Fer,Dissolved Iron Concentration,mmol/m3,75
+ptrc_T,BFe,Big iron particles Concentration,mmol/m3,75
+ptrc_T,GOC,Big organic carbon Concentration,mmol/m3,75
+ptrc_T,SFe,Small iron particles Concentration,mmol/m3,75
+ptrc_T,DFe,Diatoms iron  Concentration,mmol/m3,75
+ptrc_T,GSi,Sinking biogenic Silicate Concentration,mmol/m3,75
+ptrc_T,NFe,Nano iron Concentration,mmol/m3,75
+ptrc_T,NCHL,Nano chlorophyl Concentration,gChl/m3,75
+ptrc_T,DCHL,Diatoms chlorophyl Concentration,gChl/m3,75
+ptrc_T,NO3,Nitrate Concentration,mmol/m3,75
+ptrc_T,NH4,Ammonium Concentration,mmol/m3,75
+diad_T,PH,PH,1,75
+diad_T,CO3,Bicarbonates,mol/m3,75
+diad_T,CO3sat,CO3 saturation,mol/m3,75
+diad_T,PAR,Photosynthetically Available Radiation,W/m2,75
+diad_T,PPPHYN,Primary production of nanophyto,molC/m3/s,75
+diad_T,PPPHYP,Primary production of picophyto,molC/m3/s,75
+diad_T,PPPHYD,Primary production of diatoms,molC/m3/s,75
+diad_T,PPNEWN,New Primary production of nanophyto,molC/m3/s,75
+diad_T,PPNEWP,New Primary production of picophyto,molC/m3/s,75
+diad_T,PPNEWD,New Primary production of diatoms,molC/m3/s,75
+diad_T,GPPHYN,Gross Primary production of nanophyto,molC/m3/s,75
+diad_T,GPPHYP,Gross Primary production of picophyto,molC/m3/s,75
+diad_T,GPPHYD,Gross Primary production of diatoms,molC/m3/s,75
+diad_T,PBSi,Primary production of Si diatoms,molC/m3/s,75
+diad_T,PFeN,Primary production of nano iron,molC/m3/s,75
+diad_T,PFeP,Primary production of pico iron,molC/m3/s,75
+diad_T,PFeD,Primary production of diatoms iron,mol/m3/s,75
+diad_T,xfracal,Calcifying fraction,1,75
+diad_T,PCAL,Calcite production,mol/m3/s,75
+diad_T,DCAL,Calcite dissolution,mol/m3/s,75
+diad_T,GRAZ1,Grazing by microzooplankton,mol/m3/s,75
+diad_T,GRAZ2,Grazing by mesozooplankton,mol/m3/s,75
+diad_T,REMIN,Oxic remineralization of OM,mol/m3/s,75
+diad_T,DENIT,Anoxic remineralization of OM,mol/m3/s,75
+diad_T,REMINP,Oxic remineralization rate of POC,d-1,75
+diad_T,REMING,Oxic remineralization rate of GOC,d-1,75
+diad_T,Nfix,Nitrogen fixation,mol/m3/s,75
+diad_T,Mumax,Maximum growth rate,s-1,75
+diad_T,MuN,Realized growth rate for nanophyto,s-1,75
+diad_T,MuP,Realized growth rate for picophyto,s-1,75
+diad_T,MuD,Realized growth rate for diatomes,s-1,75
+diad_T,MunetN,Net growth rate for nanophyto,s-1,75
+diad_T,MunetP,Net growth rate for picophyto,s-1,75
+diad_T,MunetD,Net growth rate for diatomes,s-1,75
+diad_T,LNnut,Nutrient limitation term in Nanophyto,,75
+diad_T,LPnut,Nutrient limitation term in Picophyto,-,75
+diad_T,LDnut,Nutrient limitation term in Diatoms,,75
+diad_T,LNFe,Iron limitation term in Nanophyto,,75
+diad_T,LPFe,Iron limitation term in Picophyto,-,75
+diad_T,LDFe,Iron limitation term in Diatoms,,75
+diad_T,LNlight,Light limitation term in Nanophyto,,75
+diad_T,LPlight,Light limitation term in Picophyto,-,75
+diad_T,LDlight,Light limitation term in Diatoms,,75
+diad_T,SIZEN,Mean relative size of nanophyto.,-,75
+diad_T,SIZEP,Mean relative size of picophyto.,-,75
+diad_T,SIZED,Mean relative size of diatoms,-,75
+diad_T,RASSD,Size of the protein machinery (Diat.),-,75
+diad_T,RASSN,Size of the protein machinery (Nano.),-,75
+diad_T,RASSP,Size of the protein machinery (Pico.),-,75
+diad_T,Fe3,Iron III concentration,nmol/m3,75
+diad_T,FeL1,Complexed Iron concentration with L1,nmol/m3,75
+diad_T,TL1,Total L1 concentration,nmol/m3,75
+diad_T,pdust,dust concentration,g/m3,1
+diad_T,Totlig,Total ligand concentation,nmol/m3,75
+diad_T,Biron,Bioavailable iron,nmol/m3,75
+diad_T,Sdenit,Nitrate reduction in the sediments,mol/m2/s,1
+diad_T,Ironice,Iron input/uptake due to sea ice,mol/m2/s,1
+diad_T,SedCal,Calcite burial in the sediments,molC/m2/s,1
+diad_T,SedSi,Silicon burial in the sediments,molSi/m2/s,1
+diad_T,SedC,Organic C burial in the sediments,molC/m2/s,1
+diad_T,HYDR,Iron input from hydrothemal vents,mol/m2/s,75
+diad_T,EPC100,Export of carbon particles at 100 m,mol/m2/s,1
+diad_T,EPFE100,Export of biogenic iron at 100 m,mol/m2/s,1
+diad_T,EPSI100,Export of Silicate at 100 m,mol/m2/s,1
+diad_T,EPCAL100,Export of Calcite at 100 m,mol/m2/s,1
+diad_T,EXPC,Export of carbon,mol/m2/s,75
+diad_T,EXPFE,Export of biogenic iron,mol/m2/s,75
+diad_T,EXPSI,Export of Silicate,mol/m2/s,75
+diad_T,EXPCAL,Export of Calcite,mol/m2/s,75
+diad_T,Cflx,DIC flux,mol/m2/s,1
+diad_T,Oflx,Oxygen flux,mol/m2/s,1
+diad_T,Kg,Gas transfer,mol/m2/s/uatm,1
+diad_T,Dpco2,Delta CO2,uatm,1
+diad_T,pCO2sea,surface ocean pCO2,uatm,1
+diad_T,Dpo2,Delta O2,uatm,1
+diad_T,Heup,Euphotic layer depth,m,1
+diad_T,AtmCo2,Atmospheric CO2 concentration,ppm,1
+diad_T,Irondep,Iron deposition from dust,mol/m2/s,1
+diad_T,Ironsed,Iron deposition from sediment,mol/m2/s,75
+diad_T,FESCAV,Scavenging of Iron,mmol-Fe/m3/s,75
+diad_T,FECOLL,Colloidal Pumping of FeL,mmol-FeL/m3/s,75
+diad_T,LGWCOLL,Coagulation loss of ligands,mmol-L/m3/s,75
+diad_T,REMINF,Oxic remineralization suppy of Fe,mmol-Fe/m3/s,75
+diad_T,BACT,Bacterial Biomass,mmol/m3,75
+diad_T,FEBACT,Bacterial uptake of Fe,molFe/m3/s,75
+diad_T,FEPREC,Precipitation of Fe,molFe/m3/s,75
+diad_T,LPRODR,OM remineralisation ligand production rate,nmol-L/m3/s,75
+diad_T,LPRODP,phytoplankton ligand production rate,nmol-L/m3/s,75
+diad_T,LIGREM,Remineralisation loss of ligands,nmol-L/m3/s,75
+diad_T,LIGPR,Photochemical loss of ligands,nmol-L/m3/s,75
+diad_T,LDETP,Ligand destruction during phytoplankton uptake,nmol-L/m3/s,75
+diad_T,LPRODZ2,mesozooplankton ligand production rate,nmol-L/m3/s,75
+diad_T,LPRODZ,microzooplankton ligand production rate,nmol-L/m3/s,75
+diad_T,FEZOO,microzooplankton iron recycling rate,nmol-FeL/m3/s,75
+diad_T,FEZOO2,mesozooplankton iron recycling rate,nmol-FeL/m3/s,75
+diad_T,INTdtAlk,Vertically int. of change of alkalinity,mol/m2/s,1
+diad_T,INTdtDIC,Vertically int. of change of dissic    ,mol/m2/s,1
+diad_T,INTdtFer,Vertically int. of change of iron      ,mol/m2/s,1
+diad_T,INTdtDIN,Vertically int. of change of nitrogen  ,mol/m2/s,1
+diad_T,INTdtDIP,Vertically int. of change of phophate  ,mol/m2/s,1
+diad_T,INTdtSil,Vertically int. of change of silicon   ,mol/m2/s,1
+diad_T,TPP,Total Primary production of phyto,mol/m3/s,75
+diad_T,TPNEW,New Primary production of phyto,mol/m3/s,75
+diad_T,TPBFE,Total biogenic iron production,mol/m3/s,75
+diad_T,INTDIC,DIC content,kg/m2,1
+diad_T,O2MIN,Oxygen minimum concentration,mol/m3,1
+diad_T,ZO2MIN,Depth of oxygen minimum concentration,m,1
+diad_T,FNO3PHY,FNO3PHY,,75
+diad_T,FNH4PHY,FNH4PHY,,75
+diad_T,FNH4NO3,FNH4NO3,,75
+diad_T,TNO3PHY,TNO3PHY,,1
+diad_T,TNH4PHY,TNH4PHY,,1
+diad_T,TPHYDOM,TPHYDOM,,1
+diad_T,TPHYNH4,TPHYNH4,,1
+diad_T,TPHYZOO,TPHYZOO,,1
+diad_T,TPHYDET,TPHYDET,,1
+diad_T,TDETZOO,TDETZOO,,1
+diad_T,TZOODET,TZOODET,,1
+diad_T,TZOOBOD,TZOOBOD,,1
+diad_T,TZOONH4,TZOONH4,,1
+diad_T,TZOODOM,TZOODOM,,1
+diad_T,TNH4NO3,TNH4NO3,,1
+diad_T,TDOMNH4,TDOMNH4,,1
+diad_T,TDETNH4,TDETNH4,,1
+diad_T,TPHYTOT,TPHYTOT,,1
+diad_T,TZOOTOT,TZOOTOT,,1
+diad_T,SEDPOC,SEDPOC,,1
+diad_T,TDETSED,TDETSED,,1

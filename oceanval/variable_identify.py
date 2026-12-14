@@ -201,18 +201,28 @@ MODEL_NAMES = {
         "pco2": ("PCO2W",),
         "silicate": ("SIL",),
     },
+    # BFM as OGS's ogstm writes it (github.com/inogs/ogstm, src/IO/IOnc.f90): one file per
+    # variable, whose long_name is its own name and which has no units, so these names are
+    # all there is to go by. A sum needs its parts in one file, which ogstm never writes, so
+    # its chlorophyll is the total OGS's post-processing writes (P_l, ogstm_postproc's
+    # VarDescriptor_1.xml); BFM's own diagnostics (ALK, DIC, Chla) before its state.
     "BFM": {
-        "alkalinity": ("O3h",),
+        "alkalinity": ("ALK", "O3h"),
         "ammonium": ("N4n",),
-        "chlorophyll": ("P1l+P2l+P3l+P4l",),
-        "dic": ("O3c",),
+        "chlorophyll": ("P_l", "Chla", "P1l+P2l+P3l+P4l"),
+        "co2flux": ("CO2airflux",),
+        "dic": ("DIC", "O3c"),
         "doc": ("R1c+R2c+R3c",),
+        "iron": ("N7f",),
+        "mesozooplankton": ("Z3c+Z4c",),
         "nitrate": ("N3n",),
         "omegaaragonite": ("OArag",),
         "omegacalcite": ("OCalc",),
         "oxygen": ("O2o",),
+        "pco2": ("pCO2",),
         "ph": ("pH",),
         "phosphate": ("N1p",),
+        "poc": ("R6c+R8c", "R6c"),
         "silicate": ("N5s",),
     },
     "CESM-MARBL": {
@@ -308,6 +318,12 @@ def units_fit(variable, units):
     if variable in ("uo", "vo", "hfds"):
         # a velocity is per second, a heat flux per area: what rules out the others
         return True
+    measured = constituent(units)
+    if measured and variable in MEASURED and measured != MEASURED[variable]:
+        # units saying something else is measured: BFM's alkalinity (O3h, mmol eq/m3),
+        # written with the long_name of the carbon it goes with, is not the carbon;
+        # FABM-BFM's "Particulate Organic carbon silicate" (mmol Si/m3) is not POC
+        return False
     if variable == "co2flux":
         return is_flux(units)
     if variable == "o2sat":
@@ -318,20 +334,78 @@ def units_fit(variable, units):
         return not _PER_TIME.search(text)
     if variable == "pco2":
         return not is_flux(units) and (any(x in text for x in _PRESSURES) or text in _FRACTIONS)
-    return not is_flux(units)
+    return not is_flux(units) and not is_amount(units)
+
+
+# an amount, with nothing it is per: "g Si", "mol C" (BFM's "Total Mass in Pelagic")
+_PER = re.compile(r"/|-\d|\^-|\*\*-|\bper\b")
+
+
+def is_amount(units):
+    """Whether units are of an amount of something (a mass or a number of
+    moles) and not of an amount per volume or mass, so never a concentration."""
+    text = str(units or "").strip()
+    return bool(text) and bool(re.fullmatch(r"[munpk]?(?:g|mol)\b.*", text)) and not _PER.search(text)
 
 
 def fitting(variable, contents):
-    """The rows of contents whose units suit variable, for the variables with
-    a rule of their own (those whose long_names are easily taken for another
-    quantity); every row for the rest, whose matches have always been as they are."""
-    if variable not in (
-        "aou", "bacteria", "co2flux", "diatoms", "doc", "macrobenthos", "mesozooplankton", "microzooplankton",
-        "o2sat", "pco2", "picophytoplankton", "poc",
-    ):
-        return contents
+    """The rows of contents whose units suit variable (see units_fit): a rate,
+    flux or amount per area ("Export of Silicate", mol/m2/s, which PISCES writes
+    beside its silicate) is never a concentration."""
     units = _units_of(contents)
     return contents.loc[[units_fit(variable, units.get(str(x))) for x in contents.variable]]
+
+
+# what units must say is measured, where they say: the variables OceanVal has a
+# constituent for (see constituent)
+MEASURED = {
+    "dic": "carbon", "doc": "carbon", "poc": "carbon", "mesozooplankton": "carbon", "macrobenthos": "carbon",
+    "nitrate": "nitrogen", "ammonium": "nitrogen", "phosphate": "phosphorus", "silicate": "silicate",
+    "chlorophyll": "chlorophyll", "oxygen": "oxygen", "iron": "iron", "alkalinity": "equivalents",
+}
+
+# what is measured, as units name it before the "per": "mg C/m3" carbon, "mmol N/m3"
+# nitrogen, "mg Chl/m3" chlorophyll, "mmol eq/m3" equivalents (alkalinity's), "umol Fe/m3" iron
+_CONSTITUENTS = {
+    "c": "carbon", "n": "nitrogen", "p": "phosphorus", "si": "silicate", "chl": "chlorophyll",
+    "chla": "chlorophyll", "o": "oxygen", "o2": "oxygen", "eq": "equivalents", "fe": "iron",
+}
+_AMOUNT_OF = re.compile(r"(?:^|[^a-z])(?:[munpk]?g|[munpk]?mol)[\s_-]*([a-z]+)(?:_?\d)?(?![a-z])", re.IGNORECASE)
+
+
+def constituent(units):
+    """What units say is measured ("carbon" for "mg C/m3", "chlorophyll" for
+    "mg Chl/m3", "equivalents" for "mmol eq/m3"), or None if they do not say."""
+    numerator = str(units or "").split("/")[0]
+    found = _AMOUNT_OF.search(numerator)
+    return _CONSTITUENTS.get(found.group(1).lower()) if found else None
+
+
+def qualified_long_names(contents):
+    """The long_names of contents (nctoolkit's, or the like: variable, long_name,
+    unit), each that more than one variable shares followed by what its units
+    say is measured, if that tells them apart.
+
+    BFM gives every part of a group its member's name: P1c (mg C/m3), P1n,
+    P1p and P1l (mg Chl/m3) are all "Diatoms", and only the units say which is
+    the carbon and which the chlorophyll ("Diatoms carbon", "Diatoms
+    chlorophyll"). A long_name no other variable has, as ERSEM's all are, is
+    left as it is."""
+    names = [str(x) for x in contents.long_name]
+    units = _units_of(contents)
+    if not units:
+        return names
+    parts = [constituent(units.get(str(v))) for v in contents.variable]
+    shared = {}
+    for name, part in zip(names, parts):
+        shared.setdefault(name, set()).add(part)
+    counts = {name: names.count(name) for name in shared}
+    return [
+        f"{name} {part}"
+        if counts[name] > 1 and len(shared[name]) > 1 and part and part not in name.lower()
+        else name
+        for name, part in zip(names, parts)
+    ]
 
 
 def _units_of(contents):

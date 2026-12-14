@@ -17,7 +17,12 @@ before the script is written.
 The identification follows the approach ecoval takes in its ``matchup``:
 model output rarely names its variables the way an observational dataset
 does, so the match is made on the variables' ``long_name`` attributes
-rather than on their names.
+rather than on their names. Where several variables share one long_name, as
+the parts of a BFM plankton group do ("Diatoms" for its carbon, nitrogen,
+phosphorus and chlorophyll), their units tell them apart
+(oceanval.variable_identify.qualified_long_names). ERSEM, BFM (through NEMO,
+FABM or on its own) and NEMO-PISCES (PISCES and PISCES-QUOTA) output are
+identified this way; tests/test_identify_models.py holds what each writes.
 """
 
 import functools
@@ -1309,6 +1314,17 @@ def _matching_variables(contents, long_names):
     return list(dict.fromkeys(matched.variable))
 
 
+# a quota or ratio of one constituent to another: "quotum", "ratio", "PIC/POC", "Chl/C"
+_RATIO = re.compile(
+    r"\bquot|\bratio\b|\b(?:pic|poc|chl|c|n|p|si|fe)\s*/\s*(?:pic|poc|chl|c|n|p|si|fe)\b"
+)
+
+# the carbonate system's other quantities, which FABM-BFM's long_names put after the
+# carbon's own ("dissolved inorganic carbon alkalinity [umol/kg]") and are not the carbon
+_OTHER_CARBONATE = (
+    "alkalinity", "partial pressure", "fugacity", "calcite", "aragonite", "bicarbonate", "co2(aq)",
+)
+
 # the word a plankton group's long_names have in them, by the variable
 _PLANKTON_TERMS = {
     "mesozooplankton": "mesozooplankton",
@@ -1319,6 +1335,14 @@ _PLANKTON_TERMS = {
 }
 
 
+def _bare_chlorophyll(name):
+    """Whether a long_name is the pigment alone, with nothing to say whose:
+    "Chlorophyll-a", "chlorophyll a concentration"."""
+    words = re.findall(r"[a-z]+", name.lower())
+    rest = [w for w in words if w not in ("chlorophyll", "chlorophyl", "chl", "a", "concentration", "mass", "of", "in", "sea", "water")]
+    return not rest
+
+
 def _candidate_long_names(variable, contents):
     """The long_names in a file that describe one observational variable.
 
@@ -1327,7 +1351,9 @@ def _candidate_long_names(variable, contents):
     rules out the benthic and riverine variables that are named after the
     same quantity.
     """
-    names = _long_names(contents)
+    # a quota or ratio ("Quotum PIC/POC in Phytoplankton", "Quotum Chl/C in
+    # Phytoplankton", BFM's) is never the quantity it names
+    names = [name for name in _long_names(contents) if not _RATIO.search(name.lower())]
 
     def plain(term, *excluded):
         # sea ice's own salinity and temperature are output beside the
@@ -1387,19 +1413,39 @@ def _candidate_long_names(variable, contents):
         ]
 
     if variable == "silicate":
-        # some models name it after the silicic acid rather than the salt
-        matches = plain("silicate")
-        return matches + [name for name in plain("silicic") if name not in matches]
+        # some models name it after the silicic acid rather than the salt. The silica
+        # in plankton or particles is not the nutrient ("Diatoms Silicate Concentration",
+        # "Sinking biogenic Silicate Concentration", PISCES's; ERSEM's "diatoms
+        # silicate" and "medium-size pom silicate"; BFM's "Particulate Organic Matter silicate")
+        held = (
+            "diatom", "biogenic", "sinking", "particulate", "pom", "phyto", "plankton", "detrit",
+            "biomass", "sediment",
+        )
+        matches = plain("silicate", *held)
+        return matches + [name for name in plain("silicic", *held) if name not in matches]
 
     if variable == "ph":
         # ecoval's own rule reads ("pH" in x) or (" ph " in x) and ..., which
         # binds so that a benthic pH slips through; the exclusions belong to
-        # both spellings
+        # every spelling. pH as a word, in any case (PISCES writes "PH")
         return [
             name
             for name in names
-            if ("pH" in name or " ph " in name.lower())
-            and not any(word in name.lower() for word in ("benthic", "river"))
+            if re.search(r"(?<![a-z])ph(?![a-z])", name.lower())
+            and not any(word in name.lower() for word in ("benthic", "river", "sediment"))
+        ]
+
+    if variable == "alkalinity":
+        matches = plain("alkalinity")
+        if matches:
+            return matches
+        # BFM's alkalinity (O3h) is written with its carbon's long_name; its units,
+        # in equivalents, are what says it is alkalinity
+        units = variable_identify._units_of(contents)
+        return [
+            name
+            for name, model_variable in zip(_long_names(contents), contents.variable)
+            if name in names and variable_identify.constituent(units.get(str(model_variable))) == "equivalents"
         ]
 
     if variable == "kd490":
@@ -1410,11 +1456,19 @@ def _candidate_long_names(variable, contents):
         ]
 
     if variable == "chlorophyll":
-        matches = plain("chlorophyll")
+        # PISCES spells it "chlorophyl" ("Nano chlorophyl Concentration") or writes
+        # "Chl" ("Picophytoplankton Chl biomass"); its rates are not the pigment
+        process_words = ("production", "synthesis", "uptake", "loss", "limitation", "grazing", "mortality")
+        matches = [
+            name
+            for name in plain("", *process_words)
+            if "chlorophyl" in name.lower() or re.search(r"\bchl\b", name.lower())
+        ]
         if len(matches) > 1:
             # a model reporting a total as well as its phytoplankton types
-            # would otherwise double count
-            matches = [name for name in matches if "total" not in name.lower()]
+            # would otherwise double count: a total is named so, or is the
+            # pigment alone ("Chlorophyll-a", BFM's beside its types' P1l...)
+            matches = [name for name in matches if "total" not in name.lower() and not _bare_chlorophyll(name)]
         return matches
 
     # the carbonate system's other parts, and dissolved organic carbon, which
@@ -1422,13 +1476,22 @@ def _candidate_long_names(variable, contents):
     # tracer (as CMIP6 has beside dissic) or a preformed one is not the same
     carbon_excluded = ("flux", "natural", "abiotic", "preformed", "anthropogenic", "saturation", "rate")
     if variable == "dic":
-        return [
+        # PISCES writes "Dissolved inorganic Concentration". FABM-BFM puts the
+        # carbonate system's other quantities after the carbon's own name, and
+        # where it gives the carbon twice, the one called total is it
+        matches = [
             name
-            for name in plain("dissolved inorganic carbon", *carbon_excluded)
-            + plain("total co2", *carbon_excluded)
-            + [x for x in names if re.search(r"\bDIC\b", x)]
-            if name in plain("", *carbon_excluded)
+            for name in dict.fromkeys(
+                plain("dissolved inorganic carbon", *carbon_excluded)
+                + plain("dissolved inorganic concentration", *carbon_excluded)
+                + plain("total co2", *carbon_excluded)
+                + [x for x in names if re.search(r"\bDIC\b", x)]
+            )
+            if name in plain("", *carbon_excluded, *_OTHER_CARBONATE)
+            and not re.search(r"(?<![a-z])ph(?![a-z])", name.lower())
         ]
+        totals = [name for name in matches if "total" in name.lower()]
+        return totals if len(matches) > 1 and len(totals) == 1 else matches
 
     if variable == "doc":
         # ERSEM's is the carbon of its labile, semi-labile and semi-refractory
@@ -1440,10 +1503,14 @@ def _candidate_long_names(variable, contents):
             "respiration", "exudation", "excretion", "mortality", "sinking", "export",
             "integrated", "depth",
         )
+        # PISCES writes "Dissolved organic Concentration" (its DON and DOP say N and P);
+        # BFM's labile DOM is "Labile Dissolved Organic Matter", its carbon told by
+        # its units (see variable_identify.qualified_long_names)
         matches = [
             name
             for name in plain("", *carbon_excluded, *process_words)
             if "dissolved organic carbon" in name.lower()
+            or "dissolved organic concentration" in name.lower()
             or ("dissolved organic matter" in name.lower() and name.lower().endswith("carbon"))
         ]
         # a model's total is the sum of its parts, so it stands alone
@@ -1452,19 +1519,28 @@ def _candidate_long_names(variable, contents):
 
     if variable == "pco2":
         # the partial pressure or fugacity of the sea water's CO2, not the atmosphere's, an anomaly or a flux
-        return [
+        matches = [
             name
             for name in plain("", "flux", "atmospher", "air", "delta", "anomal", "gradient", "difference")
             if re.search(r"p\s?co2|f\s?co2|partial pressure of (?:carbon dioxide|co2)|fugacity", name.lower())
         ]
+        # a model giving both (BFM's "Oceanic pCO2" and "CO2 fugacity"): the partial pressure
+        pressures = [name for name in matches if re.search(r"p\s?co2|partial pressure", name.lower())]
+        return pressures if len(matches) > 1 and pressures else matches
 
     if variable == "co2flux":
+        # the air-sea flux of CO2; PISCES's is "DIC flux", a surface field, not
+        # the sediment's ("DIC sediment flux")
+        surface = set(_long_names(contents.query("nlevels == 1"))) if "nlevels" in contents.columns else set()
         return [
             name
-            for name in plain("", "river", "alkalinity")
+            for name in plain("", "river", "alkalinity", "sediment")
             if "flux" in name.lower()
-            and re.search(r"co2|carbon dioxide", name.lower())
-            and re.search(r"air|atmosph|surface|exchange", name.lower())
+            and (
+                re.search(r"co2|carbon dioxide", name.lower())
+                and re.search(r"air|atmosph|surface|exchange", name.lower())
+                or (re.search(r"\bdic\b", name.lower()) and name in surface)
+            )
         ]
 
     if variable in _PLANKTON_TERMS:
@@ -1505,9 +1581,12 @@ def _candidate_long_names(variable, contents):
             "depth", "penetration", "scaveng", "grazing", "predation", "ingestion", "egestion",
             "sedimentation", "burial", "buried",
         )
+        # PISCES's are "Small organic carbon Concentration" and "Big organic carbon
+        # Concentration": organic carbon that is not dissolved, nor a total of both
         carbon_of_particles = re.compile(
             r"\bpoc\b|particulate organic carbon|"
-            r"(?:\bpom\b|particulate organic matter|particulate matter|detri\w+).*\bcarbon\b"
+            r"(?:\bpom\b|particulate organic matter|particulate matter|detri\w+).*\bcarbon\b|"
+            r"\b(?:small|big|large|medium|slow|fast)[\s-]+(?:sinking\s+)?organic carbon\b"
         )
         # "loss to POC", "uptake of buried POC", "flux of particulate organic carbon from ..."
         object_of_process = re.compile(
@@ -1527,16 +1606,23 @@ def _candidate_long_names(variable, contents):
         # dissolved iron (ERSEM's "dissolved iron", MEDUSA's "pelagic iron nutrient", PISCES's
         # "Dissolved iron Concentration"), not the iron of plankton, particles or the sediment,
         # nor what goes in and out of it or how it limits growth
+        # (quotas and ratios are left out with every variable's; "ratio" here once
+        # also left out every "concentration", PISCES's "Dissolved Iron Concentration".)
+        # Nor the iron of one oxidation state (PISCES's "Iron III concentration"), held
+        # by ligands ("Complexed Iron concentration with L1") or by plankton ("Nano
+        # iron Concentration", diazotrophs' biomass), or what is exported or precipitated.
         excluded = (
             "sediment", "scaveng", "integrated", "flux", "deposition", "input", "output", "limit",
             "rate", "uptake", "phyto", "diatom", "flagellate", "plankton", "particulate", "particle",
-            "organic", "colloid", "ligand", "dust", "quota", "ratio", "zoo", "bacteria", "detrit",
+            "organic", "colloid", "ligand", "dust", "quota", "zoo", "bacteria", "detrit",
             "release", "remineral", "production", "loss", "excretion", "grazing", "mortality",
-            "source", "sink", "hydrotherm", "result", "pool",
+            "source", "sink", "hydrotherm", "result", "pool", "biomass", "diazotroph", "export",
+            "precipitat", "nano", "pico", "complex",
         )
         return [
             name for name in plain("", *excluded)
             if re.search(r"\biron\b|\bfe\b", name.lower())
+            and not re.search(r"\biron i{1,3}\b|\bfe ?(?:i{1,3}|[23]\+?)(?![a-z0-9])|\bfe\(", name.lower())
         ]
 
     if variable == "siconc":
@@ -1627,6 +1713,32 @@ def _recipe_mapping(path, fvcom=False, cwd=None):
     return contents_mapping(contents, cwd, variable_identify.standard_names_of(path))
 
 
+def _one_or_all(variable, contents, model_variables):
+    """Several model variables found for one variable, as far as they can be
+    told apart, and whether they are to be summed.
+
+    - Variables written with one long_name, whose units say the same thing is
+      measured, are that quantity in different units (BFM's DIC in umol/kg and
+      its O3c in mg C/m3, both "Dissolved Inorganic Carbon"): the first by name
+      is kept, as voted_mapping breaks its ties.
+    - The carbon of several mesozooplankton groups (BFM's "Carnivorous
+      Mesozooplankton" and "Omnivorous Mesozooplankton", Z3c and Z4c) adds up
+      to the mesozooplankton, so all are kept and summed.
+    - A sum of the parts of chlorophyll, DOC, POC and macrobenthos, as before.
+    """
+    if len(model_variables) < 2:
+        return model_variables, False
+    rows = contents.loc[contents.variable.isin(model_variables)]
+    written = set(rows["written_long_name"]) if "written_long_name" in rows.columns else set(rows.long_name)
+    units = variable_identify._units_of(rows)
+    measured = {variable_identify.constituent(units.get(str(name))) for name in rows.variable}
+    if len(written) == 1 and len(measured - {None}) <= 1:
+        return sorted(model_variables)[:1], False
+    if variable == "mesozooplankton":
+        return model_variables, all("carbon" in str(name).lower() for name in rows.long_name)
+    return model_variables, variable in ("chlorophyll", "doc", "poc", "macrobenthos")
+
+
 def contents_mapping(contents, cwd=None, standard_names=None):
     """_recipe_mapping's mapping and water-column variables, from a file's
     contents as nctoolkit gives them (variable, long_name and nlevels, and
@@ -1634,6 +1746,12 @@ def contents_mapping(contents, cwd=None, standard_names=None):
     which nctoolkit does not give, for oceanval.variable_identify, which
     fills in what the long_names leave unmatched."""
     contents = contents.assign(long_name=[str(x) for x in contents.long_name])
+    # the long_names as written, and as searched: a long_name several variables share
+    # (BFM's "Diatoms" for P1c, P1n, P1p and P1l) followed by what the units say each is
+    contents = contents.assign(
+        written_long_name=contents.long_name,
+        long_name=variable_identify.qualified_long_names(contents),
+    )
 
     surface_contents = contents.query("nlevels == 1").reset_index(drop=True)
     depth_contents = contents.query("nlevels > 1").reset_index(drop=True)
@@ -1656,7 +1774,8 @@ def contents_mapping(contents, cwd=None, standard_names=None):
             model_variables = _matching_variables(
                 search, _candidate_long_names(variable, search)
             )
-            if len(model_variables) > 1 and variable not in ("chlorophyll", "doc", "poc", "macrobenthos"):
+            model_variables, summed = _one_or_all(variable, search, model_variables)
+            if len(model_variables) > 1 and not summed:
                 # no way to tell which of them the recipe wants
                 break
             if model_variables:
@@ -1869,12 +1988,16 @@ def voted_mapping(found, cwd=None):
     votes = {variable: {} for variable in recipe_variables(cwd)}
     # the model variables seen with more than one vertical level
     water_column = set()
+    # how many recipe variables the richest stream giving each (variable, model variable) holds
+    richness = {}
     for mapping, depth_variables in found:
+        held = sum(1 for model_variable in mapping.values() if model_variable is not None)
         for variable, model_variable in mapping.items():
             if model_variable is None or variable not in votes:
                 continue
             counts = votes[variable]
             counts[model_variable] = counts.get(model_variable, 0) + 1
+            richness[(variable, model_variable)] = max(richness.get((variable, model_variable), 0), held)
             if model_expr.names(model_variable)[0] in depth_variables:
                 water_column.add(model_variable)
 
@@ -1884,10 +2007,15 @@ def voted_mapping(found, cwd=None):
             continue
         # most streams first, then on a tie the water column over a surface
         # field (a 3D temperature over a sea surface temperature, which
-        # cannot be matched at depth), then alphabetically, so the result is
-        # the same every time the generator is run over the same simulation
+        # cannot be matched at depth), then the stream holding more of the
+        # recipe variables (a model's tracers, PISCES's ptrc_T, over a stream of
+        # diagnostics, its diad_T, which can hold a likeness of one: "Bioavailable
+        # iron" beside the tracer's "Dissolved Iron Concentration"), then
+        # alphabetically, so the result is the same every time the generator is
+        # run over the same simulation
         mapping[variable] = sorted(
-            counts, key=lambda name: (-counts[name], name not in water_column, name)
+            counts,
+            key=lambda name: (-counts[name], name not in water_column, -richness[(variable, name)], name),
         )[0]
     # with_derived would give a hidden stratification back from the temperature
     return {variable: name for variable, name in with_derived(mapping).items() if variable in votes}
@@ -2765,7 +2893,11 @@ def _create_recipes(
 
     Scans the netCDF files in simdir, identifies which model variable holds
     each observational variable OceanVal has a recipe for, and writes out a
-    script registering those recipes. By default, what was identified is
+    script registering those recipes. The model variables are identified from
+    their ``long_name`` attributes (and, where several variables share one, as
+    the parts of a BFM plankton group do, from their units), so ERSEM, BFM
+    (through NEMO, FABM or on its own) and NEMO-PISCES output (PISCES and
+    PISCES-QUOTA) need not be named after the observational dataset. By default, what was identified is
     shown in a page in your web browser, where it can be changed before the
     script is written. With gui=False, the script is written straight away,
     and for each variable that could not be identified you are told so and

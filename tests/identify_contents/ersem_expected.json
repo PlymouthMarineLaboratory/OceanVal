@@ -1,0 +1,114 @@
+{
+ "ersem_amm7_5day": {
+  "AMM7_5d_19980101_19980131_ptrc_T.nc": {
+   "alkalinity": "O3_TA",
+   "ammonium": "N4_n",
+   "chlorophyll": "P1_Chl+P2_Chl+P3_Chl+P4_Chl",
+   "co2flux": "O3_fair",
+   "dic": "O3_c",
+   "doc": "R1_c+R2_c+R3_c",
+   "kd490": "light_xEPS",
+   "macrobenthos": "Y2_c+Y3_c",
+   "mesozooplankton": "Z4_c",
+   "nitrate": "N3_n",
+   "omegaaragonite": "O3_Om_arg",
+   "oxygen": "O2_o",
+   "pco2": "O3_pCO2",
+   "ph": "O3_pH",
+   "phosphate": "N1_p",
+   "poc": "R4_c+R6_c+R8_c",
+   "silicate": "N5_s"
+  },
+  "voted": {
+   "alkalinity": "O3_TA",
+   "ammonium": "N4_n",
+   "chlorophyll": "P1_Chl+P2_Chl+P3_Chl+P4_Chl",
+   "co2flux": "O3_fair",
+   "dic": "O3_c",
+   "doc": "R1_c+R2_c+R3_c",
+   "kd490": "light_xEPS",
+   "macrobenthos": "Y2_c+Y3_c",
+   "mesozooplankton": "Z4_c",
+   "nitrate": "N3_n",
+   "omegaaragonite": "O3_Om_arg",
+   "oxygen": "O2_o",
+   "pco2": "O3_pCO2",
+   "ph": "O3_pH",
+   "phosphate": "N1_p",
+   "poc": "R4_c+R6_c+R8_c",
+   "silicate": "N5_s"
+  }
+ },
+ "ersem_amm7_daily": {
+  "amm7_1d_19900101_19900131_O2_sat_bottom_T.nc": {},
+  "amm7_1d_19900101_19900131_grid_T.nc": {
+   "salinity": "vosaline",
+   "stratification": "votemper",
+   "temperature": "votemper"
+  },
+  "amm7_1d_19900101_19900131_grid_U.nc": {},
+  "amm7_1d_19900101_19900131_grid_V.nc": {},
+  "amm7_1d_19900101_19900131_grid_W.nc": {},
+  "amm7_1d_19900101_19900131_ptrc_T.nc": {
+   "alkalinity": "O3_TA",
+   "ammonium": "N4_n",
+   "chlorophyll": "P1_Chl+P2_Chl+P3_Chl+P4_Chl",
+   "co2flux": "O3_fair",
+   "dic": "O3_c",
+   "doc": "R1_c+R2_c+R3_c",
+   "kd490": "light_xEPS",
+   "macrobenthos": "Y2_c+Y3_c",
+   "mesozooplankton": "Z4_c",
+   "nitrate": "N3_n",
+   "omegaaragonite": "O3_Om_arg",
+   "oxygen": "O2_o",
+   "pco2": "O3_pCO2",
+   "ph": "O3_pH",
+   "phosphate": "N1_p",
+   "poc": "R4_c+R6_c+R8_c",
+   "silicate": "N5_s"
+  },
+  "voted": {
+   "alkalinity": "O3_TA",
+   "ammonium": "N4_n",
+   "chlorophyll": "P1_Chl+P2_Chl+P3_Chl+P4_Chl",
+   "co2flux": "O3_fair",
+   "dic": "O3_c",
+   "doc": "R1_c+R2_c+R3_c",
+   "kd490": "light_xEPS",
+   "macrobenthos": "Y2_c+Y3_c",
+   "mesozooplankton": "Z4_c",
+   "nitrate": "N3_n",
+   "omegaaragonite": "O3_Om_arg",
+   "oxygen": "O2_o",
+   "pco2": "O3_pCO2",
+   "ph": "O3_pH",
+   "phosphate": "N1_p",
+   "poc": "R4_c+R6_c+R8_c",
+   "salinity": "vosaline",
+   "silicate": "N5_s",
+   "stratification": "votemper",
+   "temperature": "votemper"
+  }
+ },
+ "ersem_amm7_monthly": {
+  "amm7_1m_19900101_19900131_grid_T.nc": {},
+  "amm7_1m_19900101_19900131_grid_W.nc": {},
+  "amm7_1m_19900101_19900131_ptrc_T.nc": {},
+  "voted": {}
+ },
+ "ersem_example": {
+  "amm7_1d_20030501_20030531_grid_T.nc": {
+   "stratification": "votemper",
+   "temperature": "votemper"
+  },
+  "amm7_1d_20030501_20030531_ptrc_T.nc": {
+   "nitrate": "N3_n"
+  },
+  "voted": {
+   "nitrate": "N3_n",
+   "stratification": "votemper",
+   "temperature": "votemper"
+  }
+ }
+}
