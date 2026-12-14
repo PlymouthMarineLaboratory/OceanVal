@@ -46,7 +46,7 @@ def test_variables_and_times(found):
     # four files of three days, from FVCOM's modified julian days
     assert stream["steps"] == 12 and stream["first"] == "2012-01-01 00:00:00" and stream["last"] == "2012-01-12 00:00:00"
     # the mesh's own variables are not listed
-    assert list(summary["variables"]) == ["h", "temp", "u", "zeta"]
+    assert list(summary["variables"]) == ["h", "temp", "u", "v", "zeta"]
     temp = summary["variables"]["temp"]["streams"][0]
     assert temp["mesh"] == "node" and temp["vertical"] == "siglay" and temp["levels"] == 5
     assert temp["level_labels"] == ["Layer 1 (surface)", "Layer 2", "Layer 3", "Layer 4", "Layer 5 (bottom)"]

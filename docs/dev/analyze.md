@@ -246,8 +246,12 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   `oceanval` env's 1.3.0 reports it as validate's transect does).
 - **Physics presets** (2026-11-30): `analysis_forms.presets` adds `model_types.ANALYSIS_PHYSICS` (sea surface height, mixed
   layer depth, sea-ice concentration/thickness, zonal/meridional current, net surface heat flux), which no recipe is for, found
-  by `variable_identify.identify` (their standard names and CMIP6/NEMO entries in `MODEL_NAMES`; `units_fit` lets the currents'
-  m/s and the heat flux's W m-2 through) in each stream, kept when the streams agree. Each preset row carries its `variable`,
+  by `variable_identify.identify` (their standard names and CMIP6/NEMO/FVCOM entries in `MODEL_NAMES`; `units_fit` lets the currents'
+  m/s and the heat flux's W m-2 through) in each stream, kept when the streams agree. FVCOM's (`zeta`, `u`, `v`, 2026-12-14)
+  are in `ONLY_IN_FVCOM`: looked for only in a stream that is raw FVCOM output (`identify(..., fvcom=stream["fvcom"])`), as
+  other output may give `u`/`v` to its currents' vertical means. Note that the streams carry no `standard_name`, so
+  `_model_variables_for_physics` goes by the model names alone. `u`/`v` are on the elements (`nele`), `zeta` on the nodes;
+  maps, series, transects and the monitor all take either (`tests/test_fvcom_analysis.py::TestPresets`). Each preset row carries its `variable`,
   for `shown_presets` to leave out biogeochemistry for a physics-only model (see the model type step in app-windows.md).
 - **Phytoplankton community composition** (`analyze(community={"types": {name: model variable}, "start", "end"})`, the
   user's design, 2026-11-27, after Ciavatta et al. 2019 Fig. 4 left and Fig. 11): `oceanval/analysis_community.py`. Each

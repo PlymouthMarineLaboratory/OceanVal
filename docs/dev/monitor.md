@@ -68,6 +68,10 @@ do. What is FVCOM's own:
   `tests/test_monitor_read.py::TestFVCOMDryingNodes`.
 - A sum or formula must have its parts on the same part of the mesh and the same levels (`sim_monitor.same_place_on_mesh`,
   at `locate`).
+- The rows the window starts with (`analysis_forms.presets`) include FVCOM's sea surface height (`zeta`, nodes) and
+  currents (`u`, `v`, elements), found by FVCOM's names in raw FVCOM output only (2026-12-14, see analyze.md's physics
+  presets); they take the ssh/uo/vo bounds, whose units FVCOM's "meters"/"meters s-1" are. aqua_v16: `u`/`v` are 24
+  layers × 75,473 elements a step. `tests/test_monitor.py::TestRawFVCOMOutput::test_the_rows_it_starts_with_are_read_with_their_presets`.
 
 **0 is a value in raw FVCOM output**, FVCOM-ERSEM included (the user's choice, 2026-12-14: its mesh is all water, and
 aqua_v16 has real zeros of `P1_Chl`): `ersem_output` leaves FVCOM streams out, and the window fills 0 only for NEMO-ERSEM

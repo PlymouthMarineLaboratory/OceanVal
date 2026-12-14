@@ -212,7 +212,8 @@ def fvcom_file(path, first_day=0, n_times=3, cartesian=False, offset=0.0, trend=
     netCDF4, as xarray will not write a 2-D variable named after one of its
     dimensions): temp on the nodes (5 sigma layers) equal to 10 + lon + the
     layer + the day, zeta on the nodes, u on the elements equal to the
-    element's number, h, and FVCOM's times. cartesian: lon and lat are 0,
+    element's number and v to minus it, h, and FVCOM's times, with FVCOM's
+    standard_names (v's with its capital N). cartesian: lon and lat are 0,
     and the positions are x and y in metres. offset is added to temp, and
     trend for each year after 2012."""
     lon, lat, nv = fvcom_mesh()
@@ -248,10 +249,14 @@ def fvcom_file(path, first_day=0, n_times=3, cartesian=False, offset=0.0, trend=
         add("Itime", ("time",), MJD_2012 + days, dtype="i4", units="days since 1858-11-17 00:00:00")
         # FVCOM's integer time has units xarray cannot decode
         add("Itime2", ("time",), np.zeros(n_times), dtype="i4", units="msec since 00:00:00")
-        add("zeta", ("time", "node"), np.zeros((n_times, n_node)) + 0.5, units="meters", long_name="Water Surface Elevation")
-        add("temp", ("time", "siglay", "node"), temp, units="degrees_C", long_name="temperature", coordinates="time lat lon")
+        add("zeta", ("time", "node"), np.zeros((n_times, n_node)) + 0.5, units="meters", long_name="Water Surface Elevation",
+            standard_name="sea_surface_height_above_geoid")
+        add("temp", ("time", "siglay", "node"), temp, units="degrees_C", long_name="temperature", coordinates="time lat lon",
+            standard_name="sea_water_temperature")
         add("u", ("time", "siglay", "nele"), np.broadcast_to(np.arange(n_nele, dtype="f4"), (n_times, 5, n_nele)),
-            units="meters s-1", long_name="Eastward Water Velocity")
+            units="meters s-1", long_name="Eastward Water Velocity", standard_name="eastward_sea_water_velocity")
+        add("v", ("time", "siglay", "nele"), np.broadcast_to(-np.arange(n_nele, dtype="f4"), (n_times, 5, n_nele)),
+            units="meters s-1", long_name="Northward Water Velocity", standard_name="Northward_sea_water_velocity")
     return path
 
 

@@ -150,6 +150,20 @@ class TestTheSimulation:
         assert {"name": "Temperature", "model_variable": "votemper", "variable": "temperature"} in shown["presets"]
         assert "votemper" in shown["picker"]["available"]
 
+    def test_raw_fvcom_output_starts_with_its_surface_elevation_and_currents(self, app, tmp_path):
+        """found by the names FVCOM gives them: zeta on the mesh's nodes, u and v on its elements"""
+        from viewer_simulations import fvcom_file
+
+        for month in (1, 2):
+            folder = tmp_path / "estuary" / "2012" / f"{month:02d}"
+            folder.mkdir(parents=True)
+            fvcom_file(str(folder / f"estuary_2012{month:02d}.nc"), first_day=31 * (month - 1))
+        shown = to_variables(app, "estuary")
+        assert shown["found"]["status"] == "done"
+        assert [(row["name"], row["model_variable"]) for row in shown["rows"]] == [
+            ("Meridional current", "v"), ("Sea surface height", "zeta"), ("Temperature", "temp"), ("Zonal current", "u"),
+        ]
+
     def test_it_needs_a_directory(self, app):
         to_setup(app)
         status, reply = post(app, "/api/setup", {"form": dict(app.analyze_setup_form, simdir="", ndown="2")})

@@ -249,6 +249,29 @@ class TestRawFVCOMOutput:
                     assert row.mean == pytest.approx(float(np.mean(surface)))
                     assert (row.min, row.max) == (float(step.min()), float(step.max()))
 
+    def test_the_rows_it_starts_with_are_read_with_their_presets(self, estuary, tmp_path):
+        """the window starts with every variable OceanVal knows that the simulation holds: FVCOM's
+        surface elevation (on the nodes) and currents (on the elements) are found by their names"""
+        from oceanval import analysis, analysis_forms, monitor_forms
+
+        rows = monitor_forms.preset_rows(analysis_forms.presets(analysis.streams(estuary, 1)))
+        variables = {row["name"]: row["model_variable"] for row in rows}
+        assert variables == {"Meridional current": "v", "Sea surface height": "zeta", "Temperature": "temp", "Zonal current": "u"}
+        folder = run(estuary, tmp_path / "out", n_dirs_down=1, variables=variables)
+
+        info = sim_monitor.load(folder)
+        assert {one["key"]: one["preset"] for one in info["variables"]} == {
+            "meridional_current": "vo", "sea_surface_height": "ssh", "temperature": "temperature", "zonal_current": "uo",
+        }
+        frame = kept(folder, "meridional_current")
+        assert len(frame) == 31 + 29
+        with netCDF4.Dataset(os.path.join(estuary, "2012", "estuary_201201.nc")) as ds:
+            v = np.asarray(ds["v"][:], dtype="f8")
+        first = frame.iloc[0]
+        # the top sigma layer of every element
+        assert first["mean"] == pytest.approx(float(np.mean(v[0, 0])))
+        assert (first["min"], first["max"]) == (float(v[0].min()), float(v[0].max()))
+
     @pytest.mark.parametrize(
         "model_variable, said",
         [

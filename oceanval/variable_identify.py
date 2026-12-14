@@ -7,8 +7,9 @@ answer is kept:
 1. the variable's CF ``standard_name``, which CMIP output and much else has;
 2. the names models give their variables (MODEL_NAMES): ERSEM's (from its
    FABM code, https://github.com/PlymouthMarineLaboratory/ersem), CMIP6's,
-   NEMO's physics, and those of NEMO-PISCES, NEMO-MEDUSA, BFM, CESM-MARBL, GFDL-COBALT,
-   HAMOCC and ROMS-Fennel, some as sums or formulas of several;
+   NEMO's and FVCOM's physics (FVCOM's only in raw FVCOM output, see
+   ONLY_IN_FVCOM), and those of NEMO-PISCES, NEMO-MEDUSA, BFM, CESM-MARBL,
+   GFDL-COBALT, HAMOCC and ROMS-Fennel, some as sums or formulas of several;
 3. nothing else: a guess that could be wrong is left for the user to make.
 
 A candidate whose units are of a flux or of an amount per area (per m2, per
@@ -163,6 +164,14 @@ MODEL_NAMES = {
         "vo": ("vomecrty", "voce"),
         "hfds": ("sohefldo", "qt_oce"),
     },
+    # FVCOM's physics, as its output names them (mod_ncdio.F): the surface elevation on the
+    # mesh's nodes, the eastward and northward currents on its elements, through the sigma
+    # layers (ua and va are their vertical means)
+    "FVCOM": {
+        "ssh": ("zeta",),
+        "uo": ("u",),
+        "vo": ("v",),
+    },
     "NEMO-PISCES": {
         "alkalinity": ("Alkalini",),
         "ammonium": ("NH4",),
@@ -253,6 +262,11 @@ MODEL_NAMES = {
     },
 }
 
+# the families of MODEL_NAMES whose names are looked for only in raw FVCOM output (see
+# identify): u and v are names too short to go by in other output, where a model may give
+# them to its currents' vertical means or to something else
+ONLY_IN_FVCOM = frozenset({"FVCOM"})
+
 # units of a flux, or of an amount per area: never those of a concentration
 _FLUX_UNITS = re.compile(
     r"(?:m-2|m\^-2|m\*\*-2|m2-1|/m2|/m\^2|/m\*\*2|s-1|s\^-1|/s\b|/sec|d-1|/d\b|day-1|/day|yr-1|/yr|year-1|/year"
@@ -328,11 +342,13 @@ def _units_of(contents):
     return {str(v): ("" if str(u) == "nan" else str(u)) for v, u in zip(contents.variable, contents[column])}
 
 
-def identify(variable, contents, standard_names=None):
+def identify(variable, contents, standard_names=None, fvcom=False):
     """The model variable of contents (nctoolkit's, or the like: variable,
     long_name, unit) that holds variable, as a name, a sum or a formula, and
     how it was found, or (None, None). standard_names is {model variable:
-    standard_name}, for what the contents do not have."""
+    standard_name}, for what the contents do not have. fvcom: whether the
+    contents are raw FVCOM output's (see oceanval.fvcom.has_mesh), the only
+    output the names of ONLY_IN_FVCOM are looked for in."""
     names = [str(x) for x in contents.variable]
     present = set(names)
     units = _units_of(contents)
@@ -358,6 +374,8 @@ def identify(variable, contents, standard_names=None):
     # 2. the names models give their variables
     found = {}
     for family, table in MODEL_NAMES.items():
+        if family in ONLY_IN_FVCOM and not fvcom:
+            continue
         for expression in table.get(variable, ()):
             if usable(expression):
                 found.setdefault(model_expr.normalise(expression), family)

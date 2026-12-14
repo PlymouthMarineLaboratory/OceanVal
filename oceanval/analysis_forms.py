@@ -121,8 +121,8 @@ def _model_variables_for_physics(found):
     """The model variable the streams hold for each of the physics Analyze
     offers by name with no observations built in (model_types.ANALYSIS_PHYSICS),
     {variable: model variable}, found by its standard_name or the names models
-    give it (oceanval.variable_identify), those it holds none for, or more than
-    one stream disagrees on, left out."""
+    give it (oceanval.variable_identify), FVCOM's (zeta, u, v) only in raw FVCOM
+    output, those it holds none for, or more than one stream disagrees on, left out."""
     mapped = {}
     for variable in model_types.ANALYSIS_PHYSICS:
         votes = set()
@@ -135,7 +135,7 @@ def _model_variables_for_physics(found):
                     "unit": [x.get("units") for x in about.values()],
                 }
             )
-            model_variable, _ = variable_identify.identify(variable, contents)
+            model_variable, _ = variable_identify.identify(variable, contents, fvcom=bool(stream.get("fvcom")))
             if model_variable is not None:
                 votes.add(model_variable)
         if len(votes) == 1:

@@ -129,9 +129,59 @@ class TestClimatology:
         found = analysis.streams(fvcom_sim, 1)
         assert len(found) == 1 and found[0]["fvcom"] is True
         variables = found[0]["variables"]
-        assert set(variables) == {"temp", "u", "zeta"}
+        assert set(variables) == {"temp", "u", "v", "zeta"}
         assert variables["temp"] == {"long_name": "temperature", "units": "degrees_C", "levels": 5}
         assert variables["zeta"]["levels"] == 1
+
+
+class TestPresets:
+    """The names the variables step offers (analysis_forms.presets), as the
+    monitor's and Compare's rows start with them too: FVCOM's surface
+    elevation, on the mesh's nodes, and its currents, on its elements, found by
+    the names FVCOM gives them, and each worked out on its part of the mesh"""
+
+    def test_fvcom_s_physics_are_found_by_their_names(self, fvcom_sim):
+        found = analysis.streams(fvcom_sim, 1)
+        presets = {row["name"]: row["model_variable"] for row in analysis_forms.presets(found)}
+        assert presets["Sea surface height"] == "zeta"
+        assert presets["Zonal current"] == "u"
+        assert presets["Meridional current"] == "v"
+        assert presets["Temperature"] == "temp"
+        # u and v are names other output gives other things: FVCOM's are looked for only in raw FVCOM output
+        regridded = [dict(stream, fvcom=False) for stream in found]
+        presets = {row["name"]: row["model_variable"] for row in analysis_forms.presets(regridded)}
+        assert presets["Sea surface height"] is None and presets["Zonal current"] is None
+        assert presets["Meridional current"] is None and presets["Temperature"] == "temp"
+
+    def test_on_the_nodes_and_the_elements_they_are_mapped_and_cut_by_transects(self, fvcom_sim, tmp_path, no_report):
+        found = analysis.streams(fvcom_sim, 1)
+        rows = [row for row in analysis_forms.presets(found) if row["model_variable"] in ("zeta", "u", "v")]
+        placed, errors = analysis_forms.check_rows(
+            analysis_forms.clean_rows(rows), found, time_res_of=lambda files, fvcom=None: "1d"
+        )
+        assert errors == {} and len(placed) == 3 and all(row["fvcom"] for row in placed)
+        variables = {row["name"]: row["model_variable"] for row in rows}
+        line = [{"start": [-4.9, 50.25], "end": [-4.1, 50.25], "climatology": {"start": 2012, "end": 2013}}]
+        info = analyzed(no_report, fvcom_sim, tmp_path / "out", variables=variables,
+                        transects={name: line for name in variables})
+        by_key = {entry["key"]: entry for entry in info["variables"]}
+        results = results_of(tmp_path / "out")
+        for key, where, expected in (
+            ("sea_surface_height", "node", lambda ds: np.full(ds.sizes["node"], 0.5)),
+            ("zonal_current", "nele", lambda ds: np.arange(ds.sizes["nele"])),
+            ("meridional_current", "nele", lambda ds: -np.arange(ds.sizes["nele"])),
+        ):
+            surface = by_key[key]["climatology"]["layers"]["surface"]
+            assert surface["mesh"] == where and by_key[key]["transects"]["mesh"] == where
+            with xr.open_dataset(os.path.join(results, surface["annual"])) as ds:
+                assert np.allclose(ds[key].values[0], expected(ds))
+        # interpolated along the line on the mesh: zeta is 0.5 everywhere, and v is minus u
+        sections = {key: transect_csv(tmp_path / "out", key, 1, "climatology").sort_values(["month", "position"])
+                    for key in ("sea_surface_height", "zonal_current", "meridional_current")}
+        zonal = sections["zonal_current"].value.to_numpy()
+        assert np.isfinite(zonal).any() and np.nanmax(zonal) > 0
+        assert np.allclose(sections["meridional_current"].value.to_numpy(), -zonal, equal_nan=True)
+        assert np.allclose(sections["sea_surface_height"].value.dropna(), 0.5)
 
 
 def simulation_files(sim):

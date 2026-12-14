@@ -85,6 +85,19 @@ def test_the_physics_are_found_by_their_model_names(variable, name, units):
     assert variable_identify.identify(variable, contents)[0] == name
 
 
+@pytest.mark.parametrize("variable, name", [("ssh", "zeta"), ("uo", "u"), ("vo", "v")])
+def test_fvcom_s_physics_are_found_by_its_names_in_its_output_only(variable, name):
+    # as FVCOM writes them: zeta on the mesh's nodes, u and v on its elements
+    contents = _contents(
+        zeta=("Water Surface Elevation", "meters"),
+        u=("Eastward Water Velocity", "meters s-1"),
+        v=("Northward Water Velocity", "meters s-1"),
+    )
+    assert variable_identify.identify(variable, contents, fvcom=True) == (name, "the names FVCOM gives its variables")
+    # other output may give u and v to other things (its currents' vertical means), so they are not guessed there
+    assert variable_identify.identify(variable, contents) == (None, None)
+
+
 def test_the_physics_are_found_by_their_standard_names():
     contents = _contents(height=("", "m"), other=("", "m"))
     found = variable_identify.identify("ssh", contents, {"height": "sea_surface_height_above_geoid"})
