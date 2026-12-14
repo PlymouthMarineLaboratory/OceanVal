@@ -8,10 +8,8 @@ matplotlib
 jupytext
 nctoolkit>=1.4.0
 geopandas
-fiona
 shapely
 cartopy
-jupyter-book>=2
 ipykernel
 notebook
 multiprocess

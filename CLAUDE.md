@@ -99,7 +99,7 @@ python -m pytest tests/test_create_recipes.py -k some_test  # single test
 Coverage config (`.coveragerc`) excludes `tests/` and `oceanval/fvcom.py` (undocumented).
 
 CI (`.github/workflows/python-app.yml`) builds a micromamba env with nctoolkit, cartopy, plotnine,
-jupyter-book, pandoc, texlive, then `pip install .` and runs the tests as 20 jobs side by side (GitHub runs 20 at once), shared out by
+pandoc, texlive (and no jupyter-book, which a step checks), then `pip install .` and runs the tests as 20 jobs side by side (GitHub runs 20 at once), shared out by
 `tests/ci_split.py`: every job collects the whole suite and `conftest.py`'s `pytest_collection_modifyitems` keeps its share
 (`OCEANVAL_CI_GROUP=i/20`). The suite is cut into **units**, what must stay in one job because it shares a module fixture: a
 file, unless `ci_split.SPLIT` cuts it by class, by parametrize case (the lazily drawn figure cases) or by test. The units are

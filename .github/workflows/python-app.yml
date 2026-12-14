@@ -42,7 +42,7 @@ jobs:
         with:
           micromamba-version: '1.4.5-0'
           environment-name: foo
-          create-args: esmf=*=nompi_* libnetcdf=*=nompi_* hdf5=*=nompi_* netcdf-fortran=*=nompi_* netcdf4=*=nompi_* h5py=*=nompi_* nctoolkit>=1.4.0 cmocean cartopy proj-data pandoc python=3.13 plotnine>=0.15 matplotlib<=3.10.9 jupyter-book>=2 texlive-core nodejs=22.23.2 statsmodels geopandas fiona tqdm shapely notebook ipykernel bokeh holoviews hvplot geoviews-core cftime dask xcdat
+          create-args: esmf=*=nompi_* libnetcdf=*=nompi_* hdf5=*=nompi_* netcdf-fortran=*=nompi_* netcdf4=*=nompi_* h5py=*=nompi_* nctoolkit>=1.4.0 cmocean cartopy proj-data pandoc python=3.13 plotnine>=0.15 matplotlib<=3.10.9 texlive-core statsmodels geopandas tqdm shapely notebook ipykernel bokeh holoviews hvplot geoviews-core cftime dask xcdat
           init-shell: >-
             bash
           cache-environment: true
@@ -73,11 +73,12 @@ jobs:
         run: |
           micromamba list | grep -E "^ *(r-[a-z0-9.]+|r-base|rpy2) " && { echo "R or an R package was installed"; exit 1; } || echo "no R installed"
 
-      # OceanVal needs jupyter-book 2 or later, so make sure the solver gave us it
-      - name: Check jupyter-book is version 2
+      # OceanVal builds its report with nbconvert and needs no jupyter-book (nor the nodejs its MyST engine runs on):
+      # stop here if something has brought it back, so the tests show the report builds without it
+      - name: Check no jupyter-book is installed
         shell: bash -l {0}
         run: |
-          python -c "from importlib.metadata import version; v = version('jupyter-book'); print('jupyter-book', v); assert int(v.split('.')[0]) >= 2, f'jupyter-book {v} is installed, the tests need 2'"
+          micromamba list | grep -E "^ *(jupyter-book|mystmd) " && { echo "jupyter-book was installed"; exit 1; } || echo "no jupyter-book installed"
 
       # cartopy downloads each Natural Earth file the first time a map uses it, inside whichever test comes first
       # (the log showed it in test_sim_plots[daily]): fetch them here, timed, and keep them between runs

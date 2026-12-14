@@ -53,11 +53,6 @@ Gridded data will be in the "gridded" directory and point data in the "point" di
 The folder structure should be self-explanatory, with the gridded data stored as .nc files
 and the point data stored as .csv files.
 
-I get a "TypeError: clean_all() takes 0 positional arguments but 2 were given". What do I do?
----------------------------------------------------------------------------------------------
-
-This message should be ignored. It is a quirk in the behaviour of a dependency of the Jupyter Book package, and it does not mean anything is going wrong.
-
 Can I validate using gridded observational data from OPeNDAP?
 -------------------------------------------------------------
 

@@ -198,8 +198,7 @@ def _build_book(book_dir, validation_links=None, pdf=False, word=False):
 
 def _build_book_pages(book_dir, validation_links=None, pdf=False, word=False):
     """Run the book's notebooks with nbconvert and write each as an HTML page,
-    with the navigation to them all (OceanVal needs jupyter-book 2 or later,
-    and never runs jupyter-book itself)."""
+    with the navigation to them all (OceanVal does not use jupyter-book)."""
     notebooks = glob.glob(os.path.join(book_dir, "notebooks", "*.ipynb"))
     notebooks.sort(
         key=lambda notebook: ("summary" in os.path.basename(notebook), notebook)

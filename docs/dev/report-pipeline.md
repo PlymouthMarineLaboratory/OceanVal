@@ -13,9 +13,9 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
    depending on what data/options are present, then use `jupytext` to sync `.py:percent` ⇄ `.ipynb`.
 3. `_build_book()` in `__init__.py` runs the notebooks with `nbconvert` and writes each as an HTML
    page with the navigation (`_write_offline_report_pages`, which reads the book's `_toc.yml` captions)
-   to produce the HTML report. OceanVal needs jupyter-book >= 2 (pinned in `requirements.txt`) but never
-   runs `jupyter-book` itself; there is no jupyter-book 1 (Sphinx) path or `_config.yml` any more, so
-   don't add version checks. `_render_offline_report_pdfs`/
+   to produce the HTML report. OceanVal does not need jupyter-book (dropped from `requirements.txt` on
+   2026-12-14, with nodejs, which only its MyST engine used) and never runs it; the `myst.yml` that
+   `fix_toc` writes beside `_toc.yml` is read by nothing in OceanVal. Don't add jupyter-book checks. `_render_offline_report_pdfs`/
    `_render_offline_report_word` (pandoc-based, with custom python-docx post-processing in
    `_polish_word_report`) produce the optional PDF/Word exports.
 4. **The HTML report is the baseline** — it's what users read day to day, and each HTML page is a

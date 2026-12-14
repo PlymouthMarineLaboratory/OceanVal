@@ -59,8 +59,6 @@ Now, install the package.
 pip install .
 ```
 
-OceanVal needs jupyter-book 2 or later, which `pip install .` installs.
-
 Alternatively, install the conda environment and package using the following commands:
 
 ```sh
