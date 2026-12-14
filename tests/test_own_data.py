@@ -51,6 +51,8 @@ class TestFields:
         # the salinity and the mixed layer depth's definition are for stratification only, which is OceanVal's own
         # dataset
         arguments -= {"salinity_variable", "mld"}
+        # the thinning is for EN4's profiles only, another of OceanVal's own datasets
+        arguments -= {"thinning"}
         offered = [field["name"] for field in own_data.FIELDS[kind]]
 
         assert set(offered) == arguments

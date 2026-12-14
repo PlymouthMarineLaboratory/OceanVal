@@ -449,6 +449,42 @@ oceanval.add_gridded_comparison(
 
 
 # ==========================================================================
+# Stratification - worked out from temperature and salinity casts
+# ==========================================================================
+
+# Stratification - ICES Oceanographic database (https://ocean.ices.dk)
+# recipe: 'ices'
+# Stratification of each cast: surface minus bottom temperature, the potential energy anomaly
+# (of temperature alone, and of temperature and salinity) and the mixed layer depth, of the
+# observations and of the model at the cast's depths. The model's temperature and salinity
+# are those of the temperature and salinity recipes, and the temperature and salinity
+# matchups through the water column are made from the same casts.
+# CTD profiles and bottle data with good (quality flag 0) flags.
+oceanval.add_point_comparison(
+    name="stratification",
+    model_variable="temperature",
+    salinity_variable="salinity",
+    recipe={"stratification": "ices"},
+)
+
+# Stratification - EN4 profiles (https://www.metoffice.gov.uk/hadobs/en4/)
+# recipe: 'en4'
+# Stratification of each cast: surface minus bottom temperature, the potential energy anomaly
+# (of temperature alone, and of temperature and salinity) and the mixed layer depth, of the
+# observations and of the model at the cast's depths. The model's temperature and salinity
+# are those of the temperature and salinity recipes, and the temperature and salinity
+# matchups through the water column are made from the same casts.
+# EN.4.2.2 profiles, quality controlled. Each year is downloaded whole, for the
+# whole ocean: 0.5 to 0.9 GB a year since 2012.
+oceanval.add_point_comparison(
+    name="stratification",
+    model_variable="temperature",
+    salinity_variable="salinity",
+    recipe={"stratification": "en4"},
+)
+
+
+# ==========================================================================
 # Global - GLODAPv3 bottle data
 # ==========================================================================
 
@@ -835,6 +871,25 @@ oceanval.add_point_comparison(
 
 
 # ==========================================================================
+# Global - GEOTRACES and Tagliabue et al. dissolved iron
+# ==========================================================================
+
+# Dissolved iron - GEOTRACES IDP2025 (https://doi.org/10.5285/42c92148-8d03-8be6-e063-7086abc09f0c)
+# and the Tagliabue et al. compilation (https://www.bodc.ac.uk/geotraces/data/historical/)
+# recipe: 'geotraces'
+# Water samples, 1978–2021, in nmol/l (GEOTRACES's nmol/kg converted with each sample's
+# density). GEOTRACES values flagged good, probably good or below detection (half the
+# detection limit) are kept; a cast in both is kept once, and values above 10 nM are left out.
+# There are too few for years to be told apart, so each is matched with the model's same
+# month of every year, through the water column. Offered for global models only.
+oceanval.add_point_comparison(
+    name="iron",
+    model_variable="iron",
+    recipe={"iron": "geotraces"},
+)
+
+
+# ==========================================================================
 # Matchup and report
 # ==========================================================================
 
@@ -843,8 +898,10 @@ oceanval.add_point_comparison(
 # the World Ocean Atlas temperature and salinity recipes they must sit
 # inside a single decadal period.
 #
-# If you set vertical=True on any recipe above, matchup also needs
-# thickness - either "z_level" or the name of a cell thickness variable.
+# If you set vertical=True on any recipe above, or use the stratification
+# or iron recipes, which are always matched through the water column,
+# matchup also needs thickness - either "z_level" or the name of a cell
+# thickness variable.
 oceanval.matchup(sim_dir="/path/to/model/output", start=1995, end=2004)
 
 # word=True and pdf=True also write Word and PDF versions of the report.

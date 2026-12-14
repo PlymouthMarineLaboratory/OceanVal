@@ -165,8 +165,11 @@ seas.
    "Global", "pH", "``wod``", "`World Ocean Database bottle data <https://www.ncei.noaa.gov/products/world-ocean-database>`_, bottle samples from 1900, read for your area a year at a time", "pH units", "Yes"
    "Global", "Phosphate", "``wod``", "`World Ocean Database bottle data <https://www.ncei.noaa.gov/products/world-ocean-database>`_, bottle samples from 1900, read for your area a year at a time", "µmol/kg", "Yes"
    "Global", "Silicate", "``wod``", "`World Ocean Database bottle data <https://www.ncei.noaa.gov/products/world-ocean-database>`_, bottle samples from 1900, read for your area a year at a time", "µmol/kg", "Yes"
+   "Global", "Stratification", "``en4``", "`EN4.2.2 quality controlled profiles <https://www.metoffice.gov.uk/hadobs/en4/>`_, the whole ocean from 1900, a year at a time", "°C, J/m³, m", "Always"
    "Global", "Temperature", "``en4``", "`EN4.2.2 quality controlled profiles <https://www.metoffice.gov.uk/hadobs/en4/>`_, the whole ocean from 1900, a year at a time", "°C", "Yes"
    "Global", "Salinity", "``en4``", "`EN4.2.2 quality controlled profiles <https://www.metoffice.gov.uk/hadobs/en4/>`_, the whole ocean from 1900, a year at a time", "dimensionless", "Yes"
+   "Global", "Iron", "``geotraces``", "`GEOTRACES IDP2025 <https://doi.org/10.5285/42c92148-8d03-8be6-e063-7086abc09f0c>`_ and the `Tagliabue et al. compilation <https://www.bodc.ac.uk/geotraces/data/historical/>`_, water samples from 1978 to 2021, for global models", "nmol/l", "Always"
+   "European", "Stratification", "``ices``", "`ICES Oceanographic database <https://ocean.ices.dk>`_, CTD profiles and bottle data", "°C, J/m³, m", "Always"
    "European", "Temperature", "``ices``", "`ICES Oceanographic database <https://ocean.ices.dk>`_, CTD profiles and bottle data", "°C", "Yes"
    "European", "Salinity", "``ices``", "`ICES Oceanographic database <https://ocean.ices.dk>`_, CTD profiles and bottle data", "dimensionless", "Yes"
    "European", "Total Alkalinity", "``ices``", "`ICES Oceanographic database <https://ocean.ices.dk>`_, bottle and low resolution CTD data", "mEq/l", "Yes"
@@ -178,9 +181,63 @@ seas.
    "European", "Phosphate", "``ices``", "`ICES Oceanographic database <https://ocean.ices.dk>`_, bottle and low resolution CTD data", "µmol/l", "Yes"
    "European", "Silicate", "``ices``", "`ICES Oceanographic database <https://ocean.ices.dk>`_, bottle and low resolution CTD data", "µmol/l", "Yes"
 
+**Iron** (``geotraces``) is dissolved iron from the water samples of GEOTRACES
+IDP2025 (2005-2021) and the Tagliabue et al. compilation (1978-2014), merged into one
+table: a cast in both is kept once, and values above 10 nM are left out. GEOTRACES is
+downloaded from BODC as a package of about 260 MB, of which only the seawater file is
+read, and the compilation as a workbook of 1.8 MB; a data store keeps only the merged
+table, about 3 MB. GEOTRACES values flagged good, probably good or below detection
+(half the detection limit) are kept, in nmol/l (its nmol/kg converted with each
+sample's density). The samples are too few for years to be told apart, so each is
+matched with the same month of every year of the model, always through the water
+column, which needs the model's cell thickness; it takes no ``vertical`` or
+``point_time_res``, and is offered for global models only.
+
+**Stratification** is worked out cast by cast from the temperature and salinity
+of ICES or EN4 casts: the surface minus bottom temperature, the potential energy
+anomaly (from temperature and salinity, and from temperature alone) and the mixed
+layer depth, each from the observed cast and from the model's water column nearest
+it, whose surface and bottom are the centres of its top and bottom cells. Its model
+variable is the temperature and ``salinity_variable`` the salinity, and ``mld`` picks
+how the mixed layer depth is defined. It is always
+matched through the water column by year, month and day, needs the model's cell
+thickness, and also gives the temperature and salinity matchups through the water
+column of its dataset, which are not matched again. The mixed layer depth
+is the first depth below 10 m where the water column crosses a threshold, or the
+water depth if it never does, by one of three definitions (``mld``):
+
+- ``"glorys12"`` (the default): the potential density is more than 0.01 kg/m³ above
+  that at the surface, and never less than 10 m, as Copernicus Marine's GLORYS12
+  reanalysis works it out (``mlotst`` of GLOBAL_MULTIYEAR_PHY_001_030; NEMO's
+  ``mldr0_1``). GLORYS12's manual describes another rule (the potential density
+  exceeding that at 10 m by as much as a 0.2 °C cooling would raise it there, NEMO's
+  ``pycndep``), but its files follow this one. Reference: `Lellouche et al. (2021)
+  <https://doi.org/10.3389/feart.2021.698876>`__, the GLORYS12 reanalysis.
+- ``"temperature"``: the temperature differs from that at 10 m by more than 0.2 °C,
+  OceanVal's first definition; it needs no salinity. Reference: `de Boyer Montégut
+  et al. (2004) <https://doi.org/10.1029/2004JC002378>`__.
+- ``"density_0.03"``: the potential density is more than 0.03 kg/m³ above that at 10 m.
+  Reference: `de Boyer Montégut et al. (2004) <https://doi.org/10.1029/2004JC002378>`__.
+
+The crossing is interpolated between samples. It is worked out for the observed
+cast and the model at the same depths, those with what the definition needs, so
+by a density a cast without salinity has none. A matchup already made with
+another definition has its mixed layer depths worked out again from the casts
+it saved, without matching again.
+
+.. code-block:: text
+
+   oceanval.add_point_comparison(
+       model_variable="votemper",               # <--- the model's temperature
+       salinity_variable="vosaline",            # <--- the model's salinity
+       mld="glorys12",                          # <--- how the mixed layer depth is defined
+       recipe={"stratification": "en4"},        # <--- or "ices"
+       start=2012, end=2014,                    # <--- EN4: a few years
+   )
+
 **EN4** (EN.4.2.2, g10) is downloaded a year at a time for the whole ocean, about
 0.5 to 0.9 GB a year since 2012, so give a few years; one download a year serves
-temperature and salinity. Only profiles and levels that passed
+stratification, temperature and salinity. Only profiles and levels that passed
 EN4's quality control, and are not duplicates, are used.
 
 EN4 holds far more than a validation needs (about 358,000 such profiles of 30 million

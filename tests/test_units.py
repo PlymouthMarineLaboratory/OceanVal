@@ -78,11 +78,11 @@ class TestCatalogue:
 
 def _water_column(entry):
     """The website's Water column cell of a catalogue entry: Yes if it can be
-    matched through the water column, Always for stratification, which always
-    is (it has no Vertical option), else No."""
+    matched through the water column, Always for stratification and dissolved
+    iron, which always are (they have no Vertical option), else No."""
     from oceanval.create_recipes import _has_vertical_option
 
-    if entry["variable"] == "stratification":
+    if entry["variable"] == "stratification" or entry.get("always_vertical"):
         return "Always"
     return "Yes" if _has_vertical_option(entry) else "No"
 
@@ -118,6 +118,7 @@ class TestWebsiteDatasets:
         "ices": "ICES Oceanographic database",
         "en4": "EN4",
         "nsbs": "North Sea Benthos Survey",
+        "geotraces": "GEOTRACES",
     }
     REGIONS = {
         "Global": "Global",
