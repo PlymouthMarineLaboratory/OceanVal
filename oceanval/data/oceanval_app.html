@@ -5227,6 +5227,12 @@
       this.$("plot-b").classList.add("is-back");
     }
 
+    // whether the panel's figure box key is still on the page, as its own (see draw)
+    drawable(key) {
+      const box = this.$(key);
+      return Boolean(box && box.isConnected && document.getElementById(this.figIds[key]) === box);
+    }
+
     async draw(item) {
       if (!(await ensureBokeh())) {
         this.$("plot").replaceChildren(el("p", { class: "vw-error", text: "Bokeh could not be loaded, so nothing can be drawn." }));
@@ -5235,13 +5241,28 @@
       // the first figure goes straight in; after that, in the one behind
       const first = this.figures[this.front].length === 0;
       const back = first ? this.front : (this.front === "plot" ? "plot-b" : "plot");
+      // a map that comes back after the panel has gone (Back, or the panel removed) is not drawn
+      if (!this.drawable(back)) return;
       this.release(back);
       // drawn filling its box, out of sight until its frame is fitted
       this.$(back).classList.add("is-stretch", "is-back");
       this.aspects[back] = item.aspect || null;
       // embed_item gives a manager of the views it made: the figure is its root
-      const made = await Bokeh.embed.embed_item(item, this.figIds[back]);
+      // given the box itself, not its id, so that a new panel of the same number is never drawn in; Bokeh finds
+      // it after a pause of its own, by which time the panel may have gone, and then throws: nothing is drawn
+      let made;
+      try {
+        made = await Bokeh.embed.embed_item(item, this.$(back));
+      } catch (error) {
+        if (!this.drawable(back)) return;
+        throw error;
+      }
       const views = Array.from(made.roots || made);
+      // gone while it was drawn: let go of what was made
+      if (!this.drawable(back)) {
+        for (const view of views) { try { view.remove(); } catch (error) { /* already gone */ } }
+        return;
+      }
       const key = JSON.stringify([this.pick.names, this.pick.stream]);
       const old = this.figures[this.front][0], next = views[0];
       // Bokeh sets a figure's ranges (and its frame) once it has drawn it: wait for that, or the zoom set below
@@ -15460,9 +15481,16 @@
   const scMaskForm = { domain_mask: "no", domain_mask_path: "" };
   const scMask = domainMaskQuestion("scg", "simcompare_grids", () => scMaskForm, "scm-domain_mask_path", () => refreshScGrids());
 
+  // every simulation raw FVCOM output: they are compared on their own mesh, with nothing to choose (the
+  // window's box option was dropped, and a mesh is no baseline), so the grids question is not asked
+  function scFvcomOnly() {
+    return (scState().fvcom || []).length > 0 && !scState().mixed;
+  }
+
   function scReadGrids() {
     const checked = (name) => { const radio = document.querySelector(`input[name="${name}"]:checked`); return radio ? radio.value : ""; };
-    const form = { need: scState().mixed ? "yes" : checked("scg-need"), method: checked("scg-method"), baseline: $("scg-baseline-select").value, regrid: $("scg-regrid-select").value,
+    // FVCOM beside output on a grid must go on one grid; FVCOM on its own stays on its mesh (see scFvcomOnly)
+    const form = { need: scState().mixed ? "yes" : scFvcomOnly() ? "no" : checked("scg-need"), method: checked("scg-method"), baseline: $("scg-baseline-select").value, regrid: $("scg-regrid-select").value,
       domain_mask: scMaskForm.domain_mask, domain_mask_path: scMaskForm.domain_mask_path };
     for (const box of SC_GRID_BOXES) form[box] = $(`scg-${box}`).value;
     return form;
@@ -15577,7 +15605,7 @@
       same.className = "group__msg";
       same.replaceChildren(line(scState().mixed
         ? "Some of the simulations are FVCOM output, a mesh of triangles, which has to be regridded: choose the grid it is put on."
-        : "The simulations are FVCOM output, on meshes of triangles. They can be compared on the mesh as it is, or regridded to a lon-lat grid."));
+        : "The simulations are FVCOM output, on one mesh of triangles, so they are compared on it, cell by cell."));
     } else if (grids.same === true) {
       same.className = "group__msg";
       same.replaceChildren(line("The simulations appear to be on the same grid.", "ok"));
@@ -15620,10 +15648,11 @@
     const { form, errors } = scGridsProblems();
     const meshes = scState().fvcom || [];
     const mixed = Boolean(scState().mixed);
-    // FVCOM beside output on a grid has no "no", and on its own has no baseline: see oceanval.sim_fvcom
-    $("scg-need-group").hidden = mixed;
+    // FVCOM beside output on a grid has no "no", and on its own is not asked (see scFvcomOnly): see oceanval.sim_fvcom
+    $("scg-need-group").hidden = mixed || scFvcomOnly();
     $("scg-method-baseline").closest("label").hidden = meshes.length > 0 && !mixed;
-    $("scg-fvcom-note").hidden = !meshes.length;
+    // the note says how FVCOM output is regridded, which FVCOM on its own is not (the No line says so)
+    $("scg-fvcom-note").hidden = !meshes.length || scFvcomOnly();
     $("scg-dm-group").hidden = meshes.length > 0;
     $("scg-how").hidden = form.need !== "yes";
     $("scg-box").hidden = !(form.need === "yes" && form.method === "box");
@@ -15634,8 +15663,10 @@
     go.disabled = scGrids.generating || !form.method || Object.keys(errors).length > 0;
     go.textContent = scGrids.generating ? "Generating…" : "Generate unified grid";
     const grids = scState().grids || {};
+    // FVCOM on its own: the line on the grids says it all, and nothing here needs putting on one grid
+    $("scg-lede").hidden = scFvcomOnly();
     const no = $("scg-no");
-    no.hidden = form.need !== "no";
+    no.hidden = form.need !== "no" || scFvcomOnly();
     if (form.need === "no") {
       no.className = "group__msg" + (grids.same === false && !meshes.length ? " is-warn" : "");
       no.replaceChildren(meshes.length

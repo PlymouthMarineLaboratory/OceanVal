@@ -403,18 +403,31 @@ class ViewerSteps:
             if key == previous_key:
                 slot.form = dict(slot.form, missing=previous_text)
             else:
+                # the setup box has no missing value boxes, but the page sends the panel's form as it was, with
+                # the missing value of the simulation it showed before: that is not for this one. Only a panel
+                # with no simulation yet, whose form Back kept (typed in its Map options), starts with its own
+                typed = slot.form.get("missing", "") if previous_key is None else ""
                 slot.missing_key = key
-                typed = slot.form.get("missing", "")
                 if typed:
-                    # typed in the setup box for this simulation: kept, and the guess does not replace it
                     self._set_missing(slot, typed, "user")
                 else:
                     self._set_missing(slot, "", None)
                     self._apply_guess(slot)
+            # a guess made already for this simulation is kept; one still going is dropped below, as it holds the
+            # netCDF lock the reading needs, and the panel's own reading makes it instead (see _viewer_read)
+            guess = slot.guess
+            guessed = guess is not None and guess["status"] == "done" and guess["key"] == key
             # taken before _viewer_drop, which closes a reading nobody is carrying on with
             scanned = self._viewer_taken(slot, arguments)
             old = self._viewer_drop(slot)
             number = slot.reading
+            guess_number = None
+            if guessed:
+                slot.guess = guess
+            elif slot.missing_source is None:
+                slot.guess_number += 1
+                guess_number = slot.guess_number
+                slot.guess = {"key": key, "status": "reading", "answer": {"value": None, "ersem": False}}
             self._start_cdo_check([arguments])
             slot.error = None
             # the files are known, so the only reading left is the variables of each file type
@@ -424,7 +437,7 @@ class ViewerSteps:
         if old is not None:
             old.close()
         threading.Thread(
-            target=self._viewer_read, args=(slot, number, arguments, scanned),
+            target=self._viewer_read, args=(slot, number, arguments, scanned, guess_number),
             name="oceanval-viewer", daemon=True,
         ).start()
         return 200, {"ok": True}
@@ -453,13 +466,16 @@ class ViewerSteps:
         catalogue.close()
         return None
 
-    def _viewer_read(self, slot, number, arguments, scanned=None):
+    def _viewer_read(self, slot, number, arguments, scanned=None, guess_number=None):
         """Read what the files hold: the variables of each file type and the
         times of its first file, then the times of the other files, in the
         background, while the panel is used.
 
         scanned, if given, is that reading already done by the missing value
-        search (see _viewer_taken), and is used as it is."""
+        search (see _viewer_taken), and is used as it is. guess_number, if
+        given, is the guess at the missing value that Apply dropped before it
+        had finished: it is made here, from this reading, once the panel shows
+        the simulation."""
 
         def progress(**news):
             with self._lock:
@@ -505,6 +521,8 @@ class ViewerSteps:
             return
         # listed in the simulation box's "Used before" from now on, as an analysed or matched up one is
         user_cache.record_sim_dir(arguments["simdir"])
+        if guess_number is not None:
+            self._viewer_guess_from(slot, number, guess_number, found)
         if found.times_complete:
             return
         # the page is told how far it has got, a few times a second, and when they are all in
@@ -564,7 +582,11 @@ class ViewerSteps:
         drafts = sent.get("forms") if isinstance(sent.get("forms"), dict) else {}
         for number, slot in self.viewers.items():
             draft = drafts.get(str(number))
-            self.viewer_kept[number] = self._viewer_form(draft) if isinstance(draft, dict) else slot.form
+            kept = self._viewer_form(draft) if isinstance(draft, dict) else dict(slot.form)
+            # the missing value only if the user typed it (in Map options): one OceanVal found is looked for again,
+            # and the setup box the page sends has no missing value boxes, so what it holds is the panel's
+            kept["missing"] = slot.form.get("missing", "") if slot.missing_source == "user" else ""
+            self.viewer_kept[number] = kept
         old = self._viewer_drop_all()
         self.viewers = {}
         self.view = "home"
@@ -643,6 +665,20 @@ class ViewerSteps:
             if not wanted() or self.closed.is_set():
                 return
             slot.guess = {"key": key, "status": "done", "answer": answer}
+            self._apply_guess(slot)
+            self._notify()
+
+    def _viewer_guess_from(self, slot, number, guess_number, found):
+        """The guess at the missing value, from the panel's own reading (see _viewer_read), while the panel says it
+        is looking for it."""
+        from oceanval import viewer_missing
+
+        wanted = lambda: guess_number == slot.guess_number and self._viewer_current(slot, number)  # noqa: E731
+        answer = viewer_missing.guess_from(found, stopped=lambda: not wanted())
+        with self._lock:
+            if not wanted():
+                return
+            slot.guess = dict(slot.guess, status="done", answer=answer)
             self._apply_guess(slot)
             self._notify()
 

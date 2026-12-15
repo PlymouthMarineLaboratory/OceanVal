@@ -1651,8 +1651,9 @@ def test_the_domain_mask_is_asked_in_a_browser(browser, tmp_path):
 
 
 class TestFVCOM:
-    """Raw FVCOM output (oceanval.fvcom): compared on its mesh, or regridded to the grid
-    the grids step chooses (oceanval.sim_fvcom). On its mesh no thickness is asked for."""
+    """Raw FVCOM output (oceanval.fvcom): compared on its mesh when every simulation is FVCOM, or, beside output
+    on a grid, regridded to the grid the grids step chooses (oceanval.sim_fvcom). On its mesh no thickness is
+    asked for."""
 
     @pytest.fixture
     def fvcom_sims(self, tmp_path):
@@ -1687,47 +1688,52 @@ class TestFVCOM:
         wait_for(lambda: (app.sc_grids or {}).get("status") == "done")
         return state(app)["simcompare"]
 
-    def test_the_grids_step_is_asked_and_no_keeps_the_mesh(self, app, fvcom_sims):
+    def test_the_grids_step_asks_nothing_and_keeps_the_mesh(self, app, fvcom_sims):
+        """Meshes alone are not put on one grid in the window (the user's choice, 2026-12-15): there is no box to
+        give and a mesh is no baseline, so the page does not ask, and whatever form comes, the mesh is kept."""
         shown = self.to_grids(app, fvcom_sims)
         assert app.view == "simcompare_grids"
-        # both are meshes: there is a No, and the extents are the meshes' own
         assert shown["fvcom"] == ["Base run", "Fine run"] and shown["mixed"] is False
         assert set(shown["grids"]["extents"]) == {"Base run", "Fine run"}
-        assert post(app, "/api/simcompare_grids", {"form": {"need": "no"}}) == (200, {"ok": True})
-        assert app.view == "analyze_options"
-        assert app.sc_unify is None and app.sc_domain_mask is None
-        assert state(app)["analyze"]["fvcom"] is True
-        # Back from the options goes to the grids
-        assert post(app, "/api/back", {})[0] == 200
-        assert app.view == "simcompare_grids"
+        box = {"need": "yes", "method": "box", "lon_min": "-6", "lon_max": "-3", "lat_min": "49", "lat_max": "52", "res": "0.1"}
+        for form in ({"need": "no"}, {}, box, {"need": "yes", "method": "baseline", "baseline": "Base run"}):
+            assert post(app, "/api/simcompare_grids", {"form": form}) == (200, {"ok": True}), form
+            assert app.view == "analyze_options"
+            assert app.sc_unify is None and app.sc_domain_mask is None
+            # on the mesh: no thickness is asked for
+            assert state(app)["analyze"]["fvcom"] is True
+            # Back from the options goes to the grids
+            assert post(app, "/api/back", {})[0] == 200
+            assert app.view == "simcompare_grids"
 
-    def test_a_box_regrids_the_mesh_and_a_thickness_is_not_looked_for(self, app, fvcom_sims):
-        self.to_grids(app, fvcom_sims)
-        form = {"need": "yes", "method": "box", "lon_min": "-6", "lon_max": "-3", "lat_min": "49", "lat_max": "52", "res": "0.1"}
-        assert post(app, "/api/simcompare_grids", {"form": form}) == (200, {"ok": True})
-        assert app.view == "analyze_options"
-        assert app.sc_unify == {"lon": [-6.0, -3.0], "lat": [49.0, 52.0], "res": 0.1}
-        shown = state(app)["analyze"]
-        # regridded: ordinary output, with levels of its own
-        assert shown["fvcom"] is False and app.analyze_found["picker"]["available"] == []
-
-    def test_a_baseline_is_refused_for_meshes_alone(self, app, fvcom_sims):
-        self.to_grids(app, fvcom_sims)
-        status, reply = post(app, "/api/simcompare_grids", {"form": {"need": "yes", "method": "baseline", "baseline": "Base run"}})
-        assert status == 400 and "lon-lat box" in reply["errors"]["method"]
-        assert app.view == "simcompare_grids"
-
-    def test_a_mesh_is_drawn_and_the_unified_grid_is_previewed(self, app, fvcom_sims):
+    def test_a_mesh_is_drawn_and_there_is_no_unified_grid(self, app, fvcom_sims):
         self.to_grids(app, fvcom_sims)
         status, reply = post(app, "/api/simcompare_panel", {"number": 1})
         assert status == 200 and reply["ok"] is True and reply["item"] and reply["step"] >= 1
-        # all meshes: only a box is a grid to put them on
         box = {"need": "yes", "method": "box", "lon_min": "-6", "lon_max": "-3", "lat_min": "49", "lat_max": "52", "res": "0.5"}
         status, reply = post(app, "/api/simcompare_generate", {"form": box})
-        assert status == 200 and reply["ok"] is True and reply["item"]
-        assert 0 < reply["shared"] <= reply["total"]
-        status, reply = post(app, "/api/simcompare_generate", {"form": {"need": "yes", "method": "baseline", "baseline": "Base run"}})
-        assert status == 400 and "lon-lat box" in reply["errors"]["method"]
+        assert status == 400 and "need" in reply["errors"]
+
+    def test_the_page_does_not_ask_in_a_browser(self, app, fvcom_sims, browser):
+        self.to_grids(app, fvcom_sims)
+        errors = []
+        page = browser.new_page(viewport={"width": 1280, "height": 1000})
+        try:
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.goto(app.url)
+            page.wait_for_selector("#view-simcompare-grids:not([hidden])")
+            # no Yes/No, a note that they are compared on their mesh, and Continue goes on with no unify
+            assert page.is_hidden("#scg-need-group") and page.is_hidden("#scg-fvcom-note")
+            assert page.is_hidden("#scg-lede") and page.is_hidden("#scg-no")
+            assert page.inner_text("#scg-same") == "The simulations are FVCOM output, on one mesh of triangles, so they are compared on it, cell by cell."
+            assert page.is_hidden("#scg-how")
+            page.wait_for_function("() => !document.querySelector('#scg-continue').disabled")
+            page.click("#scg-continue")
+            page.wait_for_selector("#view-analyze-options:not([hidden])")
+            assert app.sc_unify is None
+            assert errors == []
+        finally:
+            page.close()
 
     def mixed_to_grids(self, app, mixed_simulations):
         fvcom_dir, _, grid_dir, _ = mixed_simulations

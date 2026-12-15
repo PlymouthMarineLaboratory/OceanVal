@@ -158,10 +158,6 @@ def test_a_missing_value_found_in_the_files_is_filled_in_to_be_checked(page, tmp
     assert app.viewers[1].missing_source == "user"
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "bug: the setup form still carries the panel's missing value (the box moved to the Map options), so a value "
-    "OceanVal found for one simulation is kept, as the user's, for the next (viewer_app's apply: typed = form missing)"
-))
 def test_another_simulation_is_searched_afresh(page, tmp_path):
     from viewer_simulations import land_simulation, nemo_simulation
 

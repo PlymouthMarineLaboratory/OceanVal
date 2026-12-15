@@ -100,13 +100,14 @@ def test_the_tile_goes_to_the_viewer_with_one_panel_and_back(app, simulation):
     assert panel["id"] == 1 and panel["view"] == "setup" and shown["viewer"]["most"] == 4
     # the panel's boxes, with the files skipped left to the user
     assert panel["form"]["exclude"] == "restart spinup" and panel["form"]["missing"] == ""
-    # Back keeps what was typed and not applied (sent by the page, by panel number), for when the tile is chosen again
-    form = _form(simulation, missing='[["-999", ""]]')
+    # Back keeps what was typed and not applied (sent by the page, by panel number), for when the tile is chosen
+    # again: not a missing value, which only the panel's Map options give (see test_closing_panel_1_empties_it)
+    form = _form(simulation, require="grid", missing='[["-999", ""]]')
     assert post(app, "/api/back", {"forms": {"1": form}}) == (200, {"ok": True})
     assert app.view == "home" and app.viewers == {}
     assert post(app, "/api/choose", {"action": "viewer"})[0] == 200
     kept = get_json(app, "/api/state")[1]["viewer"]["panels"][0]["form"]
-    assert kept["simdir"] == simulation and kept["missing"] == '[["-999", ""]]'
+    assert (kept["simdir"], kept["require"], kept["missing"]) == (simulation, "grid", "")
     # the other tiles are not changed by it
     post(app, "/api/back")
     assert post(app, "/api/choose", {"action": "validate_menu"})[0] == 200
@@ -243,6 +244,73 @@ def test_a_missing_value_search_moved_on_from_gives_up(app, tmp_path, monkeypatc
     assert gave_up == [True]
     # nothing of the search that gave up is kept, so asking again looks afresh
     assert app.viewers[1].guess is None
+
+
+def _panel(app, number=1):
+    return {p["id"]: p for p in get_json(app, "/api/state")[1]["viewer"]["panels"]}[number]
+
+
+def test_a_search_still_going_at_apply_is_made_from_the_panels_own_reading(app, tmp_path, monkeypatch):
+    """Apply drops a search still going (it holds the netCDF lock the panel's reading needs), and the
+    panel, which says it is looking for the missing value meanwhile, makes the guess from its own reading."""
+    from oceanval import viewer_missing
+    from viewer_simulations import land_simulation
+
+    root = land_simulation(str(tmp_path / "sim"), land=-999.0)
+    asking = threading.Event()
+
+    def never_done(*args, stopped=lambda: False, **kwargs):
+        asking.set()
+        while not stopped():
+            time.sleep(0.01)
+        return {"value": None, "ersem": False}
+
+    monkeypatch.setattr(viewer_missing, "guess", never_done)
+    going_on = threading.Event()
+    guess_from = viewer_missing.guess_from
+
+    def held(found, stopped=lambda: False):
+        assert going_on.wait(30)
+        return guess_from(found, stopped)
+
+    monkeypatch.setattr(viewer_missing, "guess_from", held)
+    post(app, "/api/choose", {"action": "viewer"})
+    assert get_json(app, "/api/viewer/missing", simdir=root, ndown="0", exclude="", require="")[1]["status"] == "reading"
+    assert asking.wait(10)
+    assert post(app, "/api/setup", {"form": _form(root, ndown="0", exclude="")}) == (200, {"ok": True})
+    _wait_for(app, "viewer")
+    assert _panel(app)["missing_looking"] is True
+    going_on.set()
+    deadline = time.monotonic() + 30
+    while app.viewers[1].missing_source is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert (app.viewers[1].missing, app.viewers[1].missing_source) == ([(-999.0, -999.0)], "found")
+    assert _panel(app)["missing_looking"] is False
+
+
+def test_another_simulation_does_not_take_the_last_ones_missing_value(app, simulation, tmp_path):
+    """The page sends the panel's form on Apply, with the missing value of the simulation it showed: for
+    another simulation that is not the user's, and the guess is made afresh."""
+    from viewer_simulations import land_simulation
+
+    land = land_simulation(str(tmp_path / "land"), land=-999.0)
+    post(app, "/api/choose", {"action": "viewer"})
+    assert post(app, "/api/setup", {"form": _form(land, ndown="0", exclude="")}) == (200, {"ok": True})
+    _wait_for(app, "viewer")
+    deadline = time.monotonic() + 30
+    while app.viewers[1].missing_source != "found" and time.monotonic() < deadline:
+        time.sleep(0.05)
+    found = app.viewers[1].form["missing"]
+    assert app.viewers[1].missing == [(-999.0, -999.0)]
+    # the same panel, another simulation, sent with the form as the page holds it
+    assert post(app, "/api/setup", {"form": _form(simulation, missing=found)}) == (200, {"ok": True})
+    _wait_for(app, "viewer")
+    deadline = time.monotonic() + 30
+    while app.viewers[1].guess["status"] != "done" and time.monotonic() < deadline:
+        time.sleep(0.05)
+    slot = app.viewers[1]
+    assert slot.missing_source != "user"
+    assert (-999.0, -999.0) not in slot.missing
 
 
 class TestContinueDoesNotFindTheFilesAgain:

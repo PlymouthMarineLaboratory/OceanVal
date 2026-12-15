@@ -39,6 +39,24 @@ def guess(simdir, ndown, exclude="", require="", stopped=lambda: False, keep=Non
         return nothing
     taken = False
     try:
+        answer = guess_from(found, stopped)
+        # offered only once the reading is whole, and only if it is still wanted
+        taken = bool(keep is not None and not stopped() and keep(found))
+        return answer
+    except Exception:  # noqa: BLE001 - a guess must not stop the page
+        return nothing
+    finally:
+        if not taken:
+            found.close()
+
+
+def guess_from(found, stopped=lambda: False):
+    """The guess (see guess) from output read already: a viewer_catalogue
+    scan, which is left open. The viewer's own reading uses it when the
+    search was dropped before it had finished (see
+    viewer_app._viewer_read). It never raises."""
+    nothing = {"value": None, "ersem": False}
+    try:
         from oceanval.recipes_gui import is_likely_nemo_ersem
 
         names = sorted({name for stream in found.streams for name in stream["variables"]})
@@ -50,12 +68,6 @@ def guess(simdir, ndown, exclude="", require="", stopped=lambda: False, keep=Non
                     return nothing
                 value = missing_probe.probe(stream["files"], name)
                 break
-        answer = {"value": value, "ersem": bool(is_likely_nemo_ersem(names))}
-        # offered only once the reading is whole, and only if it is still wanted
-        taken = bool(keep is not None and not stopped() and keep(found))
-        return answer
+        return {"value": value, "ersem": bool(is_likely_nemo_ersem(names))}
     except Exception:  # noqa: BLE001 - a guess must not stop the page
         return nothing
-    finally:
-        if not taken:
-            found.close()
