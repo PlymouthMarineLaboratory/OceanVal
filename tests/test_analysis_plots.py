@@ -37,6 +37,12 @@ from simulations import (  # noqa: E402
 from viewer_simulations import fvcom_months  # noqa: E402
 
 CASES = ("daily", "series", "many", "curvilinear", "transects", "changes", "curvilinear_changes", "fvcom")
+
+
+def on(case):
+    """Gives a test the case it reads, as a parametrize id, so that tests/ci_split.py runs it in that case's unit:
+    the analysis is then run, and its figures drawn, once in one CI job, not again for the file's other tests."""
+    return pytest.mark.parametrize("case", [case])
 SERIES = {"Temperature": {"start": 2012, "end": 2014, "surface": True, "bottom": True, "water_column": "mean"}}
 
 
@@ -278,8 +284,9 @@ def test_each_figure_is_drawn_by_the_code_it_copies(analyses, case, tmp_path):
             assert re.search(r'^regions = \[\n    "Full Domain",\n', figure.code, flags=re.M)
 
 
-def test_the_maps_of_changes_are_titled_by_their_years(analyses):
-    results = analyses["changes"]
+@on("changes")
+def test_the_maps_of_changes_are_titled_by_their_years(analyses, case):
+    results = analyses[case]
     for key, titles in (
         ("temperature", ["2012", "2013", "2014", "2013 relative to 2012", "2014 relative to 2012"]),
         ("deep", ["2012", "2013 minus 2012"]),
@@ -310,14 +317,18 @@ def test_the_maps_of_changes_are_titled_by_their_years(analyses):
     assert re.search(r'^colours = \["auto", "auto", "auto", "RdBu_r", "RdBu_r"\]$', code, flags=re.M)
 
 
-def test_what_the_figures_find(analyses):
-    results = analyses["daily"]
-    cycle = ap.daily_cycle(results, "chlorophyll")
+@on("daily")
+def test_what_the_daily_cycle_finds(analyses, case):
+    cycle = ap.daily_cycle(analyses[case], "chlorophyll")
     plt.close("all")
     assert set(cycle.found) == {"day", "month_day", "value", "note"}
     assert 1 <= cycle.found["day"] <= 365 and isinstance(cycle.found["note"], str)
     assert ap.day_text(cycle.found["month_day"])
-    series = analyses["series"]
+
+
+@on("series")
+def test_what_the_series_figures_find(analyses, case):
+    series = analyses[case]
     cycle = ap.seasonal_cycle_regions(series, "temperature", "bottom")
     plt.close("all")
     assert sorted(cycle.found["means"]) == list(range(1, 13))
@@ -330,8 +341,9 @@ def test_what_the_figures_find(analyses):
     assert 'cycle = frame.groupby(["kind", "name", "month"]' in stations.code and "calendar.month_abbr" in stations.code
 
 
-def test_the_script_says_what_it_is(analyses):
-    figure = ap.annual_map(analyses["daily"], "temperature", "surface")
+@on("daily")
+def test_the_script_says_what_it_is(analyses, case):
+    figure = ap.annual_map(analyses[case], "temperature", "surface")
     plt.close("all")
     text = ap.script(figure, "Figure 1 on the Temperature page")
     first = text.split("\n")[0]

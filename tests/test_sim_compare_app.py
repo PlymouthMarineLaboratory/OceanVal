@@ -515,6 +515,52 @@ def opened(monkeypatch):
     return seen
 
 
+class TestUnifyForm:
+    """The grids step's boxes, as Continue and the preview read them (sim_compare_forms.clean_unify and
+    check_unify): the window's two routes call these, and TestGrids drives each route once."""
+
+    NAMES = ["Base run", "Fine run"]
+    BOX = {"lon_min": "-4", "lon_max": "0", "lat_min": "50", "lat_max": "53", "res": "0.5"}
+
+    def unify(self, form, **kinds):
+        return sim_compare_forms.check_unify(sim_compare_forms.clean_unify(form), self.NAMES, **kinds)
+
+    @pytest.mark.parametrize(
+        "form, boxes",
+        [
+            ({}, {"need"}),
+            ({"need": "yes"}, {"method"}),
+            ({"need": "yes", "method": "baseline"}, {"baseline"}),
+            ({"need": "yes", "method": "baseline", "baseline": "Nobody"}, {"baseline"}),
+            ({"need": "yes", "method": "box"}, {"lon_min", "lon_max", "lat_min", "lat_max", "res"}),
+            ({"need": "yes", "method": "box", "lon_min": "x", "lon_max": "0", "lat_min": "50", "lat_max": "53", "res": "1"}, {"lon_min"}),
+            ({"need": "yes", "method": "box", "lon_min": "0", "lon_max": "-4", "lat_min": "50", "lat_max": "53", "res": "1"}, {"lon_max"}),
+        ],
+    )
+    def test_the_boxes_are_checked(self, form, boxes):
+        unify, errors = self.unify(form)
+        assert unify is None and set(errors) == boxes
+
+    def test_no(self):
+        assert self.unify({"need": "No"}) == (None, {})
+
+    def test_a_baseline(self):
+        assert self.unify({"need": "yes", "method": "baseline", "baseline": "Fine run"}) == ({"baseline": "Fine run"}, {})
+
+    def test_a_box(self):
+        assert self.unify({"need": "yes", "method": "box", **self.BOX}) == (
+            {"lon": [-4.0, 0.0], "lat": [50.0, 53.0], "res": 0.5}, {}
+        )
+
+    def test_how_they_are_regridded(self):
+        form = {"need": "yes", "method": "box", **self.BOX, "regrid": "DIS"}
+        assert self.unify(form)[0] == {"lon": [-4.0, 0.0], "lat": [50.0, 53.0], "res": 0.5, "regrid": "dis"}
+
+    def test_a_method_that_is_not_one_is_bilinear(self):
+        form = {"need": "yes", "method": "baseline", "baseline": "Fine run", "regrid": "best"}
+        assert self.unify(form) == ({"baseline": "Fine run"}, {})
+
+
 class TestGrids:
     def test_the_simulations_grids_are_looked_at(self, app, sims):
         shown = to_grids(app)
@@ -574,30 +620,22 @@ class TestGrids:
         assert any(opened_path.startswith(str(tmp_path)) for opened_path, _ in seen)
         assert all(held for _, held in seen), [opened_path for opened_path, held in seen if not held]
 
-    @pytest.mark.parametrize(
-        "form, boxes",
-        [
-            ({}, {"need"}),
-            ({"need": "yes"}, {"method"}),
-            ({"need": "yes", "method": "baseline"}, {"baseline"}),
-            ({"need": "yes", "method": "baseline", "baseline": "Nobody"}, {"baseline"}),
-            ({"need": "yes", "method": "box"}, {"lon_min", "lon_max", "lat_min", "lat_max", "res"}),
-            ({"need": "yes", "method": "box", "lon_min": "x", "lon_max": "0", "lat_min": "50", "lat_max": "53", "res": "1"}, {"lon_min"}),
-            ({"need": "yes", "method": "box", "lon_min": "0", "lon_max": "-4", "lat_min": "50", "lat_max": "53", "res": "1"}, {"lon_max"}),
-        ],
-    )
-    def test_the_boxes_are_checked(self, app, sims, form, boxes):
+    def test_the_boxes_are_checked(self, app, sims):
+        """Through the window once: the cases are TestUnifyForm's."""
         to_grids(app)
-        status, reply = post(app, "/api/simcompare_grids", {"form": form})
-        assert status == 400 and set(reply["errors"]) == boxes
+        status, reply = post(app, "/api/simcompare_grids", {"form": {"need": "yes", "method": "baseline"}})
+        assert status == 400 and set(reply["errors"]) == {"baseline"}
 
-    def test_no_is_an_answer(self, app, sims):
+    def test_no_is_an_answer_and_the_preview_and_maps_are_then_over(self, app, sims):
         to_options(app)
         assert app.view == "analyze_options" and app.sc_unify is None
+        # the preview and the maps are for the grids step only
+        assert post(app, "/api/simcompare_panel", {"number": 1})[0] == 409
+        assert post(app, "/api/simcompare_generate", {"form": {"need": "yes", "method": "baseline", "baseline": "Fine run"}})[0] == 409
 
-    def test_a_baseline(self, app, sims):
-        to_options(app, {"need": "yes", "method": "baseline", "baseline": "Fine run"})
-        assert app.sc_unify == {"baseline": "Fine run"}
+    def test_a_baseline_and_how_they_are_regridded(self, app, sims):
+        to_options(app, {"need": "yes", "method": "baseline", "baseline": "Fine run", "regrid": "nn"})
+        assert app.sc_unify == {"baseline": "Fine run", "regrid": "nn"}
 
     def test_a_box(self, app, sims):
         box = {"need": "yes", "method": "box", "lon_min": "-4", "lon_max": "0", "lat_min": "50", "lat_max": "53", "res": "0.5"}
@@ -718,25 +756,11 @@ class TestGrids:
         # nctoolkit's to_latlon has cells on both edges of the box
         assert reply["total"] == 9 * 7 and 0 < reply["shared"] <= reply["total"]
 
-    @pytest.mark.parametrize(
-        "form, boxes",
-        [
-            ({}, {"need"}),
-            ({"need": "no"}, {"need"}),
-            ({"need": "yes"}, {"method"}),
-            ({"need": "yes", "method": "baseline"}, {"baseline"}),
-            ({"need": "yes", "method": "box", "lon_min": "x"}, {"lon_min", "lon_max", "lat_min", "lat_max", "res"}),
-        ],
-    )
-    def test_the_preview_is_checked_as_continue_is(self, app, sims, form, boxes):
+    def test_the_preview_needs_a_yes(self, app, sims):
+        """Checked as Continue is (TestUnifyForm), and a No, which Continue takes, has nothing to preview."""
         to_grids(app)
-        status, reply = post(app, "/api/simcompare_generate", {"form": form})
-        assert status == 400 and set(reply["errors"]) == boxes
-
-    def test_the_preview_and_the_maps_are_for_the_grids_step_only(self, app, sims):
-        to_options(app)
-        assert post(app, "/api/simcompare_panel", {"number": 1})[0] == 409
-        assert post(app, "/api/simcompare_generate", {"form": {"need": "yes", "method": "baseline", "baseline": "Fine run"}})[0] == 409
+        status, reply = post(app, "/api/simcompare_generate", {"form": {"need": "no"}})
+        assert status == 400 and set(reply["errors"]) == {"need"}
 
     def test_back_keeps_the_boxes(self, app, sims):
         to_grids(app)
@@ -765,39 +789,28 @@ class TestDomainMask:
     """The grids step's question: No to start, a file for Yes, checked and drawn as validate's is, and written
     into the script."""
 
-    def test_no_to_start(self, app, sims):
+    def test_no_to_start_and_a_file_typed_with_no_is_not_used(self, app, sims, tmp_path):
         shown = to_grids(app)
         assert shown["unify_form"]["domain_mask"] == "no" and shown["unify_form"]["domain_mask_path"] == ""
-        assert post(app, "/api/simcompare_grids", {"form": {"need": "no"}}) == (200, {"ok": True})
+        form = {"need": "no", "domain_mask": "no", "domain_mask_path": write_mask(tmp_path / "mask.nc")}
+        assert post(app, "/api/simcompare_grids", {"form": form}) == (200, {"ok": True})
         assert app.sc_domain_mask is None
 
     def test_the_file_is_checked_when_the_step_is_left(self, app, sims, tmp_path):
-        mask = write_mask(tmp_path / "mask.nc")
-        to_options(app, {"need": "no", "domain_mask": "yes", "domain_mask_path": mask})
-        assert app.view == "analyze_options" and app.sc_domain_mask == mask
-
-    def test_a_relative_path_is_from_the_directory_worked_in(self, app, sims, tmp_path):
+        # a relative path is from the directory worked in, and the mask goes with a unified grid
         write_mask(tmp_path / "mask.nc")
-        to_options(app, {"need": "no", "domain_mask": "yes", "domain_mask_path": "mask.nc"})
-        assert app.sc_domain_mask == str(tmp_path / "mask.nc")
+        to_options(app, {"need": "yes", "method": "baseline", "baseline": "Fine run", "domain_mask": "yes", "domain_mask_path": "mask.nc"})
+        assert app.view == "analyze_options"
+        assert app.sc_unify == {"baseline": "Fine run"} and app.sc_domain_mask == str(tmp_path / "mask.nc")
 
-    @pytest.mark.parametrize("path, error", [("", "Give the path"), ("nothing.nc", "There is no file there.")])
-    def test_yes_needs_a_file_that_is_a_mask(self, app, sims, path, error):
+    def test_yes_needs_a_file(self, app, sims):
+        """The window's wiring of app.check_domain_mask; "There is no file there." is in the map's test below."""
         to_grids(app)
-        form = {"need": "no", "domain_mask": "yes", "domain_mask_path": path}
+        form = {"need": "no", "domain_mask": "yes", "domain_mask_path": ""}
         status, reply = post(app, "/api/simcompare_grids", {"form": form})
         assert status == 400 and list(reply["errors"]) == ["domain_mask_path"]
-        assert reply["errors"]["domain_mask_path"].startswith(error)
+        assert reply["errors"]["domain_mask_path"].startswith("Give the path")
         assert app.view == "simcompare_grids"
-
-    def test_a_file_typed_with_no_is_not_used(self, app, sims, tmp_path):
-        to_options(app, {"need": "no", "domain_mask": "no", "domain_mask_path": write_mask(tmp_path / "mask.nc")})
-        assert app.sc_domain_mask is None
-
-    def test_it_goes_with_unify(self, app, sims, tmp_path):
-        mask = write_mask(tmp_path / "mask.nc")
-        to_options(app, {"need": "yes", "method": "baseline", "baseline": "Fine run", "domain_mask": "yes", "domain_mask_path": mask})
-        assert app.sc_unify == {"baseline": "Fine run"} and app.sc_domain_mask == mask
 
     def test_the_map_is_drawn_on_the_grids_step_only(self, app, sims, tmp_path):
         mask = write_mask(tmp_path / "mask.nc")
@@ -1489,12 +1502,7 @@ def test_comparing_simulations_in_a_browser(browser, tmp_path):
 
 
 class TestClosingTheBrowser:
-    def test_it_quits_at_the_options_step(self, app, sims):
-        app.page_timeout = 2
-        to_options(app)
-        assert get_json(app, "/api/state", page="a")[0] == 200
-        assert app.closed.wait(15)
-        assert app.closed_reason == "The browser window was closed."
+    """At the options step, which Compare shares with Analyze, test_analysis_app's TestClosingTheBrowser."""
 
     def test_it_quits_while_the_simulations_are_read(self, app, sims, monkeypatch):
         app.page_timeout = 2

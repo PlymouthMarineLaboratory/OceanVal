@@ -291,7 +291,8 @@ class TestMatchup:
         yield
         oceanval.reset()
 
-    def test_gridded(self, tmp_path):
+    def test_gridded_and_point(self, tmp_path):
+        """One run for both: the gridded matchup and the point observations are masked."""
         lon, lat = example_grid()
         # the example's two western columns are left out
         path = write_user_mask(tmp_path / "region.nc", lon, lat, lambda x: x >= lon[2])
@@ -299,19 +300,6 @@ class TestMatchup:
             name="temperature", obs_path=SIM_DIR, source="foo", model_variable="votemper",
             obs_variable="votemper", climatology=False, start=2000, end=2000,
         )
-        out_dir = str(tmp_path / "out")
-        oceanval.matchup(sim_dir=SIM_DIR, start=2000, end=2000, ask=False, cores=1, out_dir=out_dir, domain_mask=path)
-        kept = os.path.join(out_dir, "oceanval_matchups", domain_mask.FILE)
-        assert session_info["domain_mask"] == {"path": kept, "method": "nn"}
-        with xr.open_dataset(f"{out_dir}/oceanval_matchups/gridded/temperature/foo_temperature_surface.nc") as data:
-            model, model_lon = data.model.values, data.lon.values
-        west = model_lon < lon[2]
-        assert np.isnan(model[..., west]).all()
-        assert np.isfinite(model[..., ~west]).any()
-
-    def test_point(self, tmp_path):
-        lon, lat = example_grid()
-        path = write_user_mask(tmp_path / "region.nc", lon, lat, lambda x: x >= lon[2])
         obs = pd.DataFrame({
             "lon": [lon[1], lon[1], lon[2], lon[2]],
             "lat": [lat[2], lat[5], lat[3], lat[4]],
@@ -324,6 +312,14 @@ class TestMatchup:
         )
         out_dir = str(tmp_path / "out")
         oceanval.matchup(sim_dir=SIM_DIR, start=2000, end=2000, ask=False, cores=1, out_dir=out_dir, domain_mask=path)
+        kept = os.path.join(out_dir, "oceanval_matchups", domain_mask.FILE)
+        assert session_info["domain_mask"] == {"path": kept, "method": "nn"}
+        with xr.open_dataset(f"{out_dir}/oceanval_matchups/gridded/temperature/foo_temperature_surface.nc") as data:
+            model, model_lon = data.model.values, data.lon.values
+        west = model_lon < lon[2]
+        assert np.isnan(model[..., west]).all()
+        assert np.isfinite(model[..., ~west]).any()
+
         df = pd.read_csv(f"{out_dir}/oceanval_matchups/point/surface/temperature/mine/mine_surface_temperature.csv")
         assert sorted(df.observation) == [3.0, 4.0]
 

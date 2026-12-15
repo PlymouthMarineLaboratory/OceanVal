@@ -1,6 +1,6 @@
-"""The concise report of test_report_figures.py's matchup, which leaves every new figure out (validate's omit, the
-same as omit=NEW_GRIDDED) and has no figure code. It is in a file of its own so that a CI job builds it while
-another builds the detailed report, which takes much longer."""
+"""The concise report of test_report_figures.py's matchup, which leaves out every newer figure (the density
+scatter, peak month, zonal lines, Hovmöller diagrams, mean profiles and depth maps) and has no figure code. It is in
+a file of its own so that a CI job builds it while another builds the detailed report, which takes much longer."""
 
 import oceanval
 import pytest

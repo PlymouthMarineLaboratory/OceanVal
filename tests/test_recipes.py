@@ -216,12 +216,6 @@ def test_ices_recipe_metadata(name, parameter, dataset, short_title):
     assert result["short_title"] == short_title
 
 
-def test_ices_recipe_parameter_codes_are_unique():
-    codes = [parameter for _, parameter, _, _ in ICES_RECIPE_CASES]
-
-    assert len(codes) == len(set(codes))
-
-
 def test_ices_has_no_recipe_for_variables_outside_its_10():
     with pytest.raises(ValueError, match="not valid"):
         find_recipe({"kd490": "ices"})

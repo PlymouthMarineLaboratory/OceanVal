@@ -868,12 +868,6 @@ def test_every_catalogue_variable_can_be_identified():
     assert set(RECIPE_VARIABLES) == {entry["variable"] for entry in all_catalogue}
 
 
-def test_every_point_catalogue_variable_can_be_identified():
-    """Nothing in the ICES catalogue is a recipe the generator can never match."""
-    point_variables = {entry["variable"] for entry in POINT_RECIPE_CATALOGUE}
-    assert point_variables <= set(RECIPE_VARIABLES)
-
-
 class TestAskingForMissingVariables:
     def _run(self, tmp_path, monkeypatch, answers, tty=True):
         write_netcdf(

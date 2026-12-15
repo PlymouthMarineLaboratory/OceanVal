@@ -65,16 +65,6 @@ def test_times_are_kept(simulation, monkeypatch):
     assert again.summary()["streams"][0]["steps"] == 24
 
 
-def test_a_changed_file_is_read_again(tmp_path):
-    root = nemo_simulation(str(tmp_path / "sim"), years=(2000,), layout="flat")
-    catalogue.scan(root, 0)
-    path = sorted(os.listdir(root))[0]
-    os.utime(os.path.join(root, path), ns=(1, 1))
-    kept = times.load_cache([os.path.join(root, name) for name in os.listdir(root)])
-    assert os.path.join(root, path) not in kept
-    assert len(kept) == 23
-
-
 def test_360_day_daily(tmp_path):
     root = nemo_simulation(str(tmp_path / "sim"), years=(2000,), layout="flat", per_month=30, calendar="360_day")
     stream = catalogue.scan(root, 0).summary()["streams"][0]

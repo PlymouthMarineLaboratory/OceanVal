@@ -1,6 +1,8 @@
 """The gridded page's figures from the gap report (options 1, 3, 4, 8, 9, 13 and
-the peak month of 10) and the point page's mean profiles, through a real
-matchup and two validations of it: one with every figure, whose numbers are
+the peak month of 10) and the point page's mean profiles, and the statistics
+tables (the summary's Taylor numbers, log10 chlorophyll, the CMEMS-style regional
+table and the depth bins), through a real matchup and two validations of it:
+one with every figure, whose numbers are
 checked against xarray (and xCDAT's area weights) worked out independently of
 OceanVal, and one that leaves every new figure out (validate's omit), which
 test_report_figures_concise.py builds and checks, so the two run side by side.
@@ -16,6 +18,7 @@ is what oxygen's page times, is also a month after the model's.
 
 import glob
 import html
+import json
 import re
 
 import nctoolkit as nc
@@ -26,11 +29,6 @@ import xarray as xr
 
 import oceanval
 from figure_code_checks import check_every_figure_has_its_code, check_the_code_draws_each_figure
-
-NEW_GRIDDED = [
-    "density_scatter", "peak_month", "zonal_lines", "hovmoller_clim", "hovmoller_years",
-    "mean_profiles", "depth_maps",
-]
 
 
 def text_of(path):
@@ -399,3 +397,166 @@ def test_each_month_has_its_density_scatter_and_the_spatial_patterns_follow_it(r
         patterns = text.index("Can the model reproduce spatial patterns of")
         seasonality = text.index("Can the model reproduce seasonality of")
         assert density < patterns < seasonality, name
+
+
+# ---- the statistics tables (once test_report_statistics.py, on a matchup of its own) ----
+# temperature's observations are 1.1 times the model's plus 0.5, cell by cell and month by month, so whatever is
+# averaged r is 1, the model's standard deviation is 1/1.1 of theirs and its bias is -(0.1 model mean + 0.5);
+# chlorophyll's are twice the model's climatology a month later, so on log10 values the bias is about -log10(2);
+# the moved months make it not exact, so every number is also worked out by xarray from the files.
+
+def _areas(path, shape):
+    """The area weights of a file's cells, worked out independently of OceanVal by
+    xCDAT (from the latitude and longitude bounds it adds), broadcast to the grid
+    of shape."""
+    xcdat = pytest.importorskip("xcdat")
+
+    ds = xcdat.open_dataset(path, add_bounds=["X", "Y"], decode_times=False)
+    weights = ds.spatial.get_weights(axis=["X", "Y"], data_var="observation").transpose("lat", "lon").values
+    return np.broadcast_to(weights, shape[-2:])
+
+
+def _xarray_stats(model, obs, weights):
+    """The statistics worked out independently of OceanVal, with numpy on what xarray reads."""
+    ok = np.isfinite(model) & np.isfinite(obs)
+    w = np.broadcast_to(weights, model.shape)[ok]
+    m, o = model[ok].astype("f8"), obs[ok].astype("f8")
+    w = w / w.sum()
+    mm, om = np.sum(w * m), np.sum(w * o)
+    msd, osd = np.sqrt(np.sum(w * (m - mm) ** 2)), np.sqrt(np.sum(w * (o - om) ** 2))
+    return {
+        "model_mean": mm, "obs_mean": om, "model_sd": msd, "obs_sd": osd, "bias": mm - om,
+        "rmsd": np.sqrt(np.sum(w * (m - o) ** 2)),
+        "r": np.sum(w * (m - mm) * (o - om)) / (msd * osd),
+    }
+
+
+def test_the_summary_gives_the_taylor_numbers(reports):
+    _, out_dir = reports
+    text = page(out_dir, "summary")
+    assert "Normalised standard deviation (σm/σo)" in text
+    assert "Centred RMSD/σo" in text
+    assert "Chlorophyll (log10)" in text or "chlorophyll (log10)" in text.lower()
+
+
+def test_the_summary_draws_its_taylor_diagram_in_python(reports):
+    # validate()'s summary draws the sea surface's Taylor diagram with oceanval.taylor, as
+    # compare() does
+    _, out_dir = reports
+    found = glob.glob(str(out_dir / "oceanval_report/notebooks/*summary.ipynb"))
+    assert len(found) == 1, found
+    nb = json.load(open(found[0]))
+    cells = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
+    drawn = [c for c in cells if "taylor.figure" in c]
+    assert len(drawn) == 1
+    assert "taylor.diagram" not in drawn[0]
+    assert not any("taylor.diagram" in c or "plotrix" in c for c in cells)
+
+
+def test_the_taylor_numbers_are_right(reports):
+    from oceanval import skill
+
+    _, out_dir = reports
+    ff = glob.glob(str(out_dir / "oceanval_results/annual_mean/annualmean_temperature_foo.nc"))[0]
+    s = skill.file_stats(ff)
+    assert s["r"] == pytest.approx(1, abs=1e-5)
+    assert s["nsd"] == pytest.approx(1 / 1.1, rel=1e-4)
+    assert s["crmsd_n"] == pytest.approx(0.1 / 1.1, rel=1e-3)
+    assert s["bias"] == pytest.approx(-(0.1 * s["model_mean"] + 0.5), rel=1e-4)
+    # and against xarray, from the annual mean files (chlorophyll's on log10 values)
+    for name, log in (("temperature_foo", False), ("chlorophyll_bar", True)):
+        ff = glob.glob(str(out_dir / f"oceanval_results/annual_mean/annualmean_{name}.nc"))[0]
+        with xr.open_dataset(ff) as ds:
+            model, obs = np.squeeze(ds.model.values), np.squeeze(ds.observation.values)
+        if log:
+            with np.errstate(divide="ignore", invalid="ignore"):
+                model, obs = np.log10(np.where(model > 0, model, np.nan)), np.log10(np.where(obs > 0, obs, np.nan))
+        want = _xarray_stats(model, obs, _areas(ff, model.shape))
+        got = skill.file_stats(ff, log=log)
+        for key in ("model_mean", "obs_mean", "model_sd", "obs_sd", "bias", "rmsd", "r"):
+            assert got[key] == pytest.approx(want[key], rel=1e-4, abs=1e-6), (name, key)
+        if log:
+            # twice the model a month later: about log10(2) less, not exactly, as the months are moved
+            assert got["bias"] == pytest.approx(-np.log10(2), abs=1e-3)
+
+
+def test_the_regional_table_is_cmems_style(reports):
+    _, out_dir = reports
+    text = page(out_dir, "foo_temperature")
+    for column in ("Observed mean", "Modelled mean", "Observed SD", "Modelled SD"):
+        assert column in text
+    assert "North Sea (NORDSEA)" in text
+    assert "Fay" not in text and "GLO-QUID-001-028" in text
+    stats = pd.read_csv(glob.glob(str(out_dir / "oceanval_results/regionals/foo_temperature_regional_stats.csv"))[0])
+    full = stats.query("region == 'Full Domain' and scale == 'linear'").iloc[0]
+    assert full.model_sd / full.obs_sd == pytest.approx(1 / 1.1, rel=1e-3)
+    assert full.bias == pytest.approx(-(0.1 * full.model_mean + 0.5), rel=1e-4)
+    assert not (stats.scale == "log10").any()
+    # and against xarray: every cell and month of the matchup's monthly climatology, by area
+    import xarray as xr
+
+    folder, _ = reports
+    surface = folder / "oceanval_matchups/gridded/temperature/foo_temperature_surface.nc"
+    model, obs = _climatology(surface)
+    want = _xarray_stats(model, obs, _areas(surface, model.shape))
+    for key in ("obs_mean", "model_mean", "obs_sd", "model_sd", "bias", "rmsd"):
+        assert full[key] == pytest.approx(want[key], rel=1e-4), key
+
+
+def test_chlorophyll_is_also_given_on_log10_values(reports):
+    _, out_dir = reports
+    text = page(out_dir, "bar_chlorophyll")
+    assert "on the log10 of" in text
+    stats = pd.read_csv(glob.glob(str(out_dir / "oceanval_results/regionals/bar_chlorophyll_regional_stats.csv"))[0])
+    log = stats.query("region == 'Full Domain' and scale == 'log10'").iloc[0]
+    assert log.bias == pytest.approx(-np.log10(2), abs=1e-3)
+    # and against xarray: the log10 of every cell and month of the matchup, by area
+    folder, _ = reports
+    surface = _surface(folder, "chlorophyll", "bar")
+    model, obs = _climatology(surface)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        model, obs = np.log10(np.where(model > 0, model, np.nan)), np.log10(np.where(obs > 0, obs, np.nan))
+    want = _xarray_stats(model, obs, _areas(surface, model.shape))
+    for key in ("obs_mean", "model_mean", "obs_sd", "model_sd", "bias", "rmsd"):
+        assert log[key] == pytest.approx(want[key], rel=1e-4, abs=1e-6), key
+
+
+def test_the_statistics_at_each_depth(reports):
+    _, out_dir = reports
+    text = page(out_dir, "foo_temperature")
+    assert "at each depth level ofthe" not in text
+    assert "Statistics of modelled against observed" in text
+    bins = pd.read_csv(glob.glob(str(out_dir / "oceanval_results/temperature_foo_gridded_depth_summary.csv"))[0])
+    assert list(bins.Depth)[0] == "0-10m"
+    # the bins against numpy, from the matchup itself (below the surface the matchup's model is
+    # interpolated to the observations' depths by the layers' thickness, so it is not the model
+    # the observations were made from): the annual mean, each level weighted by its cells' areas
+    # (xCDAT's) and the thickness of its layer
+    import xarray as xr
+    from oceanval import skill
+
+    folder, _ = reports
+    ds = xr.open_dataset(folder / "oceanval_matchups/gridded/temperature/foo_temperature_vertical.nc")
+    model = np.nanmean(ds.model.values, axis=0)
+    obs = np.nanmean(ds.observation.values, axis=0)
+    depths = ds.deptht.values
+    thickness = skill.layer_thickness(depths)
+    area = _areas(folder / "oceanval_matchups/gridded/temperature/foo_temperature_surface.nc", obs.shape)
+    for label, low, high in (("0-10m", 0, 10), ("10-30m", 10, 30)):
+        inside = (depths > low) & (depths <= high) if low > 0 else (depths >= low) & (depths <= high)
+        m, o = model[inside], obs[inside]
+        w = thickness[inside][:, None, None] * area[None]
+        ok = np.isfinite(m) & np.isfinite(o)
+        w = np.where(ok, w, 0)
+        bias = np.sum(w * np.nan_to_num(m - o)) / w.sum()
+        mm, om = np.sum(w * np.nan_to_num(m)) / w.sum(), np.sum(w * np.nan_to_num(o)) / w.sum()
+        r = np.sum(w * np.nan_to_num((m - mm) * (o - om))) / np.sqrt(
+            np.sum(w * np.nan_to_num((m - mm) ** 2)) * np.sum(w * np.nan_to_num((o - om) ** 2))
+        )
+        row = bins.query("Depth == @label").iloc[0]
+        assert row.Bias == pytest.approx(bias, rel=1e-3), label
+        assert row.Correlation == pytest.approx(r, abs=1e-3), label
+    summary = page(out_dir, "summary")
+    assert "of model across depths" in summary
+    # df_display title-cases the row labels
+    assert "(foo, gridded)" in summary.lower()

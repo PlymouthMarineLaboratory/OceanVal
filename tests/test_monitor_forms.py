@@ -36,12 +36,6 @@ def row(name, model_variable, files="", filled=False):
     return {"name": name, "model_variable": model_variable, "files": files, "filled": filled}
 
 
-@pytest.fixture
-def oceanvalcache(tmp_path, monkeypatch):
-    """A cache file of the test's own, so the history is empty to start."""
-    monkeypatch.setenv("OCEANVALCACHE", str(tmp_path / "oceanvalcache"))
-
-
 class TestTheBoxesAsTheyStart:
     def test_the_cores_are_not_filled_in_and_the_history_is_not_answered(self, tmp_path, monkeypatch):
         monkeypatch.setattr(history_forms, "DEFAULT_ANSWER", "")

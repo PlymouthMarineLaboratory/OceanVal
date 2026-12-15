@@ -511,6 +511,19 @@ def _gridded_recipes():
     )
 
 
+def _complete_cases(models):
+    """(variable, recipe, model) for TestCompleteMeansNothingIsDownloaded: every dataset on the first model's area,
+    and every area for one of each dataset read over thredds, the datasets cut to the model's area (and NSBC to its
+    own domain too). A dataset that is a plain file is kept whole, whatever the model's area (see
+    data_store.gridded)."""
+    first, *others = list(models)
+    cases = [(name, recipe, first) for name, recipe in _gridded_recipes()]
+    for name, recipe in (("nitrate", "woa23"), ("nitrate", "nsbc"), ("chlorophyll", "occci")):
+        assert (name, recipe) in _gridded_recipes()
+        cases += [(name, recipe, model) for model in others]
+    return cases
+
+
 def _hold(root, dataset, url, variable, box, levels="all"):
     """Put a piece of a server's file in the store, as a download does."""
     def write(path):
@@ -535,8 +548,7 @@ class TestCompleteMeansNothingIsDownloaded:
         "North Sea, partly outside NSBC": (-20, 13, -1, 66),
     }
 
-    @pytest.mark.parametrize("name,recipe", _gridded_recipes())
-    @pytest.mark.parametrize("model", list(MODELS))
+    @pytest.mark.parametrize("name,recipe,model", _complete_cases(MODELS))
     def test_a_complete_dataset_is_not_downloaded_again(self, store, monkeypatch, name, recipe, model):
         from oceanval import store_view
         from oceanval.create_recipes import _WOA23_PERIODS
@@ -794,7 +806,9 @@ class FakeCopernicus(FakeErddap):
 
 class TestOstia:
     """OSTIA is asked of Copernicus Marine for the model's box, a year at a
-    time (oceanval.cmems), and kept a year at a time like CoralTemp."""
+    time (oceanval.cmems), and kept a year at a time like CoralTemp. The two
+    take the same way through the store (data_store._gridded_by_year) but for
+    the server asked, so what the store does with the years is TestCoralTemp's."""
 
     @staticmethod
     def comparison():
@@ -824,29 +838,6 @@ class TestOstia:
         assert sorted(x["year"] for x in kept) == [2000, 2001]
         assert {x["url"] for x in kept} == {OSTIA_URL}
         assert {x["dataset"] for x in kept} == {"ostia"}
-
-    def test_what_is_kept_is_found_without_the_server(self, store, copernicus):
-        store()
-        first = values(self.years([2000, 2001]))
-        copernicus.asked.clear()
-        copernicus.down = True
-        store()
-        again = values(self.years([2000, 2001]))
-        assert copernicus.asked == []
-        np.testing.assert_array_equal(again.analysed_sst.values, first.analysed_sst.values)
-
-    def test_only_the_years_missing_are_asked_for(self, store, copernicus):
-        store()
-        self.years([2000])
-        copernicus.asked.clear()
-        self.years([2000, 2001])
-        assert [x[1] for x in copernicus.asked] == [[2001]]
-
-    def test_a_server_that_is_down_and_nothing_kept_fails(self, store, copernicus):
-        store()
-        copernicus.down = True
-        with pytest.raises(ConnectionError):
-            self.years([2000])
 
     def test_it_is_a_built_in_dataset_the_store_keeps(self):
         assert data_store.keeps(self.comparison())

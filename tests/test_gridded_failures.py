@@ -94,10 +94,10 @@ class TestFailedRemoteMatchup:
         # the observations are downloaded as the matchup runs, so this is
         # what a server being unreachable looks like from inside the loop
         monkeypatch.setattr(nc, "open_thredds", boom)
+        told = []
 
-        oceanval.matchup(
-            sim_dir="data/example", start=2000, end=2000, ask=False, cores=1
-        )
+        with prompts.told_by(told.append):
+            oceanval.matchup(sim_dir="data/example", start=2000, end=2000, ask=False, cores=1)
 
         # the local variable still made it all the way through
         assert os.path.exists(
@@ -106,33 +106,7 @@ class TestFailedRemoteMatchup:
         # and the remote one was recorded rather than taking the run down
         failed = [(x["variable"], x["source"]) for x in session_info["failed_gridded"]]
         assert failed == [("nitrate", "WOA23")]
-
-    def test_the_window_is_told_which_were_not_made(self, monkeypatch):
-        oceanval.add_gridded_comparison(
-            name="temperature",
-            obs_path="data/evaldata/gridded/nws/temperature",
-            source="foo",
-            model_variable="votemper",
-            obs_variable="votemper",
-            climatology=True,
-            start=2000,
-            end=2010,
-            obs_adder=273.15,
-        )
-        oceanval.add_gridded_comparison(
-            name="nitrate",
-            model_variable="N3_n",
-            recipe={"nitrate": "woa23"},
-            climatology=True,
-            file_check=False,
-        )
-        monkeypatch.setattr(nc, "open_thredds", boom)
-        told = []
-
-        with prompts.told_by(told.append):
-            oceanval.matchup(sim_dir="data/example", start=2000, end=2000, ask=False, cores=1)
-
-        # for the oceanval window's grid of the matchups
+        # and the oceanval window's grid of the matchups is told which were not made
         states = {}
         for news in told:
             if news["kind"] == "matchup":
@@ -173,28 +147,7 @@ class TestFailedRemoteMatchup:
         failed = [(x["variable"], x["source"]) for x in session_info["failed_gridded"]]
         assert failed == [("temperature", "WOA23")]
 
-    def test_the_failure_is_logged_with_its_traceback(self, monkeypatch):
-        oceanval.add_gridded_comparison(
-            name="nitrate",
-            model_variable="N3_n",
-            recipe={"nitrate": "woa23"},
-            climatology=True,
-            file_check=False,
-        )
-        monkeypatch.setattr(nc, "open_thredds", boom)
-
-        oceanval.matchup(
-            sim_dir="data/example", start=2000, end=2000, ask=False, cores=1
-        )
-
-        log = "oceanval_matchups/matchup_failures.log"
-        assert os.path.exists(log)
-        logged = open(log).read()
-        assert "nitrate" in logged
-        assert "ConnectionError" in logged
-        assert "Traceback" in logged
-
-    def test_a_failure_warns_loudly(self, monkeypatch, capsys):
+    def test_a_failure_warns_loudly_and_is_logged_with_its_traceback(self, monkeypatch, capsys):
         oceanval.add_gridded_comparison(
             name="nitrate",
             model_variable="N3_n",
@@ -212,6 +165,13 @@ class TestFailedRemoteMatchup:
         shouted = capsys.readouterr().out
         assert "!!!" in shouted
         assert "COULD NOT MATCH UP" in shouted
+
+        log = "oceanval_matchups/matchup_failures.log"
+        assert os.path.exists(log)
+        logged = open(log).read()
+        assert "nitrate" in logged
+        assert "ConnectionError" in logged
+        assert "Traceback" in logged
 
 
     def test_a_server_turning_requests_away_is_said_to_be(self, monkeypatch, capsys):

@@ -4,7 +4,6 @@ import pytest
 import tempfile
 import shutil
 import pandas as pd
-import nctoolkit as nc
 import numpy as np
 
 
@@ -420,28 +419,6 @@ class TestAddPointComparison:
 
 class TestAddGriddedComparison:
     """Test suite for add_gridded_comparison method"""
-    
-    @pytest.fixture
-    def temp_gridded_file(self):
-        """Create a temporary NetCDF file for gridded observations"""
-        temp_dir = tempfile.mkdtemp()
-        nc_file = os.path.join(temp_dir, 'obs_gridded.nc')
-        
-        # Create a simple NetCDF file with nctoolkit
-        ds = nc.open_data(nc_file, checks=False)
-        # Create dummy data
-        import xarray as xr
-        data = xr.Dataset({
-            'sst': (['time', 'lat', 'lon'], np.random.rand(12, 10, 10))
-        }, coords={
-            'time': pd.date_range('2020-01-01', periods=12, freq='MS'),
-            'lat': np.linspace(-90, 90, 10),
-            'lon': np.linspace(-180, 180, 10)
-        })
-        data.to_netcdf(nc_file)
-        
-        yield nc_file
-        shutil.rmtree(temp_dir)
     
     def test_missing_name(self):
         """Test that ValueError is raised when name is not provided"""

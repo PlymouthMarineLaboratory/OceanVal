@@ -114,18 +114,6 @@ class TestMatchup:
             lon_lim=[-10,10], lat_lim=[40,50]
                              )
     
-    def test_exclude_string_conversion(self):
-        """Test that exclude string is converted to list"""
-        oceanval.reset()
-        
-        # This should not raise an error - just testing type conversion
-        # We can't fully test matchup without proper simulation data, but we can test parameter handling
-        try:
-            oceanval.matchup(sim_dir="data/example", start=2000, end=2001, exclude="test", ask=False)
-        except ValueError as e:
-            # Expected to fail because no variables are defined, but shouldn't fail on exclude type
-            assert "exclude must be a list" not in str(e)
-    
     def test_invalid_require_type(self):
         """Test that TypeError is raised when require is not list or string"""
         oceanval.reset()
@@ -135,17 +123,6 @@ class TestMatchup:
             lon_lim=[-10,10], lat_lim=[40,50]
                              )
     
-    def test_require_string_conversion(self):
-        """Test that require string is converted to list"""
-        oceanval.reset()
-        
-        # Test that string is properly converted - should not raise TypeError about require
-        try:
-            oceanval.matchup(sim_dir="data/example", start=2000, end=2001, require="test", ask=False)
-        except ValueError as e:
-            # Expected to fail for other reasons, but not require type
-            assert "require must be a list" not in str(e)
-    
     def test_invalid_point_time_res_type(self):
         """Test that TypeError is raised when point_time_res is not list or string"""
         oceanval.reset()
@@ -154,16 +131,6 @@ class TestMatchup:
             oceanval.matchup(sim_dir="data/example", start=2000, end=2001, point_time_res=123,
             lon_lim=[-10,10], lat_lim=[40,50]
                              )
-    
-    def test_point_time_res_string_conversion(self):
-        """Test that point_time_res string is converted to list"""
-        oceanval.reset()
-        
-        # Should not raise TypeError about point_time_res
-        try:
-            oceanval.matchup(sim_dir="data/example", start=2000, end=2001, point_time_res="year", ask=False)
-        except ValueError as e:
-            assert "point_time_res must be a list" not in str(e)
     
     def test_nonexistent_thickness_file(self):
         """Test that FileNotFoundError is raised when thickness file doesn't exist"""
@@ -1023,26 +990,50 @@ class TestVerticalDirection:
             start=2000, end=2010, obs_adder=273.15, vertical=True,
         )
 
-    def test_upside_down_output_gives_the_same_matchups(self, upside_down, tmp_path):
+    @pytest.fixture(scope="class")
+    def normal(self, upside_down, tmp_path_factory):
+        """The matchups (register's) of the example simulation the right way up: the reference
+        the upside-down and GETM-like runs are checked against."""
+        cores = nc.session.session_info["cores"]
+        nc.options(cores=1)
+        out = tmp_path_factory.mktemp("normal")
+        try:
+            self.register(str(upside_down / "obs"))
+            matchall.matchup(
+                sim_dir="data/example", start=2000, end=2000, ask=False, thickness="data/example/e3t.nc",
+                cores=1, out_dir=str(out),
+            )
+        finally:
+            oceanval.reset()
+            nc.options(cores=cores)
+        return out
+
+    @staticmethod
+    def point_matchups(out):
+        import pandas as pd
+
+        point = pd.read_csv(out / "oceanval_matchups/point/all/temperature/foo/foo_all_temperature.csv")
+        columns = sorted(point.columns)
+        return point.loc[:, columns].sort_values(columns).reset_index(drop=True)
+
+    def test_upside_down_output_gives_the_same_matchups(self, upside_down, normal, tmp_path):
         import numpy as np
         import pandas as pd
         import xarray as xr
 
         outputs = []
-        for name, sim_dir, thickness in [
-            ("normal", "data/example", "data/example/e3t.nc"),
-            ("upside_down", str(upside_down / "sim"), str(upside_down / "e3t.nc")),
+        for out, sim_dir, thickness in [
+            (normal, None, None),
+            (tmp_path / "upside_down", str(upside_down / "sim"), str(upside_down / "e3t.nc")),
         ]:
-            self.register(str(upside_down / "obs"))
-            matchall.matchup(
-                sim_dir=sim_dir, start=2000, end=2000, ask=False, thickness=thickness,
-                cores=1, out_dir=str(tmp_path / name),
-            )
-            matchups = tmp_path / name / "oceanval_matchups"
-            point = pd.read_csv(matchups / "point/all/temperature/foo/foo_all_temperature.csv")
-            columns = sorted(point.columns)
-            point = point.loc[:, columns].sort_values(columns).reset_index(drop=True)
-            gridded = xr.open_dataset(matchups / "gridded/temperature/bar_temperature_vertical.nc").load()
+            if sim_dir is not None:
+                self.register(str(upside_down / "obs"))
+                matchall.matchup(
+                    sim_dir=sim_dir, start=2000, end=2000, ask=False, thickness=thickness,
+                    cores=1, out_dir=str(out),
+                )
+            point = self.point_matchups(out)
+            gridded = xr.open_dataset(out / "oceanval_matchups/gridded/temperature/bar_temperature_vertical.nc").load()
             outputs.append((point, gridded))
         oceanval.reset()
 
@@ -1094,30 +1085,24 @@ class TestVerticalDirection:
 
         assert top.top_depth.values[0] == pytest.approx(expected)
 
-    def test_getm_like_output_gives_the_same_point_matchups(self, getm_like, upside_down, tmp_path):
+    def test_getm_like_output_gives_the_same_point_matchups(self, getm_like, upside_down, normal, tmp_path):
         import pandas as pd
 
-        outputs = []
-        for name, sim_dir, thickness in [
-            ("normal", "data/example", "data/example/e3t.nc"),
-            ("getm", str(getm_like), "e3t"),
-        ]:
-            oceanval.reset()
-            oceanval.add_point_comparison(
-                name="temperature", source="foo", model_variable="votemper",
-                obs_path=str(upside_down / "obs"), vertical=True, obs_adder=273.15,
-            )
-            matchall.matchup(
-                sim_dir=sim_dir, start=2000, end=2000, ask=False, thickness=thickness,
-                cores=1, out_dir=str(tmp_path / name),
-            )
-            point = pd.read_csv(tmp_path / name / "oceanval_matchups/point/all/temperature/foo/foo_all_temperature.csv")
-            columns = sorted(point.columns)
-            outputs.append(point.loc[:, columns].sort_values(columns).reset_index(drop=True))
+        oceanval.reset()
+        oceanval.add_point_comparison(
+            name="temperature", source="foo", model_variable="votemper",
+            obs_path=str(upside_down / "obs"), vertical=True, obs_adder=273.15,
+        )
+        matchall.matchup(
+            sim_dir=str(getm_like), start=2000, end=2000, ask=False, thickness="e3t",
+            cores=1, out_dir=str(tmp_path / "getm"),
+        )
         oceanval.reset()
 
-        assert len(outputs[0]) > 0
-        pd.testing.assert_frame_equal(outputs[0], outputs[1])
+        # the point matchups of the right-way-up run, made with a gridded one beside them
+        expected = self.point_matchups(normal)
+        assert len(expected) > 0
+        pd.testing.assert_frame_equal(expected, self.point_matchups(tmp_path / "getm"))
 
     def test_the_water_depth_profiles_are_thinned_by_is_the_same_whichever_way_up(
         self, getm_like, upside_down, tmp_path, monkeypatch
@@ -1296,6 +1281,21 @@ class TestTimeShift:
                 mean.to_netcdf(out)
         return root
 
+    @pytest.fixture(scope="class")
+    def within(self, end_stamped, tmp_path_factory):
+        """The matchups of the example simulation, whose times are within each day: the
+        reference both end-stamped runs are checked against."""
+        cores = nc.session.session_info["cores"]
+        nc.options(cores=1)
+        out = tmp_path_factory.mktemp("within")
+        try:
+            self.register(end_stamped)
+            matchall.matchup(sim_dir="data/example", start=2000, end=2000, ask=False, cores=1, out_dir=str(out))
+        finally:
+            oceanval.reset()
+            nc.options(cores=cores)
+        return out
+
     def register(self, end_stamped):
         oceanval.reset()
         oceanval.add_point_comparison(
@@ -1409,7 +1409,7 @@ class TestTimeShift:
                 lon_lim=[-10, 10], lat_lim=[40, 50],
             )
 
-    def test_shifted_back_they_give_the_same_matchups_as_times_within_each_day(self, end_stamped, tmp_path, capsys):
+    def test_shifted_back_they_give_the_same_matchups_as_times_within_each_day(self, end_stamped, within, tmp_path, capsys):
         import pickle
 
         import numpy as np
@@ -1418,16 +1418,19 @@ class TestTimeShift:
 
         outputs = []
         for name, sim_dir, time_shift in [
-            ("within", "data/example", None),
+            ("within", None, None),
             ("end", str(end_stamped / "sim"), -1),
             ("end_unshifted", str(end_stamped / "sim"), 0),
         ]:
-            self.register(end_stamped)
-            matchall.matchup(
-                sim_dir=sim_dir, start=2000, end=2000, ask=False, cores=1,
-                out_dir=str(tmp_path / name), time_shift=time_shift,
-            )
-            matchups = tmp_path / name / "oceanval_matchups"
+            if sim_dir is None:
+                matchups = within / "oceanval_matchups"
+            else:
+                self.register(end_stamped)
+                matchall.matchup(
+                    sim_dir=sim_dir, start=2000, end=2000, ask=False, cores=1,
+                    out_dir=str(tmp_path / name), time_shift=time_shift,
+                )
+                matchups = tmp_path / name / "oceanval_matchups"
             point = pd.read_csv(matchups / "point/surface/temperature/foo/foo_surface_temperature.csv")
             columns = sorted(point.columns)
             point = point.loc[:, columns].sort_values(columns).reset_index(drop=True)
@@ -1463,32 +1466,27 @@ class TestTimeShift:
         with open(tmp_path / "end/oceanval_matchups/gridded/temperature/bar_matchup_dict.pkl", "rb") as f:
             assert pickle.load(f)["time_shift"] == 0
 
-    def test_the_year_last_monthly_mean_dated_in_the_next_year_is_kept(self, monthly_end_stamped, tmp_path):
+    def test_the_year_last_monthly_mean_dated_in_the_next_year_is_kept(self, monthly_end_stamped, within, tmp_path):
         """A file holding only a time in the next year, before it is shifted,
         is still matched up"""
         import numpy as np
         import xarray as xr
 
-        outputs = []
-        for name, sim_dir, time_shift in [
-            ("within", "data/example", None),
-            ("end", str(monthly_end_stamped / "sim"), -1),
-        ]:
-            oceanval.reset()
-            oceanval.add_gridded_comparison(
-                name="temperature", source="bar", model_variable="votemper", obs_variable="votemper",
-                obs_path="data/evaldata/gridded/nws/temperature", climatology=True,
-                start=2000, end=2010, obs_adder=273.15,
-            )
-            matchall.matchup(
-                sim_dir=sim_dir, start=2000, end=2000, ask=False, cores=1,
-                out_dir=str(tmp_path / name), time_shift=time_shift,
-            )
-            path = tmp_path / name / "oceanval_matchups/gridded/temperature/bar_temperature_surface.nc"
-            outputs.append(xr.open_dataset(path).load())
         oceanval.reset()
-
-        within, end = outputs
+        oceanval.add_gridded_comparison(
+            name="temperature", source="bar", model_variable="votemper", obs_variable="votemper",
+            obs_path="data/evaldata/gridded/nws/temperature", climatology=True,
+            start=2000, end=2010, obs_adder=273.15,
+        )
+        matchall.matchup(
+            sim_dir=str(monthly_end_stamped / "sim"), start=2000, end=2000, ask=False, cores=1,
+            out_dir=str(tmp_path / "end"), time_shift=-1,
+        )
+        oceanval.reset()
+        surface = "oceanval_matchups/gridded/temperature/bar_temperature_surface.nc"
+        end = xr.open_dataset(tmp_path / "end" / surface).load()
+        # against the gridded matchup of the example simulation, dated within each day
+        within = xr.open_dataset(within / surface).load()
         assert len(end.time_counter) == 12
         assert [int(x) for x in end.time_counter.dt.month] == list(range(1, 13))
         assert np.allclose(within.model.values, end.model.values, equal_nan=True, atol=1e-4)

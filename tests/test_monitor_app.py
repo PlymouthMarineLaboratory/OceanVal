@@ -47,12 +47,6 @@ def no_probe(monkeypatch):
     monkeypatch.setattr(missing_probe, "probe", lambda files, name: None)
 
 
-@pytest.fixture
-def oceanvalcache(tmp_path, monkeypatch):
-    """A cache file of the test's own, so the history is empty to start."""
-    monkeypatch.setenv("OCEANVALCACHE", str(tmp_path / "oceanvalcache"))
-
-
 def state(app):
     return get_json(app, "/api/state")[1]
 

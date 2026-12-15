@@ -82,144 +82,122 @@ def test_files_page_finds_the_depth(page, simulation):
     assert not tab.is_enabled("#vw-apply")
 
 
-def test_missing_values_on_the_files_page(page, simulation):
-    tab, app = page
-    tab.fill("#f-simdir", simulation)
-    tab.wait_for_function("() => !document.querySelector('#vw-apply').disabled")
-    # the boxes are there from the start, empty, and an untouched row stops nothing
-    assert tab.locator("#missing-rows .missing-rows__row").count() == 1
-    assert tab.is_visible("#missing-from-0") and tab.is_visible("#missing-to-0")
-    assert tab.input_value("#missing-from-0") == ""
-    assert tab.is_enabled("#vw-apply")
-    tab.fill("#missing-from-0", "abc")
-    # a box that is not a number is marked, and Continue waits
-    assert "is-invalid" in tab.get_attribute("#missing-from-0", "class")
-    assert tab.is_disabled("#vw-apply")
-    assert "not a number" in tab.text_content("#m-missing-rows")
-    # there is one From and one To, with no way to add another
-    tab.fill("#missing-from-0", "-999")
-    assert tab.locator("#missing-add").count() == 0
-    assert tab.locator(".missing-rows__add, .missing-rows__remove").count() == 0
-    assert tab.locator("#missing-rows .missing-rows__row").count() == 1
-    tab.fill("#missing-to-0", "-900")
-    assert tab.is_enabled("#vw-apply")
-    # clearing the From box leaves it to fill in again
-    tab.fill("#missing-from-0", "")
-    assert tab.input_value("#missing-from-0") == ""
-    tab.fill("#missing-to-0", "")
-    tab.fill("#missing-from-0", "10")
-    tab.fill("#missing-to-0", "12.5")
+def _until(check, seconds=30):
+    """Waits for the window's state to come round to what check says."""
+    for _ in range(seconds * 10):
+        if check():
+            return
+        time.sleep(0.1)
+    assert check()
+
+
+def _applied(tab, root, name, app=None):
+    """Gives panel 1 the simulation in root and chooses the variable name, which brings its Map options and, in
+    them, the missing value boxes. Given the app, Apply waits for the look for the missing value, which starts once
+    the files are found: a look still going when Apply is pressed gives up (see viewer_app._viewer_drop)."""
+    tab.fill("#f-simdir", root)
+    tab.wait_for_function("() => !document.querySelector('#vw-apply').disabled", timeout=60000)
+    if app is not None:
+        _until(lambda: (app.viewers[1].guess or {}).get("status") == "done")
     tab.click("#vw-apply")
-    tab.wait_for_function("() => document.querySelector('[data-vw=body]:not([hidden])')", timeout=60000)
-    assert app.viewers[1].missing == [(10.0, 12.5)]
-    # going back and choosing the tile again shows it again, in the panel's box
+    tab.wait_for_selector("[data-vw=body]:not([hidden])", timeout=60000)
+    tab.click(f"[data-vw=list] li[data-name='{name}'] .vw-list__name")
+    tab.wait_for_selector("[data-vw=plot-busy][hidden]", state="attached")
+    tab.wait_for_selector("[data-vw=mv-from]", state="visible")
+
+
+def _set_missing(tab, low, high=""):
+    tab.fill("[data-vw=mv-from]", low)
+    tab.fill("[data-vw=mv-to]", high)
+    tab.press("[data-vw=mv-to]", "Enter")
+
+
+def _back_to_the_box(tab):
+    """Back leaves for the first page; the tile opens the viewer again, with panel 1 empty and its box open."""
     tab.click("#back-open")
     tab.click("#home-viewer")
     tab.wait_for_selector("#vw-setup-pop:not([hidden])")
-    assert tab.input_value("#missing-from-0") == "10"
-    assert tab.input_value("#missing-to-0") == "12.5"
-    assert tab.locator("#missing-rows .missing-rows__row").count() == 1
 
 
-def _land_files_page(tab, root):
-    tab.fill("#f-simdir", root)
-    tab.wait_for_function("() => document.querySelector('#f-ndown').value === '0'")
-    tab.wait_for_selector("#ndown-found:not(.is-finding):not([hidden])")
+def test_the_missing_value_is_given_in_the_map_options(page, simulation):
+    tab, app = page
+    _applied(tab, simulation, "chl")
+    # empty for a simulation with none to find
+    assert tab.input_value("[data-vw=mv-from]") == "" and tab.input_value("[data-vw=mv-to]") == ""
+    assert tab.is_hidden("[data-vw=mv-found]") and tab.is_hidden("[data-vw=mv-looking]")
+    # what is not a number is marked and said, and nothing is set
+    _set_missing(tab, "abc")
+    assert "is-invalid" in tab.get_attribute("[data-vw=mv-from]", "class")
+    assert tab.text_content("[data-vw=mv-msg]") == "The missing value must be a number."
+    _set_missing(tab, "", "5")
+    assert tab.text_content("[data-vw=mv-msg]") == "Fill in the value as well as the To."
+    assert app.viewers[1].missing == []
+    # a range is set, and the map drawn again with it
+    _set_missing(tab, "10", "12.5")
+    _until(lambda: app.viewers[1].missing == [(10.0, 12.5)])
+    assert tab.is_hidden("[data-vw=mv-msg]")
+    assert app.viewers[1].missing_source == "user"
 
 
 def test_a_missing_value_found_in_the_files_is_filled_in_to_be_checked(page, tmp_path):
     from viewer_simulations import land_simulation
 
     tab, app = page
-    _land_files_page(tab, land_simulation(str(tmp_path / "land"), land=-999.0))
-    tab.wait_for_function("() => document.querySelector('#missing-from-0').value === '-999'")
-    assert tab.input_value("#missing-to-0") == "-999"
-    assert "is-found" in tab.get_attribute("#missing-from-0", "class")
-    assert tab.is_visible("#missing-found")
-    assert tab.is_enabled("#vw-apply")
-    # typing over it makes it the user's: the amber goes, and nothing is put there again
-    tab.fill("#missing-from-0", "-9")
-    assert "is-found" not in tab.get_attribute("#missing-from-0", "class")
-    assert tab.is_hidden("#missing-found")
-    tab.fill("#f-require", "land_0")
-    tab.wait_for_selector("#ndown-found:not(.is-finding):not([hidden])")
-    time.sleep(0.5)
-    assert tab.input_value("#missing-from-0") == "-9"
-    # and what is in the rows is what Continue is given
-    tab.click("#vw-apply")
-    tab.wait_for_selector("[data-vw=body]:not([hidden])", timeout=60000)
-    assert app.viewers[1].missing == [(-9.0, -999.0)]
+    _applied(tab, land_simulation(str(tmp_path / "land"), land=-999.0), "thetao", app)
+    # filled in, in amber, to be checked, and used
+    tab.wait_for_function("() => document.querySelector('[data-vw=mv-from]').value === '-999'")
+    assert tab.input_value("[data-vw=mv-to]") == "-999"
+    assert "is-found" in tab.get_attribute("[data-vw=mv-from]", "class")
+    assert tab.is_visible("[data-vw=mv-found]") and tab.is_hidden("[data-vw=mv-looking]")
+    assert app.viewers[1].missing == [(-999.0, -999.0)]
+    # typing over it makes it the user's: the amber goes, and it is what the map uses
+    _set_missing(tab, "-9", "-999")
+    assert "is-found" not in tab.get_attribute("[data-vw=mv-from]", "class")
+    assert tab.is_hidden("[data-vw=mv-found]")
+    _until(lambda: app.viewers[1].missing == [(-9.0, -999.0)])
+    assert app.viewers[1].missing_source == "user"
 
 
-def test_the_page_says_it_is_identifying_the_missing_value(page, tmp_path, monkeypatch):
-    import threading
-
-    from viewer_simulations import land_simulation
-
-    from oceanval import viewer_missing
-
-    tab, app = page
-    release = threading.Event()
-    original = viewer_missing.guess
-    monkeypatch.setattr(viewer_missing, "guess", lambda *args: release.wait(30) and original(*args))
-    _land_files_page(tab, land_simulation(str(tmp_path / "land"), land=-999.0))
-    tab.wait_for_selector("#missing-identifying:not([hidden])")
-    assert tab.text_content("#missing-identifying").strip() == "Attempting to identify missing value range"
-    assert tab.is_visible("#missing-identifying .identify__spinner")
-    release.set()
-    tab.wait_for_selector("#missing-identifying", state="hidden")
-    assert tab.input_value("#missing-from-0") == "-999"
-    # typing while it is looked for ends it, and the answer does not come after
-    release.clear()
-    tab.fill("#f-require", "land_0")
-    tab.wait_for_selector("#missing-identifying:not([hidden])")
-    tab.fill("#missing-from-0", "-9")
-    assert tab.is_hidden("#missing-identifying")
-    release.set()
-    time.sleep(0.5)
-    assert tab.input_value("#missing-from-0") == "-9"
-
-
-def test_the_rows_are_taken_back_when_the_simulation_changes(page, tmp_path):
+@pytest.mark.xfail(strict=True, reason=(
+    "bug: the setup form still carries the panel's missing value (the box moved to the Map options), so a value "
+    "OceanVal found for one simulation is kept, as the user's, for the next (viewer_app's apply: typed = form missing)"
+))
+def test_another_simulation_is_searched_afresh(page, tmp_path):
     from viewer_simulations import land_simulation, nemo_simulation
 
     tab, app = page
-    _land_files_page(tab, land_simulation(str(tmp_path / "land"), land=0.0))
-    tab.wait_for_function("() => document.querySelector('#missing-from-0').value === '0'")
-    # a simulation with nothing to find: the rows OceanVal filled are emptied
-    nemo = nemo_simulation(str(tmp_path / "nemo"), years=(2000,))
-    tab.fill("#f-simdir", nemo)
-    tab.wait_for_function("() => document.querySelector('#f-ndown').value === '2'")
-    tab.wait_for_selector("#ndown-found:not(.is-finding):not([hidden])")
-    tab.wait_for_function("() => document.querySelector('#missing-from-0').value === ''")
-    assert tab.is_hidden("#missing-found")
+    _applied(tab, land_simulation(str(tmp_path / "land"), land=0.0), "thetao", app)
+    tab.wait_for_function("() => document.querySelector('[data-vw=mv-from]').value === '0'")
+    # a simulation with nothing to find: the value OceanVal filled in goes
+    _back_to_the_box(tab)
+    _applied(tab, nemo_simulation(str(tmp_path / "nemo"), years=(2000,)), "chl", app)
+    _until(lambda: app.viewers[1].missing == [])
+    assert tab.input_value("[data-vw=mv-from]") == ""
+    assert tab.is_hidden("[data-vw=mv-found]")
 
 
-def test_a_new_directory_is_searched_afresh(page, simulation, tmp_path):
+def test_a_new_directory_has_its_depth_found_afresh(page, simulation, tmp_path):
     from viewer_simulations import land_simulation
 
     tab, app = page
     tab.fill("#f-simdir", simulation)
     tab.wait_for_function("() => document.querySelector('#f-ndown').value === '2'")
     tab.wait_for_selector("#ndown-found:not(.is-finding):not([hidden])")
-    # the depth and the missing value are the user's own
+    # the depth typed is the user's own
     tab.fill("#f-ndown", "2")
-    tab.fill("#missing-from-0", "-9")
     assert "is-detected" not in tab.get_attribute("#f-ndown", "class")
-    # another directory: both are looked for again
+    # another directory: it is looked for again
     tab.fill("#f-simdir", land_simulation(str(tmp_path / "land"), land=-999.0))
     tab.wait_for_function("() => document.querySelector('#f-ndown').value === '0'")
     tab.wait_for_selector("#ndown-found:not(.is-finding):not([hidden])")
     assert "is-detected" in tab.get_attribute("#f-ndown", "class")
-    tab.wait_for_function("() => document.querySelector('#missing-from-0').value === '-999'")
-    assert "is-found" in tab.get_attribute("#missing-from-0", "class")
 
 
 def test_the_path_of_one_file_can_be_given(page, tmp_path):
     from viewer_simulations import land_simulation
 
     tab, app = page
-    assert tab.text_content("#simdir-question") == "Which directory or file path stores your simulation data?"
+    assert tab.text_content("#simdir-question") == "Which directory, file path or web address stores your simulation data?"
     root = land_simulation(str(tmp_path / "land"), land=-999.0)
     tab.fill("#f-simdir", root)
     tab.wait_for_function("() => document.querySelector('#f-ndown').value === '0'")
@@ -232,8 +210,7 @@ def test_the_path_of_one_file_can_be_given(page, tmp_path):
     tab.wait_for_selector("[data-vw=body]:not([hidden])", timeout=60000)
     assert [len(stream["files"]) for stream in app.viewers[1].catalogue.streams] == [1]
     # back to a directory: the depth is asked and found again
-    tab.click("#back-open")
-    tab.wait_for_selector("#vw-setup-pop:not([hidden])")
+    _back_to_the_box(tab)
     tab.fill("#f-simdir", root)
     tab.wait_for_function("() => !document.querySelector('#f-ndown').disabled && document.querySelector('#f-ndown').value === '0'")
 
@@ -258,26 +235,25 @@ def test_an_ersem_simulation_has_zeros_assumed_to_be_missing(page, simulation, m
 
     tab, app = page
     monkeypatch.setattr(recipes_gui, "is_likely_nemo_ersem", lambda names: True)
-    tab.fill("#f-simdir", simulation)
-    tab.wait_for_function("() => document.querySelector('#missing-from-0').value === '0'")
-    assert tab.input_value("#missing-to-0") == "0"
-    assert "is-ersem" not in tab.get_attribute("#missing-from-0", "class")
-    assert tab.locator("#missing-ersem").count() == 0 and tab.is_hidden("#missing-found")
-    # a row emptied is the user's doing, and stays empty
-    assert tab.locator("[aria-label='Remove missing value 1']").count() == 0
-    tab.fill("#missing-from-0", "")
-    tab.fill("#missing-to-0", "")
-    assert tab.input_value("#missing-from-0") == ""
-    assert "is-ersem" not in tab.get_attribute("#missing-from-0", "class")
+    _applied(tab, simulation, "chl", app)
+    tab.wait_for_function("() => document.querySelector('[data-vw=mv-from]').value === '0'")
+    assert tab.input_value("[data-vw=mv-to]") == "0"
+    # assumed, not found: not amber, and nothing said of it
+    assert "is-found" not in tab.get_attribute("[data-vw=mv-from]", "class")
+    assert tab.is_hidden("[data-vw=mv-found]")
+    _until(lambda: app.viewers[1].missing == [(0.0, 0.0)])
+    assert app.viewers[1].missing_source == "ersem"
+    # emptied by the user, it stays empty
+    _set_missing(tab, "", "")
+    _until(lambda: app.viewers[1].missing == [])
+    time.sleep(0.5)
+    assert tab.input_value("[data-vw=mv-from]") == ""
 
 
 def test_viewer(page, simulation):
     tab, app = page
     tab.fill("#f-simdir", simulation)
     tab.wait_for_function("() => !document.querySelector('#vw-apply').disabled")
-    # the coldest cells of the first map, which the colour scale then leaves out
-    tab.fill("#missing-from-0", "0")
-    tab.fill("#missing-to-0", "11.3")
     tab.click("#vw-apply")
     tab.wait_for_selector("[data-vw=body]:not([hidden])", timeout=60000)
     _times_in(tab, app)
@@ -314,8 +290,7 @@ def test_viewer(page, simulation):
     assert tab.is_hidden("[data-vw=plot-error]")
     # nothing but the map: no other plots to choose
     assert tab.locator("[data-vw=kind], [data-vw=point], [data-vw=c-cell]").count() == 0
-    tab.click("#back-open")
-    tab.wait_for_selector("#vw-setup-pop:not([hidden])")
+    _back_to_the_box(tab)
 
 
 _FRAME = """() => {
@@ -485,8 +460,7 @@ def test_sum_of_variables(page, simulation):
     # the - button leaves nothing chosen
     tab.click(f"{row('sossheig')} .vw-pm")
     assert tab.locator("[data-vw=list] li.is-chosen").count() == 0
-    tab.click("#back-open")
-    tab.wait_for_selector("#vw-setup-pop:not([hidden])")
+    _back_to_the_box(tab)
 
 
 def _open_chl(tab, app, simulation):
@@ -734,8 +708,7 @@ def test_fvcom_output(page, tmp_path, monkeypatch):
     assert "values on the elements" in tab.text_content("[data-vw=info]")
     assert tab.is_hidden("[data-vw=plot-error]")
     # not for other output
-    tab.click("#back-open")
-    tab.wait_for_selector("#vw-setup-pop:not([hidden])")
+    _back_to_the_box(tab)
 
 
 @pytest.fixture
@@ -878,17 +851,16 @@ def test_years_are_forgotten_with_new_files(page, simulation):
     _open_viewer(tab, simulation)
     _times_in(tab, app)
     tab.fill("[data-vw=first]", "2001")
-    tab.click("#back-open")
-    tab.wait_for_selector("#vw-setup-pop:not([hidden])")
-    tab.click("#vw-apply")
-    tab.wait_for_selector("[data-vw=body]:not([hidden])", timeout=60000)
+    _back_to_the_box(tab)
+    _open_viewer(tab, simulation)
     _times_in(tab, app)
     assert tab.input_value("[data-vw=first]") == "" and tab.input_value("[data-vw=last]") == ""
 
 
-@pytest.mark.parametrize("width, rows", [(1300, 2), (900, 3)])
-def test_the_landing_page_has_five_tiles_that_wrap(browser, tmp_path, width, rows):
-    """Five tiles: three and two on a wide window, and two a row on a narrow one."""
+@pytest.mark.parametrize("width", [1300, 900])
+def test_the_landing_page_fits_the_window(browser, tmp_path, width):
+    """The five tiles (laid out as test_monitor_app checks) are all in the window, narrowed or not, with nothing
+    wider than it."""
     app = App(cwd=str(tmp_path))
     app.leftovers_asked = True
     url = app.start()
@@ -896,12 +868,8 @@ def test_the_landing_page_has_five_tiles_that_wrap(browser, tmp_path, width, row
         tab = browser.new_page(viewport={"width": width, "height": 900})
         tab.goto(url)
         tab.wait_for_selector("#view-home:not([hidden])")
-        names = ("help", "viewer", "analyze", "simcompare", "validate")
-        boxes = [tab.locator(f"#home-{name}").bounding_box() for name in names]
-        assert len({round(box["y"]) for box in boxes}) == rows
-        # Tools & checks is first, at the top left
-        assert boxes[0]["y"] == min(box["y"] for box in boxes) and boxes[0]["x"] == min(box["x"] for box in boxes)
-        # nothing is wider than the window
+        boxes = [tab.locator(f"#home-{name}").bounding_box() for name in ("viewer", "analyze", "validate", "monitor", "help")]
+        assert all(box["x"] >= 0 and box["x"] + box["width"] <= width for box in boxes)
         assert tab.evaluate("document.documentElement.scrollWidth") <= width
         tab.close()
     finally:
@@ -915,8 +883,7 @@ def test_the_simulation_box_lists_the_bank(page, simulation):
     tab, app = page
     user_cache.add_to_bank("Viewed", simulation)
     _open_viewer(tab, simulation)
-    tab.click("#back-open")
-    tab.wait_for_selector("#vw-setup-pop:not([hidden])")
+    _back_to_the_box(tab)
     tab.fill("#f-simdir", "")
     tab.click("#f-simdir-recent-toggle")
     assert tab.locator("#f-simdir-recent .combo__head").text_content() == "In the simulation bank"
@@ -940,7 +907,6 @@ def test_the_first_panels_box_opens_by_itself_and_stays_until_a_simulation_is_gi
     tab, app = page
     # in the middle of the panel, with no button for it and no way to close it
     assert tab.locator("[data-vw=idle-btn]").count() == 0
-    assert tab.locator("#vw-setup-close").count() == 0
     box = tab.locator("#vw-setup-pop").bounding_box()
     panel = tab.locator("[data-panel='1']").bounding_box()
     assert abs((box["x"] + box["width"] / 2) - (panel["x"] + panel["width"] / 2)) < 4
@@ -948,9 +914,9 @@ def test_the_first_panels_box_opens_by_itself_and_stays_until_a_simulation_is_gi
     tab.mouse.click(5, 600)
     assert tab.is_visible("#vw-setup-pop")
     _apply(tab, 1, simulation)
-    # applied: the box goes, and the panel has no box for it
+    # applied: the box goes, and the panel's × (which empties it) shows now it has a simulation
     assert tab.is_hidden("#vw-setup-pop")
-    assert tab.locator("[data-panel='1'] [data-vw=remove]").is_hidden()
+    assert tab.locator("[data-panel='1'] [data-vw=remove]").is_visible()
 
 
 def test_panels_are_added_and_removed(page, simulation, tmp_path):

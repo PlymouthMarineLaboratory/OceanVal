@@ -135,11 +135,11 @@ def _templates():
             yield path.name, path.read_text()
 
 
-@pytest.mark.parametrize("name, text", list(_templates()))
-def test_no_report_page_needs_r(name, text):
+def test_no_report_page_needs_r():
     # every figure is drawn in Python: plotnine where ggplot2 drew it
-    for word in ("%%R", "rpy2", "library(", "run_cell_magic", "restrict_r_to_conda"):
-        assert word not in text, (name, word)
+    for name, text in _templates():
+        for word in ("%%R", "rpy2", "library(", "run_cell_magic", "restrict_r_to_conda"):
+            assert word not in text, (name, word)
 
 
 def test_every_map_of_the_point_pages_is_drawn_by_plotnine():

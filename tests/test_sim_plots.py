@@ -32,6 +32,12 @@ SERIES = {"Temperature": {"start": 2012, "end": 2014, "surface": True, "bottom":
 CASES = ("daily", "grids", "series", "transects", "changes", "fvcom", "short_mixed")
 
 
+def on(case):
+    """Gives a test the case it reads, as a parametrize id, so that tests/ci_split.py runs it in that case's unit:
+    the comparison is then made, and its figures drawn, once in one CI job, not again for the file's other tests."""
+    return pytest.mark.parametrize("case", [case])
+
+
 @pytest.fixture(scope="module")
 def comparisons(tmp_path_factory, request):
     """A comparison with each kind of figure, without its report: {case: its results directory}. The FVCOM
@@ -266,18 +272,20 @@ def test_each_figure_is_drawn_by_the_code_it_copies(comparisons, case, tmp_path)
                     assert colour in figure.code
 
 
-def test_every_simulation_has_its_own_colour(comparisons):
-    info = sim_compare.load(comparisons["series"])
+@on("series")
+def test_every_simulation_has_its_own_colour(comparisons, case):
+    info = sim_compare.load(comparisons[case])
     assert list(info["colours"]) == ["Base run", "Warm run", "Cold run"]
     assert len(set(info["colours"].values())) == 3
-    figure = drawn(sp.long_term_plot, comparisons["series"], "temperature", "surface")
+    figure = drawn(sp.long_term_plot, comparisons[case], "temperature", "surface")
     plt.close("all")
     for colour in info["colours"].values():
         assert colour in figure.code
 
 
-def test_a_panel_for_the_domain_and_each_region(comparisons):
-    results = comparisons["series"]
+@on("series")
+def test_a_panel_for_the_domain_and_each_region(comparisons, case):
+    results = comparisons[case]
     figure = drawn(sp.long_term_plot, results, "temperature", "surface")
     plt.close("all")
     assert figure.found == {"regions": 2}
@@ -293,9 +301,10 @@ def test_a_panel_for_the_domain_and_each_region(comparisons):
     assert sorted(cycle.found["means"]["Warm run"]) == list(range(1, 13))
 
 
-def test_the_maps_of_the_simulations_share_a_scale(comparisons):
+@on("daily")
+def test_the_maps_of_the_simulations_share_a_scale(comparisons, case):
     # two simulations: both on one scale, and the differences on another
-    results = comparisons["daily"]
+    results = comparisons[case]
     figure = drawn(sp.annual_maps, results, "temperature", "surface")
     plt.close("all")
     assert "the colour scale the simulations share" in figure.code
@@ -305,8 +314,12 @@ def test_the_maps_of_the_simulations_share_a_scale(comparisons):
     monthly = drawn(sp.monthly_difference_maps, results, "temperature", "surface")
     plt.close("all")
     assert "the colour scale the simulations share" in monthly.code
-    # more: the maps of each simulation's months are on the one scale all share
-    series = comparisons["series"]
+
+
+@on("series")
+def test_the_maps_of_each_simulations_months_share_a_scale(comparisons, case):
+    # more than two simulations: the maps of each simulation's months are on the one scale all share
+    series = comparisons[case]
     one = drawn(sp.monthly_maps, series, "temperature", "surface", "Base run").code
     other = drawn(sp.monthly_maps, series, "temperature", "surface", "Warm run").code
     plt.close("all")
@@ -339,9 +352,10 @@ def test_the_annual_mean_is_mapped_from_fewer_than_12_months(comparisons, case, 
         assert f'"{sim}"' in figure.code
 
 
-def test_simulations_without_the_same_months_are_differenced_over_the_months_both_have(comparisons):
+@on("short_mixed")
+def test_simulations_without_the_same_months_are_differenced_over_the_months_both_have(comparisons, case):
     # Base run has Mar-Aug and Warm run Mar-May: the annual maps and their difference are of Mar-May
-    results = comparisons["short_mixed"]
+    results = comparisons[case]
     info = sim_compare.load(results)
     variable = sp.entry(info, "temperature")
     found = {"Base run": [3, 4, 5, 6, 7, 8], "Warm run": [3, 4, 5]}
@@ -375,6 +389,8 @@ def test_simulations_without_the_same_months_are_differenced_over_the_months_bot
 @pytest.mark.parametrize(
     "first, second, common",
     [([3, 4, 5], [9, 10, 11], None), ([3, 4, 5], [4, 5, 6], [4, 5]), (list(range(1, 13)), list(range(1, 13)), list(range(1, 13)))],
+    # ids that start with the case they read, so they run in its unit (tests/ci_split.py)
+    ids=["short-none", "short-some", "short-all"],
 )
 def test_a_pair_is_drawn_with_its_difference_only_with_a_month_in_common(comparisons, monkeypatch, first, second, common):
     # the months are compared, not how many there are: Mar-May and Sep-Nov have none in common
@@ -388,8 +404,9 @@ def test_a_pair_is_drawn_with_its_difference_only_with_a_month_in_common(compari
     assert oceanval.sim_report.months_text({"common_months": None}) == ""
 
 
-def test_the_maps_of_a_pair_are_5_mm_apart(comparisons):
-    results = comparisons["daily"]
+@on("daily")
+def test_the_maps_of_a_pair_are_5_mm_apart(comparisons, case):
+    results = comparisons[case]
     for function in (sp.annual_maps, sp.monthly_difference_maps):
         _, _, (width, axes) = draw(function, results, "temperature", "surface")
         maps = [(x0, w) for label, x0, w in axes if label != "<colorbar>" and w > 0.05]
@@ -401,8 +418,9 @@ def test_the_maps_of_a_pair_are_5_mm_apart(comparisons):
     assert abs(sp.GAP * 25.4 - 5) < 0.1
 
 
-def test_the_peaks_are_found_for_each_simulation(comparisons):
-    cycle = drawn(sp.daily_cycle, comparisons["daily"], "chlorophyll")
+@on("daily")
+def test_the_peaks_are_found_for_each_simulation(comparisons, case):
+    cycle = drawn(sp.daily_cycle, comparisons[case], "chlorophyll")
     plt.close("all")
     assert set(cycle.found["peaks"]) == {"Base run", "Warm run"} == set(cycle.found["notes"])
     for peak in cycle.found["peaks"].values():
@@ -415,8 +433,9 @@ def parsed(code, name):
     return ast.literal_eval(line[len(name) + 3:])
 
 
-def test_two_simulations_are_drawn_with_their_difference(comparisons):
-    results = comparisons["daily"]
+@on("daily")
+def test_two_simulations_are_drawn_with_their_difference(comparisons, case):
+    results = comparisons[case]
     info = sim_compare.load(results)
     variable = sp.entry(info, "temperature")
     assert sp.difference_pair(results, info, variable, "surface") == ("Base run", "Warm run")
@@ -438,10 +457,11 @@ def test_two_simulations_are_drawn_with_their_difference(comparisons):
     assert "rotation=270" in monthly.code
 
 
-def test_the_difference_is_the_first_minus_the_second(comparisons):
+@on("daily")
+def test_the_difference_is_the_first_minus_the_second(comparisons, case):
     import xarray as xr
 
-    results = comparisons["daily"]
+    results = comparisons[case]
     info = sim_compare.load(results)
     variable = sp.entry(info, "temperature")
     pair, paths = sp._pair_files(results, info, variable, "surface", "annual")
@@ -452,8 +472,9 @@ def test_the_difference_is_the_first_minus_the_second(comparisons):
     assert np.nanmean(values) < 0  # the warm run is the second
 
 
-def test_the_second_is_regridded_to_the_first_if_they_are_on_different_grids(comparisons):
-    results = comparisons["grids"]
+@on("grids")
+def test_the_second_is_regridded_to_the_first_if_they_are_on_different_grids(comparisons, case):
+    results = comparisons[case]
     info = sim_compare.load(results)
     assert info["same_grid"] is False
     for figure in (drawn(sp.annual_maps, results, "temperature", "surface"), drawn(sp.monthly_difference_maps, results, "temperature", "surface")):
@@ -463,8 +484,9 @@ def test_the_second_is_regridded_to_the_first_if_they_are_on_different_grids(com
     assert "regridded" in oceanval.sim_report.difference_text(figure.found)
 
 
-def test_three_simulations_are_drawn_as_before(comparisons):
-    results = comparisons["series"]
+@on("series")
+def test_three_simulations_are_drawn_as_before(comparisons, case):
+    results = comparisons[case]
     info = sim_compare.load(results)
     variable = sp.entry(info, "temperature")
     assert len(info["simulations"]) == 3
@@ -476,8 +498,9 @@ def test_three_simulations_are_drawn_as_before(comparisons):
     plt.close("all")
 
 
-def test_raw_fvcom_output_is_drawn_on_its_mesh_without_a_difference(comparisons):
-    results = comparisons["fvcom"]
+@on("fvcom")
+def test_raw_fvcom_output_is_drawn_on_its_mesh_without_a_difference(comparisons, case):
+    results = comparisons[case]
     info = sim_compare.load(results)
     assert not sp.has_difference(results, "temperature", "surface")
 

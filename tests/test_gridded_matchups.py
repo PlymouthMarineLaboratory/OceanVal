@@ -2,6 +2,8 @@
 import oceanval
 import oceanval.gridded as gridded
 from oceanval.session import session_info
+import oceanval.matchall as matchall
+from oceanval import live, prompts
 import nctoolkit as nc
 import pickle
 
@@ -37,6 +39,7 @@ class TestFinal:
             end = 2010
         )
 
+        session_info["end_messages"] = []
         oceanval.matchup(
             sim_dir = "data/example_temperature",
             exclude = "ptrc",
@@ -44,6 +47,8 @@ class TestFinal:
             end = 2001,
             ask = False,
             cores = 1)
+        # complete years of observations are untouched (see TestIncompleteObservationYears)
+        assert not any("for the same month" in x for x in session_info["end_messages"])
         
         assert os.path.exists("oceanval_matchups/gridded/temperature/foo_temperature_surface.nc")
         assert os.path.exists("oceanval_matchups/gridded/temperature/foo_temperature_surface_definitions.pkl")
@@ -333,16 +338,6 @@ class TestIncompleteObservationYears:
             shutil.rmtree("oceanval_matchups", ignore_errors=True)
             oceanval.reset()
 
-    def test_complete_years_are_untouched(self, tmp_path):
-        try:
-            self.run(self.obs_without(tmp_path, []))
-            ds = nc.open_data("oceanval_matchups/gridded/temperature/foo_temperature_surface.nc")
-            assert ds.years == [2000, 2001]
-            assert not any("for the same month" in x for x in session_info["end_messages"])
-        finally:
-            shutil.rmtree("oceanval_matchups", ignore_errors=True)
-            oceanval.reset()
-
     def test_which_months_both_have(self):
         model = pd.to_datetime(["2000-01-15", "2000-02-15", "2000-03-15"]).to_pydatetime()
         obs = ["2000-02-01T00:00", "2000-03-01T00:00", "2000-04-01T00:00"]
@@ -406,15 +401,76 @@ class TestSeasonalSection:
         assert not oceanval._gridded_seasonal(self.matchup_of(tmp_path, 1), "temperature", "foo")
 
 
+POINT_SURFACE = "oceanval_matchups/point/surface/temperature/bar/bar_surface_temperature.csv"
+POINT_ALL = "oceanval_matchups/point/all/temperature/foo/foo_all_temperature.csv"
+
+
+def _the_window_is_told_of_each_in_the_order_made(told):
+    """What TestMultipleSources' run (gridded bar, point bar at the surface, gridded foo through the
+    water column, point foo at all depths) tells the oceanval window, in turn."""
+    keys = [
+        live.matchup_key("gridded", "temperature", "bar"),
+        live.matchup_key("point", "temperature", "bar", "surface"),
+        live.matchup_key("gridded", "temperature", "foo"),
+        live.matchup_key("point", "temperature", "foo", "all"),
+    ]
+    # first the matchups to make, for the oceanval window's grid
+    assert told[0] == {
+        "kind": "matchups",
+        "items": [
+            {"key": key, "variable": "temperature", "title": title, "source": source, "report": False}
+            for key, source, title in zip(
+                keys,
+                ["BAR", "BAR point data (surface)", "FOO", "FOO point data (all depths)"],
+                [session_info["short_title"]["temperature"]] * 4,
+            )
+        ],
+    }
+    # then each as it is started and made, in turn
+    assert [news for news in told[1:] if news["kind"] not in ("extraction", "observations")] == [
+        *[{"kind": "matchup", "key": key, "state": state} for key in keys for state in ("matching", "made")],
+        {"kind": "matchups_finished"},
+    ]
+    # and how many of its model files have been read, while it is made
+    for key in keys:
+        made = told.index({"kind": "matchup", "key": key, "state": "made"})
+        counts = [news for news in told[: made] if news["kind"] == "extraction" and news["key"] == key]
+        started = told.index({"kind": "matchup", "key": key, "state": "matching"})
+        assert told.index(counts[0]) > started
+        total = counts[0]["total"]
+        assert total > 0 and all(news["total"] == total for news in counts)
+        # from none, or not known for a gridded matchup, whose files nctoolkit reads,
+        # to all of them
+        assert counts[0]["done"] == (None if key.startswith("gridded") else 0)
+        assert counts[-1] == {"kind": "extraction", "key": key, "total": total, "done": total, "finished": True}
+        done = [news["done"] for news in counts if news["done"] is not None]
+        assert done == sorted(done)
+        # and that its observations are being read, then have been, while it is made
+        observations = [news for news in told if news["kind"] == "observations" and news["key"] == key]
+        assert [news["state"] for news in observations] == ["reading", "read"]
+        reading, read = (told.index(news) for news in observations)
+        assert started < reading < read < made
+        if key.startswith("gridded"):
+            # after its model files
+            assert reading > told.index(counts[-1])
+        else:
+            # before them
+            assert read < told.index(counts[0])
+
+
+
 class TestMultipleSources:
 
-    def test_each_source_is_matched_up(self):
+    def test_each_source_is_matched_up(self, monkeypatch):
+        """One matchup run (a minute or two) for the matchups of each source, the order they are
+        made in (quick, non-vertical ones first) and what the window is told of them."""
         shutil.rmtree("oceanval_matchups", ignore_errors=True)
         oceanval.reset()
+        session_info["failed_gridded"] = []
 
         # the same observations under two sources, one offset by a degree, so
-        # the matchups can be told apart
-        for source, adder in [("foo", 273.15), ("bar", 274.15)]:
+        # the matchups can be told apart; foo's also through the water column
+        for source, adder, vertical in [("foo", 273.15, True), ("bar", 274.15, False)]:
             oceanval.add_gridded_comparison(
                 name = "temperature",
                 obs_path="data/evaldata/gridded/nws/temperature",
@@ -424,7 +480,8 @@ class TestMultipleSources:
                 climatology = True,
                 start = 2000,
                 end = 2010,
-                obs_adder = adder
+                obs_adder = adder,
+                vertical = vertical
             )
         for source, vertical in [("foo", True), ("bar", False)]:
             oceanval.add_point_comparison(
@@ -436,15 +493,35 @@ class TestMultipleSources:
                 obs_adder = 273.15
             )
 
-        oceanval.matchup(
-            sim_dir = "data/example",
-            start = 2000,
-            end = 2000,
-            ask = False,
-            thickness = "data/example/e3t.nc",
-            cores = 1)
+        calls = []
+        real = matchall.gridded_matchup
+
+        def recorded(var_choice=None, **kwargs):
+            # what point matchups are made by the time each gridded run starts
+            calls.append((sorted(var_choice), os.path.exists(POINT_SURFACE), os.path.exists(POINT_ALL)))
+            return real(var_choice=var_choice, **kwargs)
+
+        monkeypatch.setattr(matchall, "gridded_matchup", recorded)
+        told = []
+        with prompts.told_by(told.append):
+            oceanval.matchup(
+                sim_dir = "data/example",
+                start = 2000,
+                end = 2000,
+                ask = False,
+                thickness = "data/example/e3t.nc",
+                cores = 1)
+
+        # gridded non-vertical, then point non-vertical, then gridded vertical,
+        # then point vertical
+        assert calls == [
+            ([("temperature", "bar")], False, False),
+            ([("temperature", "foo")], True, False),
+        ]
+        _the_window_is_told_of_each_in_the_order_made(told)
 
         gridded_dir = "oceanval_matchups/gridded/temperature/"
+        assert os.path.exists(gridded_dir + "foo_temperature_vertical.nc")
         for source in ["foo", "bar"]:
             assert os.path.exists(gridded_dir + f"{source}_temperature_surface.nc")
             assert os.path.exists(gridded_dir + f"{source}_temperature_surface_definitions.pkl")

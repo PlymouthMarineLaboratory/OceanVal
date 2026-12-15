@@ -1,4 +1,4 @@
-"""The order matchup makes its matchups in: quick, non-vertical ones first."""
+"""The order matchup makes its matchups in, and what the window is told of them. The run that\nchecks the order, and the news of each matchup, is TestMultipleSources' in test_gridded_matchups.py."""
 
 import os
 import shutil
@@ -10,8 +10,6 @@ import oceanval.matchall as matchall
 from oceanval import live, prompts
 from oceanval.session import session_info
 
-POINT_SURFACE = "oceanval_matchups/point/surface/temperature/bar/bar_surface_temperature.csv"
-POINT_ALL = "oceanval_matchups/point/all/temperature/foo/foo_all_temperature.csv"
 
 
 @pytest.fixture(autouse=True)
@@ -81,97 +79,6 @@ def test_failures_of_the_first_gridded_run_are_kept(monkeypatch):
 
     # the non-vertical run failed too, and its failure survives the vertical run
     assert failures == ["bar", "foo"]
-
-
-def test_non_vertical_first_gridded_before_point_and_the_window_is_told_of_each_in_the_order_made(monkeypatch):
-    """One matchup run (they take a minute or two each) for the order the matchups are made in and what the
-    window is told of them."""
-    register([("foo", True), ("bar", False)], [("foo", True), ("bar", False)])
-
-    calls = []
-    real = matchall.gridded_matchup
-
-    def recorded(var_choice=None, **kwargs):
-        # what point matchups are made by the time each gridded run starts
-        calls.append(
-            (
-                sorted(var_choice),
-                os.path.exists(POINT_SURFACE),
-                os.path.exists(POINT_ALL),
-            )
-        )
-        return real(var_choice=var_choice, **kwargs)
-
-    monkeypatch.setattr(matchall, "gridded_matchup", recorded)
-    told = []
-
-    with prompts.told_by(told.append):
-        oceanval.matchup(
-            sim_dir="data/example",
-            start=2000,
-            end=2000,
-            ask=False,
-            thickness="data/example/e3t.nc",
-            cores=1,
-        )
-
-    # gridded non-vertical, then point non-vertical, then gridded vertical,
-    # then point vertical
-    assert calls == [
-        ([("temperature", "bar")], False, False),
-        ([("temperature", "foo")], True, False),
-    ]
-    assert os.path.exists(POINT_ALL)
-    assert os.path.exists("oceanval_matchups/gridded/temperature/foo_temperature_vertical.nc")
-
-    keys = [
-        live.matchup_key("gridded", "temperature", "bar"),
-        live.matchup_key("point", "temperature", "bar", "surface"),
-        live.matchup_key("gridded", "temperature", "foo"),
-        live.matchup_key("point", "temperature", "foo", "all"),
-    ]
-    # first the matchups to make, for the oceanval window's grid
-    assert told[0] == {
-        "kind": "matchups",
-        "items": [
-            {"key": key, "variable": "temperature", "title": title, "source": source, "report": False}
-            for key, source, title in zip(
-                keys,
-                ["BAR", "BAR point data (surface)", "FOO", "FOO point data (all depths)"],
-                [session_info["short_title"]["temperature"]] * 4,
-            )
-        ],
-    }
-    # then each as it is started and made, in turn
-    assert [news for news in told[1:] if news["kind"] not in ("extraction", "observations")] == [
-        *[{"kind": "matchup", "key": key, "state": state} for key in keys for state in ("matching", "made")],
-        {"kind": "matchups_finished"},
-    ]
-    # and how many of its model files have been read, while it is made
-    for key in keys:
-        made = told.index({"kind": "matchup", "key": key, "state": "made"})
-        counts = [news for news in told[: made] if news["kind"] == "extraction" and news["key"] == key]
-        started = told.index({"kind": "matchup", "key": key, "state": "matching"})
-        assert told.index(counts[0]) > started
-        total = counts[0]["total"]
-        assert total > 0 and all(news["total"] == total for news in counts)
-        # from none, or not known for a gridded matchup, whose files nctoolkit reads,
-        # to all of them
-        assert counts[0]["done"] == (None if key.startswith("gridded") else 0)
-        assert counts[-1] == {"kind": "extraction", "key": key, "total": total, "done": total, "finished": True}
-        done = [news["done"] for news in counts if news["done"] is not None]
-        assert done == sorted(done)
-        # and that its observations are being read, then have been, while it is made
-        observations = [news for news in told if news["kind"] == "observations" and news["key"] == key]
-        assert [news["state"] for news in observations] == ["reading", "read"]
-        reading, read = (told.index(news) for news in observations)
-        assert started < reading < read < made
-        if key.startswith("gridded"):
-            # after its model files
-            assert reading > told.index(counts[-1])
-        else:
-            # before them
-            assert read < told.index(counts[0])
 
 
 def test_the_observations_read_are_told_in_a_window_only():

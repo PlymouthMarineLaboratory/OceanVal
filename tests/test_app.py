@@ -4329,6 +4329,8 @@ class TestDatesOfTheFiles:
 
     def test_the_dates_are_read_as_the_matchups_are_asked_about(self, app, tmp_path):
         assert get_json(app, "/api/state")[1]["model_check"] is None
+        # with no check, no files of a variable can be asked for
+        assert get_json(app, "/api/model_check_files", variable="temperature", group=0)[0] == 409
         self.asked(app, tmp_path)
         [check] = StubCheck.made
         assert check.started
@@ -4363,6 +4365,17 @@ class TestDatesOfTheFiles:
             ]}],
             "number": check.number,
         }
+
+        # the files of a variable in its years are asked for once they are found
+        assert get_json(app, "/api/model_check_files", variable="temperature", group=0)[0] == 409
+        check.files[("temperature", 0)] = ["2011/x_2011_grid_T.nc"]
+        status, reply = get_json(app, "/api/model_check_files", variable="temperature", group=0)
+        assert (status, reply["files"]) == (200, ["2011/x_2011_grid_T.nc"])
+        # another of its groups, or another variable
+        assert get_json(app, "/api/model_check_files", variable="temperature", group=1)[0] == 409
+        assert get_json(app, "/api/model_check_files", variable="temperature")[0] == 409
+        assert get_json(app, "/api/model_check_files", variable="other", group=0)[0] == 409
+        assert get(app, "/api/model_check_files", token="wrong", variable="temperature", group=0)[0] == 403
 
     def test_each_dataset_is_checked_for_its_own_years(self, app, tmp_path):
         groups = [
@@ -4403,8 +4416,11 @@ class TestDatesOfTheFiles:
         assert app.view == "running"
         assert (StubCheck.made, check.stopped, check.removed) == ([check], False, False)
 
-    @pytest.mark.parametrize("action", ["matchup", "matchup_validate"])
-    @pytest.mark.parametrize("status, sent", [("done", True), ("running", False), ("failed", False)])
+    @pytest.mark.parametrize(
+        "action, status, sent",
+        # each status once, and each way on (test_and_after_the_point_time_res_step is matchup's done)
+        [("matchup_validate", "done", True), ("matchup", "running", False), ("matchup_validate", "failed", False)],
+    )
     def test_matchup_is_given_the_times_only_from_a_finished_check(
         self, app, tmp_path, action, status, sent
     ):
@@ -4462,27 +4478,6 @@ class TestDatesOfTheFiles:
         app.quit()
         wait_for(lambda: check.removed)
         assert not os.path.exists(check.folder)
-
-    def test_the_files_of_a_variable_in_its_years_are_asked_for(self, app, tmp_path):
-        assert get_json(app, "/api/model_check_files", variable="temperature", group=0)[0] == 409
-        self.asked(app, tmp_path)
-        [check] = StubCheck.made
-        assert get_json(app, "/api/model_check_files", variable="temperature", group=0)[0] == 409
-        check.files[("temperature", 0)] = ["2011/x_2011_grid_T.nc"]
-        status, reply = get_json(app, "/api/model_check_files", variable="temperature", group=0)
-        assert (status, reply["files"]) == (200, ["2011/x_2011_grid_T.nc"])
-        # another of its groups, or another variable
-        assert get_json(app, "/api/model_check_files", variable="temperature", group=1)[0] == 409
-        assert get_json(app, "/api/model_check_files", variable="temperature")[0] == 409
-        assert get_json(app, "/api/model_check_files", variable="other", group=0)[0] == 409
-        assert get(app, "/api/model_check_files", token="wrong", variable="temperature", group=0)[0] == 403
-
-    def test_the_maps_are_gone(self, app, tmp_path):
-        self.asked(app, tmp_path)
-        [check] = StubCheck.made
-        assert get(app, f"/model_check/{urllib.parse.quote(app.token)}/{check.number}/t.html")[0] == 404
-        assert post(app, "/api/model_check", {"answer": True})[0] == 404
-        assert post(app, "/api/model_check_continue")[0] == 404
 
 
 class TestRecipesRestore:

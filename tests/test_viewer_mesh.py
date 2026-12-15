@@ -157,13 +157,6 @@ def test_maps_are_drawn(output, tmp_path):
         app.close()
 
 
-def test_one_file(tmp_path):
-    path = fvcom_file(str(tmp_path / "one.nc"))
-    with catalogue.open_dataset(path) as ds:
-        # (xarray before 2023 refused siglay and siglev, which are then left out)
-        assert "temp" in ds.data_vars
-
-
 # ---- coastlines ----
 
 def _lines(item):

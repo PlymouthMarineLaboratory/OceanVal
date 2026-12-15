@@ -308,15 +308,6 @@ class TestErsemDetection:
                 assert "recipe:" not in dataset["details"]
 
 
-def _no_panels_in_the_header(page):
-    """Preferences and About are pages of the app's Tools & checks: the cog and the i are not beside the wordmark."""
-    assert page.locator(".masthead .brand #settings-open").count() == 0
-    assert page.locator(".masthead .brand #info-open").count() == 0
-    assert page.locator("#preferences").count() == 0 and page.locator("#info").count() == 0
-    # Restart is only for the pages the oceanval window hosts, which have a first page to go back to
-    assert page.locator("#restart-open").count() == 0
-
-
 def test_the_pages_carry_the_logos_inline():
     html = recipes_gui.render_page("create_recipes_gui.html", {})
     assert "data:image/jpeg;base64," in html
@@ -1664,6 +1655,8 @@ def test_filling_in_a_variable_in_the_browser(browser, tmp_path, monkeypatch):
     """The page, driven as a user would: fill in the variable that was not
     identified, and write the script."""
     page, out, finished = _open_window(browser, tmp_path, monkeypatch)
+    # Restart is only for the pages the oceanval window hosts, which have a first page to go back to
+    assert page.locator("#restart-open").count() == 0
     kd490 = page.locator('input[aria-label="Simulation variable for KD490"]')
     occci = page.locator('input[aria-label="OC-CCI, Global, for KD490"]')
     assert kd490.input_value() == ""
