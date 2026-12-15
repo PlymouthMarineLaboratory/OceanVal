@@ -4,7 +4,7 @@ oceanval.monitor_app), their checks, and the script the window writes."""
 import datetime
 import os
 
-from oceanval import analysis, history_forms, monitor_bounds, sim_monitor
+from oceanval import analysis, history_forms, sim_monitor
 from oceanval import time_res as time_resolution
 
 # the most variables one monitor follows from the window
@@ -140,95 +140,6 @@ def check_rows(rows, streams, resolutions):
     return variables, files, errors
 
 
-def _shown(value):
-    """A bound as its box shows it."""
-    return "" if value is None else f"{value:g}"
-
-
-def bounds_rows(variables, files, streams, resolutions):
-    """The rows of the bounds step, one for each variable (variables and files
-    as check_rows gives them): {"name", "model_variable", "units", "low",
-    "high" (the literature's, as the boxes show them, "" for none), "known"
-    (whether OceanVal has bounds of it, converted into the model's units),
-    "how", "source" (the literature's value in its own units), "conversion"
-    (what OceanVal did to the units), "sources" [{"short", "text"}]}."""
-    rows = []
-    for name, model_variable in variables.items():
-        units, long_name = "", None
-        try:
-            offered, default = streams_of(model_variable, streams, resolutions)
-            pattern = files.get(name, default)
-            stream = next(stream for stream in streams if stream["pattern"] == pattern)
-            about = analysis.describe_variable(model_variable, stream)
-            units, long_name = about["units"] or "", about["long_name"]
-        except (ValueError, StopIteration):
-            pass
-        found = monitor_bounds.bounds_for(sim_monitor.preset_of(name), model_variable, units, long_name)
-        row = {
-            "name": name, "model_variable": model_variable, "units": units,
-            "low": "", "high": "", "known": False, "how": "", "source": "", "conversion": "", "sources": [],
-        }
-        if found is not None:
-            row.update(
-                how=found["how"],
-                # a quantity without units (salinity, pH) has "1" or nothing
-                source=f"{_shown(found['source_low'])} to {_shown(found['source_high'])} "
-                f"{'' if found['source_units'] in ('', '1') else found['source_units']}".strip(),
-                conversion=found["conversion"],
-                sources=[{"short": monitor_bounds.SHORT[key], "text": monitor_bounds.REFERENCES[key]} for key in found["sources"]],
-            )
-            if monitor_bounds.usable(found):
-                row.update(low=_shown(found["low"]), high=_shown(found["high"]), known=True)
-        rows.append(row)
-    return rows
-
-
-def clean_bounds(sent):
-    """The bounds step's boxes as sent: {name: {"low", "high"}}, each a string."""
-    kept = {}
-    for row in sent if isinstance(sent, list) else []:
-        if isinstance(row, dict) and isinstance(row.get("name"), str):
-            kept[row["name"]] = {
-                end: str(row.get(end)).strip() if isinstance(row.get(end), (str, int, float)) and not isinstance(row.get(end), bool) else ""
-                for end in ("low", "high")
-            }
-    return kept
-
-
-def check_bounds(rows, typed):
-    """The bounds step's boxes (typed, see clean_bounds) checked against its
-    rows (see bounds_rows): (given, errors). given is monitor()'s bounds, only
-    those that are not OceanVal's: {name: (lowest, highest)} for the user's
-    own, {name: None} for a variable whose literature bounds were emptied;
-    errors is {name: why}."""
-    import math
-
-    given, errors = {}, {}
-    for row in rows:
-        name = row["name"]
-        boxes = typed.get(name, {"low": row["low"], "high": row["high"]})
-        low, high = boxes["low"], boxes["high"]
-        if not low and not high:
-            if row["known"]:
-                given[name] = None
-            continue
-        if not low or not high:
-            errors[name] = "Give both bounds, or neither."
-            continue
-        try:
-            ends = float(low), float(high)
-        except ValueError:
-            errors[name] = "The bounds must be numbers."
-            continue
-        if not all(math.isfinite(end) for end in ends):
-            errors[name] = "The bounds must be finite numbers."
-        elif ends[0] >= ends[1]:
-            errors[name] = "The lowest bound must be below the highest."
-        elif not (row["known"] and ends == (float(row["low"]), float(row["high"]))):
-            given[name] = ends
-    return given, errors
-
-
 def check_minutes(text):
     """How often to look for new files, in minutes as typed: (seconds, error)."""
     try:
@@ -265,10 +176,10 @@ def check_output(form, cwd):
     return arguments, errors
 
 
-def arguments(setup, variables, files, cores, as_missing, seconds, out_dir, history_name=None, bounds=None):
+def arguments(setup, variables, files, cores, as_missing, seconds, out_dir, history_name=None):
     """What oceanval.monitor() is called with, from the steps' checked answers.
     history_name is the name to give the monitor in the history, if it is to
-    be kept (monitor()'s name); bounds those not OceanVal's (see check_bounds)."""
+    be kept (monitor()'s name)."""
     made = {
         "sim_dir": setup["simdir"],
         "variables": dict(variables),
@@ -282,8 +193,6 @@ def arguments(setup, variables, files, cores, as_missing, seconds, out_dir, hist
         made["files"] = dict(files)
     if as_missing is not None:
         made["as_missing"] = as_missing
-    if bounds:
-        made["bounds"] = dict(bounds)
     made["cores"] = cores
     made["interval"] = int(seconds) if float(seconds).is_integer() else seconds
     made["out_dir"] = out_dir

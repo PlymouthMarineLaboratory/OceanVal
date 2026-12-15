@@ -1,6 +1,7 @@
 """The simulation monitor's report (oceanval.monitor_report) and its figures
-(oceanval.monitor_plots): a summary naming the variables that look to be
-running away, a page for each variable, brought up to date as files are read.
+(oceanval.monitor_plots): a summary drawing every variable, a page for each
+variable, brought up to date as files are read. It judges nothing: the user
+judges the run from the figures (2026-12-15).
 
 The report of one made-up run, with a temperature far past what a sea can
 have in its last month, is built once and shared by the tests that read it."""
@@ -15,7 +16,7 @@ import nbformat
 import pandas as pd
 import pytest
 
-from oceanval import figure_labels, sim_monitor, monitor_checks, monitor_plots, monitor_report
+from oceanval import figure_labels, monitor_plots, monitor_report, monitor_times, sim_monitor
 
 sys.path.insert(0, os.path.dirname(__file__))
 
@@ -36,11 +37,11 @@ def months(count, value=lambda index: float(index), start=2000):
             "file": f"{year}{month:02d}.nc", "step": 0, "time": f"{year}-{month:02d}-15T12:00:00",
             "mean": number, "min": number - 5, "max": number + 5, "cells": 100, "nonfinite": 0,
         })
-    return monitor_checks.with_times(pd.DataFrame(rows))
+    return monitor_times.with_times(pd.DataFrame(rows))
 
 
-def entry(name="Temperature", status=monitor_checks.OK, **more):
-    return {"name": name, "key": name.lower().replace(" ", "_"), "status": status, "preset": None, "units": "", **more}
+def entry(name="Temperature", **more):
+    return {"name": name, "key": name.lower().replace(" ", "_"), "preset": None, "units": "", **more}
 
 
 class TestTheTimeAxis:
@@ -104,82 +105,35 @@ class TestTheFigures:
         assert set(plot.data["series"]) == {monitor_plots.EACH_STEP, monitor_plots.RUNNING_MEAN}
         assert self.drawn(plot) is not None
 
-    def test_a_limit_is_drawn_only_where_the_values_come_near_it(self):
-        frame = months(12, lambda index: 10.0 + index)
-        # minima of 5 to 16, maxima of 15 to 26
-        assert monitor_plots.limits_drawn(frame, (-5.0, 50.0)) == []
-        assert monitor_plots.limits_drawn(frame, (4.0, 50.0)) == [{"what": "Minimum", "limit": 4.0}]
-        assert monitor_plots.limits_drawn(frame, (4.0, 27.0)) == [
-            {"what": "Maximum", "limit": 27.0}, {"what": "Minimum", "limit": 4.0},
-        ]
-        # a limit passed is drawn too
-        assert monitor_plots.limits_drawn(frame, (None, 20.0)) == [{"what": "Maximum", "limit": 20.0}]
-        far = monitor_plots.extremes_plot(frame, "Temperature (°C)", (-5.0, 50.0))
-        both = monitor_plots.extremes_plot(frame, "Temperature (°C)", (4.0, 27.0))
-        assert len(both.layers) == len(far.layers) + 1
-        assert self.drawn(both) is not None
-
-    def test_a_variable_with_no_limits(self):
+    def test_the_maximum_and_minimum_with_no_lines_but_theirs(self):
         plot = monitor_plots.extremes_plot(months(3), "Nitrate")
 
         assert set(plot.data["what"]) == {"Maximum", "Minimum"} and self.drawn(plot) is not None
-
-    def test_the_credible_bounds_are_solid_lines_of_their_own(self):
-        frame = months(12, lambda index: 10.0 + index)
-        assert monitor_plots.bounds_drawn(None) == []
-        assert monitor_plots.bounds_drawn((0.0, 30.0)) == [{"what": "Maximum", "bound": 30.0}, {"what": "Minimum", "bound": 0.0}]
-
-        plain = monitor_plots.extremes_plot(frame, "Temperature (°C)")
-        bounded = monitor_plots.extremes_plot(frame, "Temperature (°C)", bounds=(0.0, 30.0))
-
-        assert len(bounded.layers) == len(plain.layers) + 1
-        line = bounded.layers[-1]
-        assert type(line.geom).__name__ == "geom_hline" and line.geom.aes_params["color"] == monitor_plots.BOUND_COLOUR
-        # solid, unlike the physical limits' dashes
-        assert "linetype" not in line.geom.aes_params and line.geom.DEFAULT_AES["linetype"] == "solid"
-        assert sorted(line._data["bound"]) == [0.0, 30.0]
-        assert self.drawn(bounded) is not None
-
-    @pytest.mark.parametrize("column, bound", [("max", 30.0), ("min", 0.0), ("mean", None)])
-    def test_the_overview_of_the_extremes_draws_each_variables_bound(self, column, bound):
-        bounded = {"origin": "literature", "low": 0.0, "high": 30.0}
-        entries = [entry("Temperature", bounds=bounded), entry("Nitrate", bounds={"origin": "off", "low": None, "high": None})]
-        frames = {"temperature": months(12), "nitrate": months(12)}
-
-        assert monitor_plots.overview_bounds(entries, column) == ({} if bound is None else {"temperature": bound})
-        plot = monitor_plots.overview_plot(entries, frames, column)
-        lines = [layer for layer in plot.layers if type(layer.geom).__name__ == "geom_hline"]
-        if bound is None:
-            assert lines == []
-        else:
-            assert list(lines[0]._data["bound"]) == [bound] and list(lines[0]._data["panel"]) == ["Temperature"]
-            assert self.drawn(plot) is not None
+        assert [type(layer.geom).__name__ for layer in plot.layers] == ["geom_line"]
 
     def test_the_overview_has_a_panel_for_each_variable_read(self):
-        entries = [
-            entry("Temperature", monitor_checks.RUNNING_AWAY),
-            entry("Salinity", monitor_checks.WATCH),
-            entry("Nitrate"),
-            entry("Oxygen", monitor_checks.WAITING),
-        ]
+        entries = [entry("Temperature"), entry("Salinity"), entry("Nitrate"), entry("Oxygen")]
         frames = {"temperature": months(12), "salinity": months(12), "nitrate": months(12), "oxygen": months(1).iloc[:0]}
 
         plot = monitor_plots.overview_plot(entries, frames)
 
-        assert list(plot.data["panel"].cat.categories) == ["Temperature: running away", "Salinity: watch", "Nitrate"]
+        assert list(plot.data["panel"].cat.categories) == ["Temperature", "Salinity", "Nitrate"]
+        # every line the same colour: nothing is judged
+        assert [type(layer.geom).__name__ for layer in plot.layers] == ["geom_line"]
+        assert plot.layers[0].geom.aes_params["color"] == monitor_plots.pf.OBS
         assert self.drawn(plot) is not None
 
     @pytest.mark.parametrize("column, title", [("max", "Maximum"), ("min", "Minimum")])
     def test_an_overview_of_the_extremes(self, column, title):
         frames = {"temperature": months(12), "nitrate": months(12)}
 
-        plot = monitor_plots.overview_plot([entry("Temperature", monitor_checks.RUNNING_AWAY), entry("Nitrate")], frames, column)
+        plot = monitor_plots.overview_plot([entry("Temperature"), entry("Nitrate")], frames, column)
 
         assert list(plot.data["value"]) == list(frames["temperature"][column]) + list(frames["nitrate"][column])
         assert plot.labels.y == title and self.drawn(plot) is not None
 
     def test_no_overview_before_anything_is_read(self):
-        assert monitor_plots.overview_plot([entry("Oxygen", monitor_checks.WAITING)], {}) is None
+        assert monitor_plots.overview_plot([entry("Oxygen")], {}) is None
 
     def test_the_overview_grows_with_the_variables(self):
         assert monitor_plots.overview_columns(1) == 1 and monitor_plots.overview_columns(22) == 3
@@ -290,19 +244,16 @@ class TestTheReport:
         for page in [monitor_report.LANDING, *PAGES]:
             assert os.path.exists(page_of(folder, page)), page
 
-    def test_the_statuses_it_is_built_from(self, built):
-        statuses = {one["name"]: one["status"] for one in built["info"]["variables"]}
+    def test_it_has_no_page_of_bounds(self, built):
+        listed = os.listdir(os.path.dirname(raw(built["folder"], "x")))
 
-        assert statuses == {
-            "Temperature": monitor_checks.RUNNING_AWAY,
-            "Salinity": monitor_checks.OK,
-            "Sea surface height": monitor_checks.OK,
-        }
+        assert sorted(listed) == sorted(f"{page}.html" for page in [monitor_report.LANDING, *PAGES])
 
-    def test_the_summary_names_the_variable_running_away(self, built):
+    def test_the_summary_says_what_it_follows_and_judges_nothing(self, built):
         text, figures = shown(notebook(built["folder"], monitor_report.LANDING))
 
-        assert "1 variable looks to be running away: Temperature." in text
+        for judged in ("running away", "worth a look", "The checks", "Credible", "bound"):
+            assert judged not in text, judged
         assert f"follows the simulation in `{built['sim']}`" in text
         assert "3 variables are followed" in text and "has output to 15 April 2000" in text
 
@@ -312,67 +263,41 @@ class TestTheReport:
 
         assert figures == 3
         means, most, least = (text.index(f"Figure {number}") for number in (1, 2, 3))
-        assert text.index("Surface means") < means < text.index("Minimum and maximum") < most < least < text.index("The checks")
+        assert text.index("Surface means") < means < text.index("Minimum and maximum") < most < least < text.index("The output read")
         assert "The mean of the surface of each variable" in text[means:most]
         assert "The largest value of each variable over every level and grid cell" in text[most:least]
         assert "The smallest value of each variable over every level and grid cell" in text[least:]
 
-    def test_the_summarys_table_has_the_worst_first(self, built):
+    def test_the_summarys_table_has_the_variables_in_their_order(self, built):
         text, _ = shown(notebook(built["folder"], monitor_report.LANDING))
-        table = text[text.index("What the checks found"):text.index("Table 1:")]
-        finding = built["info"]["variables"][0]["findings"][0]["text"]
+        table = text[text.index("Variable"):text.index("Table 1:")]
 
         assert table.index("Temperature") < table.index("Salinity") < table.index("Sea surface height")
-        assert "Running away" in table and table.count("OK") == 2
-        assert finding in table and table.count("Nothing.") == 2
+        assert "Output to" in table and "Time steps" in table and "Status" not in table
         assert "15 April 2000" in table and "7 April 2000" in table
 
-    def test_the_summary_says_how_the_checks_are_made_and_what_was_read(self, built):
+    def test_the_summary_says_what_was_read(self, built):
         text, _ = shown(notebook(built["folder"], monitor_report.LANDING))
 
-        for check in monitor_checks.CHECKS:
-            assert f"{check}." in text, check
         read_from = text[text.index("The output read"):]
         assert "votemper" in read_from and "model_1m_**_**_grid_T.nc" in read_from and "Monthly" in read_from
         assert "model_1d_**_**_grid_T.nc" in read_from and "Daily" in read_from
         assert read_from.count("4 of 4") == 3
 
-    def test_the_page_of_a_variable_running_away(self, built):
+    def test_the_page_of_a_variable_far_past_what_a_sea_can_have_judges_nothing(self, built):
         text, figures = shown(notebook(built["folder"], PAGES[0]))
-        finding = built["info"]["variables"][0]["findings"][0]["text"]
 
-        assert "Temperature looks to be running away." in text and finding in text
         assert "Temperature is `votemper`" in text and "which hold monthly output" in text
         assert "4 of the 4 finished so far have been read, 4 time steps from 15 January 2000 to 15 April 2000" in text
-        assert figures == 2 and "Figure 1" in text and "Figure 2" in text and "Table 1:" in text
-        low, high = monitor_checks.LIMITS["temperature"]
-        assert f"Maximum above {high:g} from 15 April 2000" in finding
-        # the limit it passed is drawn, and said (and the lower one, near beside values of 100 more)
-        assert f"The dashed lines are the limits of the physical limits check ({high:g} and {low:g})." in text
+        assert figures == 2 and "Figure 1" in text and "Figure 2" in text and "Table 1:" not in text
+        for judged in ("running away", "worth a look", "The checks", "Nothing was found", "dashed", "bound"):
+            assert judged not in text, judged
 
-    def test_the_credible_bounds_page_lists_them_with_their_sources(self, built):
-        text, figures = shown(notebook(built["folder"], monitor_report.BOUNDS_PAGE))
-
-        assert text.startswith("# Credible bounds") and figures == 0
-        assert "**Table 1:** The credible bounds of each variable, in the model's units, and where they come from." in text
-        for name in ("Temperature", "Salinity", "Sea surface height"):
-            assert name in text
-        assert "-2.5" in text and "40" in text and "Argo's global range test." in text
-        assert "References" in text and "[1] Argo Data Management Team: Argo Quality Control Manual" in text
-        # with the summary's figures of the extremes, which draw them
-        summary, _ = shown(notebook(built["folder"], monitor_report.LANDING))
-        assert "The solid blue line is the variable's credible upper bound (see the Credible bounds page)." in summary
-        assert "The solid blue line is the variable's credible lower bound (see the Credible bounds page)." in summary
-
-    def test_the_page_of_a_variable_with_nothing_found(self, built):
+    def test_the_page_of_a_variable_read_from_daily_files(self, built):
         text, figures = shown(notebook(built["folder"], PAGES[1]))
 
-        assert "Nothing was found: Salinity does not look to be running away." in text
         assert "which hold daily output" in text and f"{4 * len(DAYS)} time steps" in text
-        assert figures == 2 and "dashed line" not in text
-        checks = text[text.index("The checks"):]
-        # the credible bounds of salinity are checked too
-        assert checks.count("Nothing found") == 4 and checks.count("Needs more output") == 2
+        assert figures == 2
 
     def test_every_page_has_the_note_and_the_way_to_the_others(self, built):
         for page in [monitor_report.LANDING, *PAGES]:
@@ -434,13 +359,13 @@ class TestBringingItUpToDate:
 
         pages = ["001_salinity", "002_sea_surface_height"]
         assert sorted(os.listdir(os.path.dirname(raw(folder, "x")))) == sorted(
-            f"{page}.html" for page in [monitor_report.LANDING, monitor_report.BOUNDS_PAGE, *pages]
+            f"{page}.html" for page in [monitor_report.LANDING, *pages]
         )
         for page in pages:
             assert os.path.exists(page_of(folder, page))
         assert not os.path.exists(page_of(folder, PAGES[0])) and not os.path.exists(notebook(folder, PAGES[0]))
         text, _ = shown(notebook(folder, monitor_report.LANDING))
-        assert "No variable looks to be running away." in text and "2 variables are followed" in text
+        assert "2 variables are followed" in text
         assert "001_temperature" not in read(page_of(folder, monitor_report.LANDING))
 
     def test_the_note_alone_can_be_written_again(self, built, folder):

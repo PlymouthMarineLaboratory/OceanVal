@@ -1,10 +1,10 @@
 """The figures of the simulation monitor's report (see oceanval.monitor_report),
 drawn with plotnine from what the monitor keeps of each time step (see
 oceanval.sim_monitor.load_series): the surface mean through time, the minimum and
-maximum over every level and cell, and the surface means of all the variables
-side by side, coloured by what the checks found.
+maximum over every level and cell, and each of those of all the variables
+side by side.
 
-Times are drawn as years with a fraction (oceanval.monitor_checks.decimal_year),
+Times are drawn as years with a fraction (oceanval.monitor_times.decimal_year),
 so a model's own calendar (360 days, no leap years) needs no dates.
 """
 
@@ -13,16 +13,9 @@ import math
 
 import pandas as pd
 
-from oceanval import figure_labels, monitor_checks
+from oceanval import figure_labels
 from oceanval import plotnine_figures as pf
 
-# the colour of a variable's line by what the checks found
-STATUS_COLOURS = {
-    monitor_checks.OK: pf.OBS,
-    monitor_checks.WAITING: pf.BAND,
-    monitor_checks.WATCH: "#d9952b",
-    monitor_checks.RUNNING_AWAY: pf.MODEL,
-}
 EACH_STEP = "Each time step"
 RUNNING_MEAN = "12-month running mean"
 # the months of output a running mean is drawn from
@@ -31,11 +24,6 @@ RUNNING_MEAN_FROM = 24
 WIDTH = 740
 SERIES_HEIGHT = 320
 EXTREMES_HEIGHT = 460
-# a physical limit is drawn when the values come this near it, as a share of their own range
-LIMIT_NEAR = 0.25
-# the credible bounds (see oceanval.monitor_bounds): a solid line, always drawn where there are bounds
-BOUND_COLOUR = "#2f6db5"
-BOUND_SIZE = 0.8
 
 
 def label_of(entry):
@@ -113,45 +101,10 @@ def series_plot(frame, label):
     return plot
 
 
-def _near(values, limit, above):
-    """Whether values come near limit (or pass it): within LIMIT_NEAR of their own range."""
-    low, high = float(values.min()), float(values.max())
-    reach = LIMIT_NEAR * max(high - low, abs(limit) * 0.01, 1e-12)
-    return high >= limit - reach if above else low <= limit + reach
-
-
-def limits_drawn(frame, limits=(None, None)):
-    """The physical limits (limits: lowest, highest) drawn in extremes_plot:
-    [{"what": "Maximum" or "Minimum", "limit": its value}], each only where
-    the values come near it."""
-    values = frame.dropna(subset=["min", "max"])
-    low, high = limits
-    lines = []
-    if high is not None and len(values) and _near(values["max"], high, True):
-        lines.append({"what": "Maximum", "limit": high})
-    if low is not None and len(values) and _near(values["min"], low, False):
-        lines.append({"what": "Minimum", "limit": low})
-    return lines
-
-
-def bounds_drawn(bounds):
-    """The credible bounds ((lowest, highest), or None) drawn in extremes_plot:
-    [{"what": "Maximum" or "Minimum", "bound": its value}], the highest on the
-    maximum's panel and the lowest on the minimum's."""
-    if bounds is None:
-        return []
-    low, high = bounds
-    return [{"what": "Maximum", "bound": float(high)}, {"what": "Minimum", "bound": float(low)}]
-
-
-def extremes_plot(frame, label, limits=(None, None), bounds=None):
+def extremes_plot(frame, label):
     """The maximum and the minimum over every level and cell at each time
-    step, one above the other, each on its own scale, with the physical limit
-    of the variable (limits, lowest and highest) as a dashed line where the
-    values come near it, and its credible bounds (bounds, (lowest, highest), or
-    None) as solid lines: the highest with the maximum, the lowest with the
-    minimum."""
-    from plotnine import aes, facet_wrap, geom_hline, geom_line, geom_point, ggplot, labs, theme
+    step, one above the other, each on its own scale."""
+    from plotnine import aes, facet_wrap, geom_line, geom_point, ggplot, labs, theme
 
     values = frame.dropna(subset=["min", "max"])
     data = pd.concat(
@@ -173,24 +126,7 @@ def extremes_plot(frame, label, limits=(None, None), bounds=None):
     )
     if len(values) < 3:
         plot = plot + geom_point(colour=pf.OBS, size=2)
-    lines = limits_drawn(frame, limits)
-    if lines:
-        marks = pd.DataFrame(lines)
-        marks["what"] = pd.Categorical(marks["what"], ["Maximum", "Minimum"])
-        plot = plot + geom_hline(aes(yintercept="limit"), data=marks, colour=pf.MODEL, linetype="dashed", size=0.7)
-    credible = bounds_drawn(bounds)
-    if credible:
-        marks = pd.DataFrame(credible)
-        marks["what"] = pd.Categorical(marks["what"], ["Maximum", "Minimum"])
-        plot = plot + geom_hline(aes(yintercept="bound"), data=marks, colour=BOUND_COLOUR, size=BOUND_SIZE)
     return plot
-
-
-def panel_title(entry):
-    """A variable's panel in the summary's figure: its name, and what was found if anything was."""
-    if entry["status"] in (monitor_checks.WATCH, monitor_checks.RUNNING_AWAY):
-        return f"{entry['name']}: {monitor_checks.TITLES[entry['status']].lower()}"
-    return entry["name"]
 
 
 def overview_columns(count):
@@ -201,63 +137,35 @@ def overview_columns(count):
 OVERVIEWS = {"mean": "Surface mean", "max": "Maximum", "min": "Minimum"}
 
 
-def overview_bounds(entries, column):
-    """The credible bound drawn in each panel of overview_plot of column ("max":
-    the highest, "min": the lowest; none for "mean"): {key: value}."""
-    from oceanval import monitor_bounds
-
-    if column not in ("max", "min"):
-        return {}
-    drawn = {}
-    for entry in entries:
-        pair = monitor_bounds.usable(entry.get("bounds"))
-        if pair is not None:
-            drawn[entry["key"]] = pair[1] if column == "max" else pair[0]
-    return drawn
-
-
 def overview_plot(entries, frames, column="mean"):
     """One number of every variable through time (column: its surface
     "mean", or its "max" or "min" over every level and cell), a panel each on
-    its own scale, its line coloured by what the checks found. entries are the
-    variables (of monitor.json), frames their rows by key. The panels of the
-    maximum and the minimum have the variable's credible upper or lower bound
-    as a solid line, where it has one."""
-    from plotnine import aes, facet_wrap, geom_hline, geom_line, ggplot, labs, scale_colour_manual, theme
+    its own scale. entries are the variables (of monitor.json), frames their
+    rows by key."""
+    from plotnine import aes, facet_wrap, geom_line, ggplot, labs, theme
 
-    bound_of = overview_bounds(entries, column)
-    marks = []
     parts = []
     titles = []
     for entry in entries:
         frame = frames.get(entry["key"])
         if frame is None or not len(frame.dropna(subset=[column])):
             continue
-        title = panel_title(entry)
+        title = entry["name"]
         titles.append(title)
-        parts.append(frame.dropna(subset=[column])[["when"]].assign(
-            value=frame.dropna(subset=[column])[column], panel=title, status=entry["status"]
-        ))
-        if entry["key"] in bound_of:
-            marks.append({"panel": title, "bound": bound_of[entry["key"]]})
+        parts.append(frame.dropna(subset=[column])[["when"]].assign(value=frame.dropna(subset=[column])[column], panel=title))
     if not parts:
         return None
     data = pd.concat(parts, ignore_index=True)
     data["panel"] = pd.Categorical(data["panel"], titles)
     plot = (
-        ggplot(data, aes("when", "value", colour="status"))
-        + geom_line(size=0.7)
+        ggplot(data, aes("when", "value"))
+        + geom_line(colour=pf.OBS, size=0.7)
         + facet_wrap("panel", ncol=overview_columns(len(titles)), scales="free_y")
-        + scale_colour_manual(values=STATUS_COLOURS)
         + _time_scale(data)
         + labs(y=OVERVIEWS[column])
         + pf.theme_oceanval(10)
         + theme(legend_position="none")
     )
-    if marks:
-        lines = pd.DataFrame(marks)
-        lines["panel"] = pd.Categorical(lines["panel"], titles)
-        plot = plot + geom_hline(aes(yintercept="bound"), data=lines, colour=BOUND_COLOUR, size=BOUND_SIZE, inherit_aes=False)
     return plot
 
 

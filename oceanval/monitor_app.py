@@ -11,18 +11,13 @@ through these views:
                          files it is read from can be chosen (the coarsest
                          output, monthly means where there are any, to start
                          with, as it is the least to read)
-    "monitor_bounds"     the credible bounds of each variable's minimum and
-                         maximum, in the model's units: OceanVal fills in the
-                         literature's (see oceanval.monitor_bounds), which can
-                         be changed, and the user's own can be given for the
-                         rest; a required tick confirms them and their units
     "monitor_options"    the cores, what is treated as missing, how often to
                          look for new files, and where what is read is kept
     "running"            the script the window writes, which calls
                          oceanval.monitor() and keeps going until it is
                          stopped: the page shows each variable, how many of
-                         its files are read, the date its output has reached
-                         and what the checks found (see oceanval.sim_monitor)
+                         its files are read and the date its output has
+                         reached (see oceanval.sim_monitor)
     "script_saved"       the script written, to be left running from a
                          terminal, when the user chose to save it instead
 
@@ -55,11 +50,6 @@ class MonitorSteps:
         self._monitor_number = getattr(self, "_monitor_number", 0) + 1
         # the variables as checked: {"variables": {name: model variable}, "files": {name: pattern}}
         self.monitor_chosen = None
-        # the bounds step's rows (see monitor_forms.bounds_rows), its boxes as last left ({name: {"low", "high"}},
-        # for the rows typed in), and the bounds it gave that are not OceanVal's (monitor()'s bounds)
-        self.monitor_bounds_rows = None
-        self.monitor_bounds_typed = {}
-        self.monitor_bounds_given = {}
         # the last page's boxes
         self.monitor_form = monitor_forms.default_form(self.cwd)
         # whether the missing value boxes hold a value found in the model's data, and whether the user set them
@@ -174,42 +164,9 @@ class MonitorSteps:
                 return 400, {"ok": False, "errors": errors}
             changed = self.monitor_chosen is None or self.monitor_chosen["variables"] != variables
             self.monitor_chosen = {"variables": variables, "files": files}
-            self._monitor_offer_bounds(found["streams"], streams["resolutions"])
-            self.view = "monitor_bounds"
+            self.view = "monitor_options"
             if changed:
                 self._monitor_probe_missing()
-            self._notify()
-        return 200, {"ok": True}
-
-    # ---- the credible bounds ----
-
-    def _monitor_offer_bounds(self, streams, resolutions):
-        """The bounds step's rows for the variables chosen, keeping what was
-        typed for a variable read as before. Called with the lock held."""
-        was = {row["name"]: row for row in self.monitor_bounds_rows or []}
-        rows = monitor_forms.bounds_rows(self.monitor_chosen["variables"], self.monitor_chosen["files"], streams, resolutions)
-        self.monitor_bounds_typed = {
-            row["name"]: self.monitor_bounds_typed[row["name"]]
-            for row in rows
-            if row["name"] in self.monitor_bounds_typed and row["name"] in was
-            and (was[row["name"]]["model_variable"], was[row["name"]]["units"]) == (row["model_variable"], row["units"])
-        }
-        self.monitor_bounds_rows = rows
-
-    def monitor_bounds(self, rows, confirmed):
-        """The bounds step's Continue, with its boxes, and whether the bounds
-        and their units were confirmed."""
-        with self._lock:
-            if self.view != "monitor_bounds" or self.monitor_bounds_rows is None:
-                return 409, {"ok": False, "error": "This step is over."}
-            self.monitor_bounds_typed = monitor_forms.clean_bounds(rows)
-            given, errors = monitor_forms.check_bounds(self.monitor_bounds_rows, self.monitor_bounds_typed)
-            if errors:
-                return 400, {"ok": False, "errors": errors}
-            if confirmed is not True:
-                return 400, {"ok": False, "error": "Tick to confirm these bounds and their units first."}
-            self.monitor_bounds_given = given
-            self.view = "monitor_options"
             self._notify()
         return 200, {"ok": True}
 
@@ -309,7 +266,7 @@ class MonitorSteps:
                 return 400, {"ok": False, "errors": errors, "error": "Some of the boxes need putting right."}
             arguments = monitor_forms.arguments(
                 self.analyze_setup, self.monitor_chosen["variables"], self.monitor_chosen["files"],
-                cores, as_missing, seconds, paths["out_dir"], paths.get("history_name"), self.monitor_bounds_given,
+                cores, as_missing, seconds, paths["out_dir"], paths.get("history_name"),
             )
             script = _path(paths["out"], self.cwd)
             try:
@@ -362,13 +319,9 @@ class MonitorSteps:
                 self.analyze_found = None
                 self.analyze_setup = None
             self.view = "setup"
-        elif self.view == "monitor_bounds":
-            if isinstance(sent.get("bounds"), list):
-                self.monitor_bounds_typed = monitor_forms.clean_bounds(sent["bounds"])
-            self.view = "monitor_variables"
         elif self.view == "monitor_options":
             self._monitor_keep_form(sent.get("form"))
-            self.view = "monitor_bounds"
+            self.view = "monitor_variables"
         else:
             return None
         self._notify()
@@ -406,9 +359,6 @@ class MonitorSteps:
             "presets": (found or {}).get("presets") or [] if self.view == "monitor_variables" else [],
             "rows": rows,
             "chosen": len(chosen["variables"]),
-            # the bounds step's rows, and its boxes as last left
-            "bounds_rows": self.monitor_bounds_rows if self.view == "monitor_bounds" else None,
-            "bounds_typed": dict(self.monitor_bounds_typed),
             "form": dict(self.monitor_form),
             "missing_probed": self.monitor_missing_probed,
             "missing_probing": self.monitor_missing_probing,

@@ -912,18 +912,9 @@
   .monitor-table .s-select.is-oceanval { color: var(--ink); font-weight: 700; }
   /* a number of minutes needs no more room than the list of cores above it */
   #mo-minutes { max-width: 280px; }
-  /* the monitor's credible bounds: the source's names, each with its i, then what OceanVal made of it */
-  .monitor-bounds .s-input { max-width: 100px; }
-  .monitor-bounds .mb-sources { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
-  .monitor-bounds .mb-source { display: inline-flex; align-items: center; gap: 2px; }
-  .monitor-bounds td small + small { margin-top: 2px; }
-  .monitor-bounds .mb-none { color: var(--muted); }
-  /* the running monitor's grid: how far each variable's output has been read, and what the checks found, in words */
+  /* the running monitor's grid: how far each variable's output has been read */
   .matchup-grid.is-monitor th.is-date, .matchup-grid.is-monitor td.is-date { width: 150px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .matchup-grid.is-monitor td.is-found { color: var(--ink-soft); }
   .matchup-grid.is-monitor td.matchup-grid__title { white-space: nowrap; }
-  .matchup-grid.is-monitor tr[data-status="running_away"] td.is-found { color: var(--red); font-weight: 700; }
-  .matchup-grid.is-monitor tr[data-status="watch"] td.is-found { color: var(--amber); font-weight: 600; }
   .matchup-grid__reading { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
   /* View previous work: its menu is styled like Tools & checks', five tiles: three across, then two centred under them */
   #view-previous-work .choices.is-five { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; max-width: 1238.4px; margin: 0 auto; gap: 36px; justify-content: center; }
@@ -1599,7 +1590,7 @@
       <button type="button" class="choice" data-action="monitor" id="home-monitor">
         <span class="choice__icon" data-icon="monitor"></span>
         <span class="choice__title">Simulation monitor</span>
-        <span class="choice__text">Check a running simulation is not running away. Surface means&nbsp;| Minimum&nbsp;| Maximum</span>
+        <span class="choice__text">Follow a running simulation. Surface means&nbsp;| Minimum&nbsp;| Maximum</span>
       </button>
       <button type="button" class="choice" data-action="help" id="home-help">
         <span class="choice__icon" data-icon="help"></span>
@@ -2694,16 +2685,6 @@
     </div>
   </section>
 
-  <section id="view-monitor-bounds" hidden>
-    <p class="lede">Check the credible bounds of each variable</p>
-    <p class="lede">A maximum above the highest, or a minimum below the lowest, is flagged: by more than a tenth of the range between them, <strong>Watch</strong>; by more than the whole range, <strong>Running away</strong>. OceanVal's bounds, from the literature and converted into the model's units, are <strong class="oceanval-change">in bold</strong>. Change any, give your own where there are none, or empty both boxes for no bounds.</p>
-    <div class="card units monitor-bounds"><table>
-      <colgroup><col style="width:22%"><col style="width:12%"><col style="width:112px"><col style="width:112px"><col></colgroup>
-      <thead><tr><th scope="col">Variable</th><th scope="col">Model units</th><th scope="col">Lowest</th><th scope="col">Highest</th><th scope="col">Where from</th></tr></thead>
-      <tbody id="mb-rows"></tbody>
-    </table></div>
-  </section>
-
   <section id="view-monitor-options" hidden>
     <p class="lede">Choose how the monitor runs</p>
     <fieldset class="group analyze-area" id="mo-cores-group">
@@ -3731,7 +3712,6 @@
         && !state.analyze.time_shift.choice ? "Are the model's times at the end of each mean?" : "";
       case "analyze_options": return "";  // the pages say what they ask for
       case "monitor_variables": return "";  // the grid has its own label
-      case "monitor_bounds": return "";  // the lede asks it
       case "monitor_options": return "";
       case "simcompare_sims": return "";  // the + button says what it does
       case "simcompare_variables": return "";  // the lede above the table asks it
@@ -3815,7 +3795,6 @@
       if (view === "analyze_options") renderAnalyzeOptions();
       if (view === "simcompare_sims") refreshScSims();
       if (view === "monitor_variables") refreshMonitorVariables();
-      if (view === "monitor_bounds") refreshMonitorBounds();
       if (view === "monitor_options") refreshMonitorOptions();
       if (view === "simcompare_variables") refreshScVariables();
       if (view === "simcompare_grids") refreshScGrids();
@@ -3870,13 +3849,6 @@
       // with the rows, which are shown again as they are
       actions.push(backTo(() => post("api/back", { rows: readMonitorRows() })),
         button("Continue", "primary", submitMonitorVariables, { id: "mv-continue", disabled: true }));
-    } else if (view === "monitor_bounds") {
-      // the bounds and their units must be confirmed; any change takes the tick off
-      const confirm = el("input", { type: "checkbox", class: "tick", id: "mb-confirm", "data-check-needed": "" });
-      confirm.addEventListener("change", refreshMonitorBounds);
-      asked = el("label", { class: "summary__question tick-label summary__confirm" }, "Required: tick to confirm these bounds and their units, or you cannot continue", confirm);
-      actions.push(backTo(() => post("api/back", { bounds: readMonitorBounds() })),
-        button("Continue", "primary", submitMonitorBounds, { id: "mb-continue", disabled: true }));
     } else if (view === "monitor_options") {
       actions.push(backTo(() => post("api/back", { form: readMonitorOptions() })),
         button("Save Python script to run later", "ghost", () => startMonitor(true), { id: "mo-save", disabled: true }),
@@ -5439,7 +5411,7 @@
   const VIEWS = { home: "view-home", start: "view-start", model_type: "view-model-type",
     analyze_menu: "view-analyze-menu", bank: "view-bank", previous_work: "view-previous-work", previous_list: "view-previous-list", previous_report: "view-previous-report", preferences: "view-preferences", about: "view-about", datastore: "view-datastore", help: "view-help",
     analyze_variables: "view-analyze-variables", analyze_files: "view-analyze-files", analyze_options: "view-analyze-options",
-    monitor_variables: "view-monitor-variables", monitor_bounds: "view-monitor-bounds", monitor_options: "view-monitor-options",
+    monitor_variables: "view-monitor-variables", monitor_options: "view-monitor-options",
     simcompare_sims: "view-simcompare-sims", simcompare_variables: "view-simcompare-variables", simcompare_units: "view-simcompare-units", simcompare_files: "view-simcompare-files", simcompare_grids: "view-simcompare-grids", setup: "view-setup", validate: "view-validate", compare: "view-compare",
     report_options: "view-validate", own_data: "view-own", point_data: "view-point", gridded_data: "view-gridded",
     own_future: "view-own-future",
@@ -5503,8 +5475,6 @@
       monitorVariables.built = false;
       monitorVariables.busy = false;
       $("mv-rows").replaceChildren();
-    } else if (view === "monitor_bounds") {
-      monitorBounds.built = false;
     } else if (view === "monitor_options") {
       monitorOptions.filled = false;
     } else if (view === "simcompare_sims") {
@@ -5666,7 +5636,6 @@
     if (state.view === "analyze_options") renderAnalyzeOptions();
     if (state.view === "simcompare_variables") renderScVariables();
     if (state.view === "monitor_variables") renderMonitorVariables();
-    if (state.view === "monitor_bounds") renderMonitorBounds();
     if (state.view === "monitor_options") renderMonitorOptions();
     if (state.view === "simcompare_units" && scUnits.key !== JSON.stringify((scState().units || {}).rows || [])) {
       // its pages start again from the first, whose bar is not the one shown
@@ -7145,115 +7114,6 @@
     if (!reply.ok && reply.error) toast(reply.error);
   }
 
-  // ---- Simulation monitor: the credible bounds of each variable (see oceanval.monitor_forms.bounds_rows) ----
-  // the rows as built, each {row, low, high, tr}, and what the server said is wrong, by variable
-  const monitorBounds = { built: false, busy: false, rows: [], errors: {} };
-
-  function readMonitorBounds() {
-    return monitorBounds.rows.map((item) => ({ name: item.row.name, low: item.low.value, high: item.high.value }));
-  }
-
-  // a source's short name, with an i that shows its full reference
-  function boundsSource(source, row) {
-    const button = el("button", { type: "button", class: "info-btn", "aria-haspopup": "dialog",
-      "aria-label": `About ${source.short}`, title: "The full reference", html: ICONS.info });
-    button.addEventListener("click", () => {
-      exampleDialog.opener = button;
-      exampleDialog.under = null;
-      $("example-title").textContent = source.short;
-      $("example-where").textContent = `Credible bounds of ${row.name}`;
-      $("example-text").replaceChildren(el("p", { text: source.text }));
-      $("example-dialog").hidden = false;
-      $("example-body").scrollTop = 0;
-      $("example-close").focus();
-    });
-    return el("span", { class: "mb-source" }, el("span", { text: source.short }), button);
-  }
-
-  function monitorBoundsRow(row, typed) {
-    const box = (end) => {
-      const input = el("input", { class: "s-input is-num", inputmode: "decimal", spellcheck: "false", autocomplete: "oceanval-none",
-        "aria-label": `The ${end === "low" ? "lowest" : "highest"} credible ${row.name}`, placeholder: row.known ? "none" : "optional" });
-      input.value = typed ? typed[end] : row[end];
-      input.addEventListener("input", () => {
-        delete monitorBounds.errors[row.name];
-        if ($("mb-confirm")) $("mb-confirm").checked = false;
-        refreshMonitorBounds();
-      });
-      return input;
-    };
-    const low = box("low"), high = box("high");
-    const where = [];
-    if (row.sources.length) {
-      where.push(el("div", { class: "mb-sources" }, ...row.sources.map((source) => boundsSource(source, row))));
-      where.push(el("small", { text: `${row.how} ${row.source}.` }));
-      if (row.conversion) where.push(el("small", { class: "mb-conversion", text: row.conversion }));
-    } else {
-      where.push(el("span", { class: "mb-none", text: "None known to OceanVal: give your own, or leave them empty." }));
-    }
-    const message = el("span", { class: "units__error" });
-    const tr = el("tr", {},
-      el("td", {}, el("strong", { text: row.name }), el("small", { class: "is-mono", text: row.model_variable })),
-      el("td", { class: row.units ? "is-mono" : "unknown", text: row.units || "not given" }),
-      el("td", {}, low), el("td", {}, high, message),
-      el("td", {}, ...where));
-    return { row, low, high, tr, message };
-  }
-
-  function buildMonitorBounds() {
-    const typed = monitorState().bounds_typed || {};
-    monitorBounds.rows = (monitorState().bounds_rows || []).map((row) => monitorBoundsRow(row, typed[row.name]));
-    $("mb-rows").replaceChildren(...monitorBounds.rows.map((item) => item.tr));
-    Object.assign(monitorBounds, { built: true, busy: false, errors: {} });
-  }
-
-  // what is wrong with a row's boxes, as far as the page can tell ("" for none)
-  function monitorBoundsProblem(item) {
-    const low = item.low.value.trim(), high = item.high.value.trim();
-    if (!low && !high) return "";
-    if (!low || !high) return "Give both bounds, or neither.";
-    if (!Number.isFinite(Number(low)) || !Number.isFinite(Number(high))) return "The bounds must be numbers.";
-    if (Number(low) >= Number(high)) return "The lowest bound must be below the highest.";
-    return "";
-  }
-
-  function refreshMonitorBounds() {
-    let wrong = false;
-    for (const item of monitorBounds.rows) {
-      const why = monitorBounds.errors[item.row.name] || monitorBoundsProblem(item);
-      wrong = wrong || Boolean(why);
-      // OceanVal's, in bold, while they are as it gave them
-      for (const end of ["low", "high"]) {
-        const box = item[end];
-        box.classList.toggle("is-oceanval", item.row.known && box.value.trim() === item.row[end]);
-        box.classList.toggle("is-invalid", Boolean(why));
-      }
-      item.message.textContent = why;
-    }
-    const confirmed = Boolean($("mb-confirm") && $("mb-confirm").checked);
-    if ($("mb-continue")) {
-      $("mb-continue").disabled = wrong || !confirmed || monitorBounds.busy || !monitorBounds.built;
-      $("mb-continue").textContent = monitorBounds.busy ? "Checking…" : "Continue";
-    }
-  }
-
-  function renderMonitorBounds() {
-    if (!monitorBounds.built && monitorState().bounds_rows) buildMonitorBounds();
-    refreshMonitorBounds();
-  }
-
-  async function submitMonitorBounds() {
-    monitorBounds.busy = true;
-    refreshMonitorBounds();
-    const reply = await post("api/monitor_bounds", { bounds: readMonitorBounds(), confirmed: Boolean($("mb-confirm") && $("mb-confirm").checked) });
-    monitorBounds.busy = false;
-    if (!reply.ok) {
-      monitorBounds.errors = reply.errors || {};
-      if (reply.error) toast(reply.error);
-      if (state.view === "monitor_bounds") refreshMonitorBounds();
-    }
-  }
-
   // ---- Simulation monitor: the cores, what is missing, how often to look for new files, and where it is saved ----
   const MONITOR_BOXES = ["cores", "missing_from", "missing_to", "minutes", "out_dir", "out"];
   // errors the server gave, the probe of the directory and the script's name, and whether the missing value boxes are the user's
@@ -7401,10 +7261,6 @@
   }
   // the time of day of a time the monitor gives, "11:16"
   const monitorClock = (text) => (/T(\d\d:\d\d)/.exec(text || "") || [null, ""])[1];
-  // the mark and the words for what the checks make of a variable (see oceanval.monitor_checks)
-  const MONITOR_STATUS = {
-    ok: ["done", "OK"], watch: ["warning", "Watch"], running_away: ["failed", "Running away"], waiting: ["none", "Waiting for output"],
-  };
   const monitorProgress = () => monitorState().progress || null;
 
   function monitorGridShown() {
@@ -7436,9 +7292,7 @@
     box.classList.toggle("is-monitor", state.action === "monitor");
     if (!monitorGridShown()) return false;
     box.hidden = false;
-    // the variables that look to be running away first, then those worth a look
-    const worst = ["running_away", "watch", "ok", "waiting"];
-    const variables = monitorProgress().variables.slice().sort((a, b) => worst.indexOf(a.status) - worst.indexOf(b.status));
+    const variables = monitorProgress().variables;
     const rows = JSON.stringify(["monitor", variables.map((one) => [one.key, one.name])]);
     if (box.dataset.rows !== rows) {
       box.dataset.rows = rows;
@@ -7447,20 +7301,15 @@
         el("thead", {}, el("tr", {},
           el("th", { scope: "col", text: "Variable" }),
           el("th", { scope: "col", class: "is-state", text: "Files read" }),
-          el("th", { scope: "col", class: "is-date", text: "Output to" }),
-          el("th", { scope: "col", class: "is-state", text: "Status" }),
-          el("th", { scope: "col", text: "What the checks found" }))),
+          el("th", { scope: "col", class: "is-date", text: "Output to" }))),
         el("tbody", {}, ...variables.map((one) => el("tr", { "data-key": one.key },
           el("td", { class: "matchup-grid__title", text: one.name }),
           el("td", { class: "is-state", "data-column": "files" }),
-          el("td", { class: "is-date", "data-column": "latest" }),
-          el("td", { class: "is-state", "data-column": "status" }),
-          el("td", { class: "is-found", "data-column": "found" }))))));
+          el("td", { class: "is-date", "data-column": "latest" }))))));
     }
     variables.forEach((one, index) => {
       const row = box.querySelectorAll("tbody tr")[index];
       row.classList.toggle("is-active", Boolean(one.reading));
-      row.dataset.status = one.status;
       const files = row.querySelector('[data-column="files"]');
       const count = `${one.read}/${one.found}`;
       const key = `${count}|${one.reading}|${one.failed}`;
@@ -7473,9 +7322,6 @@
           el("span", { class: "matchup-grid__count", text: count })));
       }
       row.querySelector('[data-column="latest"]').textContent = monitorDay(one.latest);
-      const [mark, words] = MONITOR_STATUS[one.status] || MONITOR_STATUS.waiting;
-      gridMark(row.querySelector('[data-column="status"]'), mark, null, words);
-      row.querySelector('[data-column="found"]').textContent = one.reason || (one.status === "waiting" ? "" : words);
     });
     return true;
   }

@@ -75,17 +75,10 @@ ROWS = [
 ]
 
 
-def to_bounds(app, rows=ROWS):
+def to_options(app, rows=ROWS):
     to_variables(app)
     assert post(app, "/api/monitor_variables", {"rows": rows}) == (200, {"ok": True})
-    assert state(app)["view"] == "monitor_bounds"
-    return monitor(app)
-
-
-def to_options(app, rows=ROWS):
-    shown = to_bounds(app, rows)
-    sent = [{"name": row["name"], "low": row["low"], "high": row["high"]} for row in shown["bounds_rows"]]
-    assert post(app, "/api/monitor_bounds", {"bounds": sent, "confirmed": True}) == (200, {"ok": True})
+    assert state(app)["view"] == "monitor_options"
     wait_for(lambda: not app.monitor_missing_probing)
     return monitor(app)
 
@@ -98,7 +91,7 @@ class TestLanding:
     def test_the_tile_is_the_fifth_before_tools_and_info(self, app):
         page = get(app, "/")[1]
         assert 'id="home-monitor"' in page and "Simulation monitor" in page
-        assert "Check a running simulation is not running away." in page
+        assert "Follow a running simulation." in page and "running away" not in page
         assert page.index('data-action="validate_menu"') < page.index('data-action="monitor"') < page.index('data-action="help"')
         # the app never runs on a phone
         assert '<meta name="viewport"' not in page
@@ -231,8 +224,6 @@ class TestTheVariables:
     def test_back_from_the_last_page_keeps_its_boxes_and_the_rows(self, app, sim, no_probe):
         to_options(app)
         assert post(app, "/api/back", {"form": boxes(app, minutes="12", out="mine.py")})[0] == 200
-        assert state(app)["view"] == "monitor_bounds"
-        assert post(app, "/api/back", {})[0] == 200
         assert state(app)["view"] == "monitor_variables"
         assert [row["name"] for row in monitor(app)["rows"]] == ["Temperature", "Both"]
         assert post(app, "/api/monitor_variables", {"rows": ROWS}) == (200, {"ok": True})
@@ -243,70 +234,9 @@ class TestTheVariables:
         to_setup(app)
         assert post(app, "/api/monitor_variables", {"rows": ROWS})[0] == 409
         assert post(app, "/api/monitor_streams", {"model_variable": "votemper"})[0] == 409
-        assert post(app, "/api/monitor_bounds", {"bounds": [], "confirmed": True})[0] == 409
+        # the step of credible bounds is gone (2026-12-15)
+        assert post(app, "/api/monitor_bounds", {"bounds": [], "confirmed": True})[0] == 404
         assert post(app, "/api/monitor_run", {"form": {}})[0] == 409
-
-
-class TestTheBounds:
-    ROWS = [
-        {"name": "Temperature", "model_variable": "votemper", "files": ""},
-        {"name": "Height", "model_variable": "zos", "files": ""},
-        {"name": "Mine", "model_variable": "vosaline", "files": ""},
-    ]
-
-    def test_the_literature_for_what_oceanval_knows(self, app, sim, no_probe):
-        shown = to_bounds(app, self.ROWS)
-
-        rows = {row["name"]: row for row in shown["bounds_rows"]}
-        assert list(rows) == ["Temperature", "Height", "Mine"]
-        assert (rows["Temperature"]["units"], rows["Temperature"]["low"], rows["Temperature"]["high"]) == ("degC", "-2.5", "40")
-        assert rows["Temperature"]["known"] and rows["Temperature"]["sources"]
-        # by the model variable, whatever it is called
-        assert (rows["Height"]["low"], rows["Height"]["high"]) == ("-8", "8")
-        assert (rows["Mine"]["low"], rows["Mine"]["high"]) == ("0", "41")
-
-    def test_they_must_be_confirmed(self, app, sim, no_probe):
-        to_bounds(app, self.ROWS)
-
-        reply = post(app, "/api/monitor_bounds", {"bounds": [], "confirmed": False})
-        assert reply == (400, {"ok": False, "error": "Tick to confirm these bounds and their units first."})
-        assert state(app)["view"] == "monitor_bounds"
-
-    def test_boxes_that_cannot_be_used_stay_on_the_page(self, app, sim, no_probe):
-        to_bounds(app, self.ROWS)
-
-        reply = post(app, "/api/monitor_bounds", {"bounds": [{"name": "Height", "low": "1", "high": ""}], "confirmed": True})
-        assert reply == (400, {"ok": False, "errors": {"Height": "Give both bounds, or neither."}})
-        assert state(app)["view"] == "monitor_bounds"
-
-    def test_only_what_is_not_oceanvals_goes_into_the_script(self, app, sim, no_probe, runs, tmp_path):
-        to_bounds(app, self.ROWS)
-        sent = [
-            {"name": "Temperature", "low": "-2.5", "high": "40"},
-            {"name": "Height", "low": "", "high": ""},
-            {"name": "Mine", "low": "30", "high": "38"},
-        ]
-        assert post(app, "/api/monitor_bounds", {"bounds": sent, "confirmed": True}) == (200, {"ok": True})
-        wait_for(lambda: not app.monitor_missing_probing)
-
-        assert post(app, "/api/monitor_run", {"form": boxes(app, out="watch.py")}) == (200, {"ok": True})
-        assert script_arguments(str(tmp_path / "watch.py"))["bounds"] == {"Height": None, "Mine": (30.0, 38.0)}
-
-    def test_back_keeps_what_was_typed(self, app, sim, no_probe):
-        to_bounds(app, self.ROWS)
-        assert post(app, "/api/back", {"bounds": [{"name": "Mine", "low": "30", "high": "38"}]})[0] == 200
-        assert state(app)["view"] == "monitor_variables"
-
-        assert post(app, "/api/monitor_variables", {"rows": self.ROWS}) == (200, {"ok": True})
-        assert monitor(app)["bounds_typed"] == {"Mine": {"low": "30", "high": "38"}}
-
-    def test_what_was_typed_is_forgotten_for_a_variable_read_from_another_model_variable(self, app, sim, no_probe):
-        to_bounds(app, self.ROWS)
-        assert post(app, "/api/back", {"bounds": [{"name": "Mine", "low": "30", "high": "38"}]})[0] == 200
-
-        rows = [*self.ROWS[:2], {"name": "Mine", "model_variable": "votemper", "files": ""}]
-        assert post(app, "/api/monitor_variables", {"rows": rows}) == (200, {"ok": True})
-        assert monitor(app)["bounds_typed"] == {}
 
 
 class TestTheMissingValue:
@@ -338,9 +268,9 @@ class TestTheMissingValue:
         release = threading.Event()
         monkeypatch.setattr(missing_probe, "probe", lambda files, name: release.wait(30) and 7.0)
         try:
-            to_bounds(app)
+            to_variables(app)
+            assert post(app, "/api/monitor_variables", {"rows": ROWS}) == (200, {"ok": True})
             assert monitor(app)["missing_probing"]
-            assert post(app, "/api/monitor_bounds", {"bounds": [], "confirmed": True}) == (200, {"ok": True})
             # Back, with the boxes as typed
             post(app, "/api/back", {"form": boxes(app, missing_from="-999", missing_to="-999")})
         finally:
@@ -377,8 +307,6 @@ class TestTheMissingValue:
 
         to_variables(app, "ersem")
         assert post(app, "/api/monitor_variables", {"rows": rows}) == (200, {"ok": True})
-        sent = [{"name": row["name"], "low": row["low"], "high": row["high"]} for row in monitor(app)["bounds_rows"]]
-        assert post(app, "/api/monitor_bounds", {"bounds": sent, "confirmed": True}) == (200, {"ok": True})
         wait_for(lambda: not app.monitor_missing_probing)
 
         shown = monitor(app)
@@ -499,12 +427,11 @@ def news(reading=True, report=None):
         "updated": "2026-12-11T11:16:09", "left_out": [] if reading else ["model_1m_20000501_20000528_grid_T.nc"], "report": report,
         "variables": [
             {"key": "salinity", "name": "Salinity", "time_res": "monthly", "found": 4, "read": 4, "failed": 0,
-             "reading": False, "latest": "2000-04-15T12:00:00", "status": "ok", "reason": ""},
+             "reading": False, "latest": "2000-04-15T12:00:00"},
             {"key": "temperature", "name": "Temperature", "time_res": "monthly", "found": 4, "read": 2 if reading else 4, "failed": 0,
-             "reading": reading, "latest": "2000-02-15T12:00:00" if reading else "2000-04-15T12:00:00",
-             "status": "running_away", "reason": "Maximum above 60 from 15 February 2000: 98.74 at the most."},
+             "reading": reading, "latest": "2000-02-15T12:00:00" if reading else "2000-04-15T12:00:00"},
             {"key": "sea_surface_height", "name": "Sea surface height", "time_res": "monthly", "found": 4, "read": 0, "failed": 0,
-             "reading": False, "latest": None, "status": "waiting", "reason": ""},
+             "reading": False, "latest": None},
         ],
     }
 
@@ -523,8 +450,8 @@ class TestWhatTheRunTells:
         app._matchup_news(running, news())
         progress = monitor(app)["progress"]
         assert progress["state"] == "reading"
-        assert [(one["name"], one["read"], one["found"], one["status"]) for one in progress["variables"]] == [
-            ("Salinity", 4, 4, "ok"), ("Temperature", 2, 4, "running_away"), ("Sea surface height", 0, 4, "waiting")]
+        assert [(one["name"], one["read"], one["found"]) for one in progress["variables"]] == [
+            ("Salinity", 4, 4), ("Temperature", 2, 4), ("Sea surface height", 0, 4)]
         assert monitor(app)["report_href"] is None
 
     def test_news_of_another_run_is_dropped(self, app, running):
@@ -564,7 +491,8 @@ def test_a_monitor_run_from_the_window_and_stopped(app, sim, no_probe, oceanvalc
         raise AssertionError(f"the monitor did not get to watching: {state(app)['run']} {monitor(app)['progress']}")
     shown = monitor(app)
     (variable,) = shown["progress"]["variables"]
-    assert (variable["name"], variable["read"], variable["found"], variable["status"]) == ("Temperature", 4, 4, "ok")
+    assert (variable["name"], variable["read"], variable["found"]) == ("Temperature", 4, 4)
+    assert "status" not in variable and "reason" not in variable
     assert variable["latest"].startswith("2000-04-15")
     status, page = get(app, "/" + shown["report_href"])
     assert status == 200 and "Summary" in page
@@ -617,14 +545,6 @@ def to_variables_page(page, simdir="sim"):
     page.click("#continue")
     page.wait_for_selector("#mv-main:not([hidden])", timeout=60000)
     page.wait_for_function("() => document.querySelectorAll('#mv-rows tr select option').length > 0")
-
-
-def through_bounds(page):
-    """The bounds step, confirmed as OceanVal filled it in, to the last page."""
-    page.wait_for_selector("#view-monitor-bounds:not([hidden])")
-    page.check("#mb-confirm")
-    page.click("#mb-continue")
-    page.wait_for_selector("#view-monitor-options:not([hidden])")
 
 
 def test_the_landing_page_has_five_tiles_in_a_browser(browser, app):
@@ -682,9 +602,9 @@ def test_monitoring_a_simulation_in_a_browser(browser, app, sim, no_probe, monke
         rows.nth(2).locator(".analyze-remove").click()
         assert rows.count() == 2
         page.click("#mv-continue")
-        through_bounds(page)
-
+        # straight on to the last page: there is no step of credible bounds (2026-12-15)
         page.wait_for_selector("#view-monitor-options:not([hidden])")
+        assert page.locator("#view-monitor-bounds").count() == 0
         page.wait_for_function("() => !document.querySelector('#mo-missing-msg .is-finding')")
         assert app.monitor_chosen == {"variables": {"Salinity": "vosaline", "Sea surface height": "zos"}, "files": {"Salinity": DAILY}}
         assert page.inner_text("#mo-save") == "Save Python script to run later" and page.inner_text("#mo-run") == "Start monitoring"
@@ -711,11 +631,9 @@ def test_monitoring_a_simulation_in_a_browser(browser, app, sim, no_probe, monke
         assert "saved in oceanval_monitor, inside this directory" in page.inner_text("#mo-m-out_dir")
         # Back and on again keeps the boxes
         page.click("#back-open")
-        page.wait_for_selector("#view-monitor-bounds:not([hidden])")
-        page.click("#back-open")
         page.wait_for_selector("#view-monitor-variables:not([hidden])")
         page.click("#mv-continue")
-        through_bounds(page)
+        page.wait_for_selector("#view-monitor-options:not([hidden])")
         assert page.input_value("#mo-cores") == "2" and page.input_value("#mo-minutes") == "10"
         assert page.is_checked("#mo-history-yes") and page.input_value("#mo-work_name") == "Trial run"
         page.wait_for_function("() => !document.querySelector('#mo-run').disabled")
@@ -730,25 +648,20 @@ def test_monitoring_a_simulation_in_a_browser(browser, app, sim, no_probe, monke
         assert run.args == ["monitor", str(tmp_path / "monitor.py")]
         arguments = script_arguments(tmp_path / "monitor.py")
         assert arguments["cores"] == 2 and arguments["interval"] == 600 and arguments["name"] == "Trial run"
-        assert arguments["files"] == {"Salinity": DAILY}
+        assert arguments["files"] == {"Salinity": DAILY} and "bounds" not in arguments
         app._matchup_news(run, news())
         page.wait_for_selector("#progress-grid.is-monitor:not([hidden]) tbody tr")
         assert page.inner_text("#progress-title") == "Reading the simulation's output"
         assert page.locator("#progress-grid thead th").all_text_contents() == [
-            "Variable", "Files read", "Output to", "Status", "What the checks found"]
+            "Variable", "Files read", "Output to"]
         grid = page.locator("#progress-grid tbody tr")
-        # what looks to be running away is first
-        assert grid.locator("td:first-child").all_inner_texts() == ["Temperature", "Salinity", "Sea surface height"]
-        assert grid.locator('[data-column="files"]').all_inner_texts() == ["2/4", "4/4", "0/4"]
-        assert grid.locator('[data-column="latest"]').all_inner_texts() == ["15 Feb 2000", "15 Apr 2000", "—"]
-        assert grid.locator('[data-column="found"]').all_inner_texts() == [
-            "Maximum above 60 from 15 February 2000: 98.74 at the most.", "OK", ""]
+        # in the order the monitor gives them, with no judgement of any (2026-12-15)
+        assert grid.locator("td:first-child").all_inner_texts() == ["Salinity", "Temperature", "Sea surface height"]
+        assert grid.locator('[data-column="files"]').all_inner_texts() == ["4/4", "2/4", "0/4"]
+        assert grid.locator('[data-column="latest"]').all_inner_texts() == ["15 Apr 2000", "15 Feb 2000", "—"]
         # the one being read has a turning circle
-        assert grid.nth(0).locator('[data-column="files"] .identify__spinner').count() == 1
-        assert grid.nth(1).locator('[data-column="files"] .identify__spinner').count() == 0
-        assert grid.nth(0).get_attribute("data-status") == "running_away"
-        red = page.evaluate("() => { const probe = document.createElement('span'); probe.style.color = 'var(--red)'; document.body.append(probe); const colour = getComputedStyle(probe).color; probe.remove(); return colour; }")
-        assert grid.nth(0).locator('[data-column="found"]').evaluate("cell => getComputedStyle(cell).color") == red
+        assert grid.nth(1).locator('[data-column="files"] .identify__spinner').count() == 1
+        assert grid.nth(0).locator('[data-column="files"] .identify__spinner').count() == 0
         assert page.is_hidden("#interim")
 
         # caught up: it says when it last looked and what is left, and the report is linked
@@ -788,7 +701,7 @@ def test_saving_the_monitor_script_in_a_browser(browser, app, sim, no_probe, run
     try:
         to_variables_page(page)
         page.click("#mv-continue")
-        through_bounds(page)
+        page.wait_for_selector("#view-monitor-options:not([hidden])")
         page.select_option("#mo-cores", "1")
         page.fill("#mo-out", "watch.py")
         page.wait_for_function("() => !document.querySelector('#mo-save').disabled")

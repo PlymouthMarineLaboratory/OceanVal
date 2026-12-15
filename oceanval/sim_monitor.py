@@ -1,4 +1,4 @@
-"""The simulation monitor: is a simulation that is running, running away?
+"""The simulation monitor: follow a simulation while it runs.
 
 monitor() follows the output of a simulation as it is written. For each
 variable it is given, and each time step of the files holding it, it keeps
@@ -7,9 +7,8 @@ variable it is given, and each time step of the files holding it, it keeps
   a number to follow, got quickly, not a true mean), and
 - the smallest and the largest value over every level and cell,
 
-(see oceanval.monitor_read, which reads them), checks whether the variable
-looks to be running away (oceanval.monitor_checks), and builds a report of the
-variables with a summary of those that do (oceanval.monitor_report). Then it
+(see oceanval.monitor_read, which reads them), and builds a report that draws
+them through time (oceanval.monitor_report), for the user to judge. Then it
 waits, and does the same for each file the simulation has finished since, for
 as long as it is left running.
 
@@ -20,8 +19,7 @@ What it has read is kept, so nothing is read twice, whenever it is started:
         cache/files.json       which files each variable's rows are of (their
                                size and time of change, so a file that changes
                                is read again), and how the variable was read
-        monitor.json           the variables, how far each has got, and what
-                               the checks found
+        monitor.json           the variables, and how far each has got
         report/, report.html   the report
 
 A new run never removes this folder: it carries on from it. A variable read
@@ -44,7 +42,7 @@ import webbrowser
 import numpy as np
 import pandas as pd
 
-from oceanval import model_expr, monitor_bounds, monitor_checks, monitor_read, prompts, unfinished
+from oceanval import model_expr, monitor_read, monitor_times, prompts, unfinished
 from oceanval import time_res as time_resolution
 
 FOLDER = "oceanval_monitor"
@@ -140,8 +138,7 @@ def check_variables(variables, files=None):
 def preset_of(name):
     """The variable OceanVal knows by name (as the window names its presets:
     "Temperature", "Sea surface height", or their own names, "temperature",
-    "ssh"), None if it knows none: what the physical limits of
-    oceanval.monitor_checks go by."""
+    "ssh"), None if it knows none: what the report's figures name it by."""
     from oceanval import model_types
 
     wanted = str(name).strip().casefold()
@@ -347,21 +344,6 @@ def ersem_output(found):
     return is_likely_nemo_ersem({name for stream in found if not stream.get("fvcom") for name in stream["variables"]})
 
 
-def attach_bounds(rows, given=None):
-    """Give each row (located, see locate) its credible "bounds" (see
-    oceanval.monitor_bounds): the user's own where given ({name: (lowest,
-    highest)}, or None for none, see monitor_bounds.check_given), otherwise the
-    literature's for a variable OceanVal recognises, in the row's units."""
-    given = given or {}
-    for row in rows:
-        if row["name"] in given:
-            pair = given[row["name"]]
-            row["bounds"] = monitor_bounds.off(row["units"]) if pair is None else monitor_bounds.own(pair[0], pair[1], row["units"])
-        else:
-            row["bounds"] = monitor_bounds.bounds_for(row["preset"], row["model_variable"], row["units"], row["long_name"])
-    return rows
-
-
 def _missing_range(as_missing):
     """as_missing (a number, or [from, to], see oceanval.analysis.check_as_missing) as [from, to], or None."""
     if as_missing is None:
@@ -493,9 +475,9 @@ class Cache:
 
 def load_series(folder, key):
     """The rows kept of the variable key in the monitor's folder, in time
-    order (see oceanval.monitor_checks.with_times): what the report reads."""
+    order (see oceanval.monitor_times.with_times): what the report reads."""
     frame = pd.read_csv(os.path.join(folder, CACHE, f"{key}.csv"), dtype={"file": str, "time": str})
-    return monitor_checks.with_times(frame)
+    return monitor_times.with_times(frame)
 
 
 def load(folder):
@@ -597,7 +579,6 @@ class _Monitor:
         self.cache = Cache(os.path.join(folder, CACHE), settings["sim_dir"])
         for row in rows:
             self.cache.use(row)
-        self.assessed = {}
         self.found = {row["key"]: 0 for row in rows}
         self.left_out = []
         self.state = READING
@@ -610,15 +591,13 @@ class _Monitor:
 
     # ---- what it knows ----
 
-    def assess_row(self, row):
-        return monitor_checks.assess(
-            self.cache.frame(row["key"]), row["preset"], row["units"], monitor_bounds.usable(row.get("bounds"))
-        )
-
-    def assess(self, keys=None):
-        for row in self.rows:
-            if keys is None or row["key"] in keys or row["key"] not in self.assessed:
-                self.assessed[row["key"]] = self.assess_row(row)
+    def reached(self, row):
+        """How far the output of row has been read: {"steps", "first",
+        "latest"}, the time steps kept and the first and last times."""
+        frame = monitor_times.with_times(self.cache.frame(row["key"]))
+        if not len(frame):
+            return {"steps": 0, "first": None, "latest": None}
+        return {"steps": int(len(frame)), "first": str(frame["time"].iloc[0]), "latest": str(frame["time"].iloc[-1])}
 
     def variables(self, by_pattern=None):
         described = []
@@ -629,7 +608,6 @@ class _Monitor:
                 self.found[key] = len(paths)
                 read, failed = self.cache.counts(key, paths)
                 row["read"], row["failed"] = read, failed
-            assessed = self.assessed.get(key) or self.assess_row(row)
             described.append({
                 "name": row["name"],
                 "key": key,
@@ -640,12 +618,11 @@ class _Monitor:
                 "long_name": row["long_name"],
                 "levels": row["levels"],
                 "preset": row["preset"],
-                "bounds": row.get("bounds"),
                 "surface": row["surface"],
                 "files": {"found": self.found[key], "read": row.get("read", 0), "failed": row.get("failed", 0)},
                 "failures": self.cache.failures(key),
                 "reading": key in self.reading,
-                **assessed,
+                **self.reached(row),
             })
         return described
 
@@ -694,8 +671,6 @@ class _Monitor:
                     "failed": one["files"]["failed"],
                     "reading": one["reading"],
                     "latest": one["latest"],
-                    "status": one["status"],
-                    "reason": one["findings"][0]["text"] if one["findings"] else "",
                 }
                 for one in info["variables"]
             ],
@@ -749,7 +724,6 @@ class _Monitor:
                     tasks.setdefault(path, []).append(row)
         if not tasks:
             self.state = WATCHING
-            self.assess()
             self.save(by_pattern)
             if self.landing is None or self.report_keys:
                 self.build_report(by_pattern, force=self.landing is None)
@@ -757,7 +731,6 @@ class _Monitor:
             return 0
         self.state = READING
         self.reading = {row["key"] for rows in tasks.values() for row in rows}
-        self.assess()
         self.save(by_pattern)
         paths = sorted(tasks)
         count = len(paths)
@@ -779,7 +752,6 @@ class _Monitor:
                 now = time.monotonic()
                 if now - saved >= SAVE_EVERY and done < count:
                     saved = now
-                    self.assess(touched)
                     self.report_keys |= touched
                     touched = set()
                     self.save(by_pattern)
@@ -795,7 +767,6 @@ class _Monitor:
                 pool.terminate()
                 pool.join()
             self.reading = set()
-            self.assess(touched)
             self.report_keys |= touched
             self.state = WATCHING
             self.save(by_pattern)
@@ -819,17 +790,16 @@ def monitor(
     report=True,
     view=True,
     name=None,
-    bounds=None,
 ):
     """
-    Monitor a simulation as it runs, to see whether it is running away.
+    Follow a simulation as it runs.
 
     For each variable, and each time step of the output files holding it, the
     mean of the surface (every cell counting the same, or every node or element
     of a raw FVCOM mesh: cell areas are not used, for speed) and the minimum and
     maximum over every level and cell are
-    kept, checked, and plotted in an HTML report with a summary of the variables
-    that look to be running away. Each file is read once, when the simulation
+    kept and plotted through time in an HTML report, for you to judge whether
+    the simulation is going as it should. Each file is read once, when the simulation
     has finished writing it; what is read is kept in
     <out_dir>/oceanval_monitor/cache, so a monitor started again carries on
     from where it was.
@@ -842,8 +812,6 @@ def monitor(
         The variables to monitor, as {name: model variable}, e.g.
         {"Temperature": "votemper", "Chlorophyll": "P1_Chl+P2_Chl"}. A model
         variable can be a sum or a formula of the model's, as in analyze().
-        A name OceanVal knows ("Temperature", "Salinity", "Nitrate", ...) is
-        also checked against the values a sea can have.
     n_dirs_down : int
         How many directories below sim_dir the output files are.
     exclude, require : list of str
@@ -880,16 +848,6 @@ def monitor(
         Whether the report is opened in a browser when it is first built.
     name : str
         A name to keep the report under in the OceanVal history, or None.
-    bounds : dict
-        Credible bounds of the variables' minimum and maximum, in the model's
-        units, as {name: (lowest, highest)}: a maximum above the highest, or a
-        minimum below the lowest, by more than a tenth of the range between
-        them is worth a look, and by more than the whole range is running
-        away. A variable OceanVal recognises (by its name, or its model
-        variable: ERSEM's, MEDUSA's and the usual physics names) has bounds
-        from the literature, converted into the model's units; those given
-        here replace them, and {name: None} leaves a variable unbounded. They
-        are drawn on the report's figures of the minimum and maximum.
 
     Returns
     -------------
@@ -920,7 +878,6 @@ def monitor(
     interval = check_interval(interval)
     as_missing = check_as_missing(as_missing)
     rows = check_variables(variables, files)
-    given_bounds = monitor_bounds.check_given(bounds, {row["name"] for row in rows})
     sim_dir = os.path.abspath(sim_dir)
     out_dir = os.path.abspath(out_dir or ".")
     if os.path.isfile(out_dir):
@@ -933,7 +890,6 @@ def monitor(
         while True:
             try:
                 locate(rows, sim_dir, n_dirs_down, exclude, require, as_missing)
-                attach_bounds(rows, given_bounds)
                 if as_missing is None and rows[0]["as_missing"] is not None:
                     as_missing = rows[0]["as_missing"][0]
                     _say("This is NEMO-ERSEM output: 0 is treated as missing (land, below the sea bed).")

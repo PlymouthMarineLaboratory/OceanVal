@@ -5,7 +5,6 @@ report is left out here (tests/test_monitor_report.py builds it)."""
 import datetime
 import json
 import os
-import re
 import time
 
 import netCDF4
@@ -13,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from oceanval import sim_monitor, monitor_checks, monitor_read, unfinished
+from oceanval import sim_monitor, monitor_read, unfinished
 
 LEVELS, ROWS, COLUMNS = 3, 4, 5
 DAYS = (5, 6, 7)
@@ -306,38 +305,15 @@ class TestRawFVCOMOutput:
         assert not sim_monitor.ersem_output(streams)
         assert sim_monitor.ersem_output([dict(streams[0], fvcom=False)])
 
-    def test_the_bounds_of_the_literature_converted_your_own_and_none(self, sim, tmp_path):
-        variables = {"Temperature": "votemper", "Salinity": "vosaline", "Mine": "zos"}
-        folder = run(sim, tmp_path / "out", variables=variables, bounds={"Salinity": None, "Mine": (-0.05, 0.05)})
-
-        found = {one["name"]: one for one in sim_monitor.load(folder)["variables"]}
-        temperature = found["Temperature"]["bounds"]
-        assert (temperature["origin"], temperature["low"], temperature["high"], temperature["units"]) == ("literature", -2.5, 40.0, "degC")
-        assert temperature["sources"] == ["argo_ctd"]
-        assert found["Salinity"]["bounds"]["origin"] == "off"
-        assert found["Salinity"]["checks"][monitor_checks.BOUNDS_CHECK] == "none given"
-        # the sea surface height of the made-up model is 0.08 to 0.2: well above the highest
-        mine = found["Mine"]
-        assert (mine["bounds"]["origin"], mine["bounds"]["low"], mine["bounds"]["high"]) == ("own", -0.05, 0.05)
-        assert mine["checks"][monitor_checks.BOUNDS_CHECK] == monitor_checks.RUNNING_AWAY
-
-    def test_a_change_of_bounds_reads_nothing_again(self, sim, tmp_path, reads):
-        run(sim, tmp_path / "out")
-        read = len(reads)
-        folder = run(sim, tmp_path / "out", bounds={"Temperature": (11.0, 12.0)})
-
-        assert len(reads) == read
-        assert sim_monitor.load(folder)["variables"][0]["checks"][monitor_checks.BOUNDS_CHECK] == monitor_checks.RUNNING_AWAY
-
-    def test_what_the_checks_found_is_kept_with_it(self, sim, tmp_path):
+    def test_how_far_the_output_has_been_read_is_kept_with_it(self, sim, tmp_path):
+        """and no judgement of the run: the user makes that from the figures (2026-12-15)"""
         folder = run(sim, tmp_path / "out")
 
         info = sim_monitor.load(folder)
         variable = info["variables"][0]
         assert info["state"] == sim_monitor.STOPPED
-        assert variable["status"] == monitor_checks.OK
-        assert variable["checks"][monitor_checks.DRIFT] == monitor_checks.NEEDS_MORE
-        assert (variable["first"], variable["latest"]) == ("2000-01-15T12:00:00", "2000-04-15T12:00:00")
+        assert (variable["steps"], variable["first"], variable["latest"]) == (4, "2000-01-15T12:00:00", "2000-04-15T12:00:00")
+        assert not {"status", "findings", "checks", "bounds"} & set(variable)
 
     def test_several_cores_give_the_same(self, sim, tmp_path):
         variables = {"Temperature": "votemper", "Salinity": "vosaline"}
@@ -595,7 +571,7 @@ class TestItKeepsGoing:
         assert last["variables"] == [
             {
                 "key": "temperature", "name": "Temperature", "time_res": "monthly", "found": 4, "read": 4,
-                "failed": 0, "reading": False, "latest": "2000-04-15T12:00:00", "status": "ok", "reason": "",
+                "failed": 0, "reading": False, "latest": "2000-04-15T12:00:00",
             }
         ]
         assert any(one["state"] == sim_monitor.READING and one["variables"][0]["reading"] for one in news)
@@ -691,17 +667,6 @@ class TestTheArguments:
         monkeypatch.setenv("OCEANVALCACHE", str(tmp_path / "oceanvalcache"))
         run(sim, tmp_path / "out", name="North Sea run")
         assert user_cache.history("monitor") == []
-
-    @pytest.mark.parametrize("bounds, said", [
-        ({"Salinity": (0, 40)}, "not in variables"),
-        ({"Temperature": (5, 1)}, "below its highest"),
-        ({"Temperature": 5}, "(lowest, highest)"),
-        (["Temperature"], "bounds must be"),
-    ])
-    def test_bounds_that_cannot_be_used_are_refused_before_anything_is_read(self, sim, tmp_path, reads, bounds, said):
-        with pytest.raises(ValueError, match=re.escape(said)):
-            run(sim, tmp_path / "out", bounds=bounds)
-        assert reads == []
 
     def test_names_oceanval_knows(self):
         assert sim_monitor.preset_of("Temperature") == "temperature"

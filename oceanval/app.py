@@ -6740,9 +6740,6 @@ class _Handler(recipes_gui._Handler):
         if path == "/api/monitor_variables":
             self._reply_json(*app.monitor_variables(payload.get("rows")))
             return
-        if path == "/api/monitor_bounds":
-            self._reply_json(*app.monitor_bounds(payload.get("bounds"), payload.get("confirmed")))
-            return
         if path == "/api/monitor_streams":
             self._reply_json(*app.monitor_row_streams(payload.get("model_variable")))
             return

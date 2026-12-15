@@ -11,7 +11,7 @@ in `oceanval/__init__.py`: `matchup()` (model↔obs matching), `validate()` (bui
 `rebuild()`, `compare()` (multi-simulation comparison report), `analyze()` (a model-only
 climatology/phenology/time-series report, no observations), `compare_simulations()` (the same for 2–5
 simulations side by side), `monitor()` (follow a simulation while it runs: the surface mean, minimum and maximum of each
-variable per time step, checks for a run that is running away, including credible bounds from the literature, and a report kept up to date), `create_recipes()` (scaffold a
+variable per time step, plotted in a report kept up to date; it judges nothing, the user does), `create_recipes()` (scaffold a
 matchup script from model output), `add_gridded_comparison()`/`add_point_comparison()` (register
 custom obs datasets), `deep_clean()`, `fix_toc()`.
 
@@ -142,7 +142,7 @@ The detail of each area is in `docs/dev/`. Read the file for the area you are ch
 - **File workers and `cdo sinfo` checks** (`file_workers.py`, `cdo_check.py`): [docs/dev/files-and-cdo.md](docs/dev/files-and-cdo.md)
 - **Analyze** (`analysis.py`, FVCOM, transects, map changes): [docs/dev/analyze.md](docs/dev/analyze.md)
 - **Compare simulations** (`sim_compare.py`, unify, domain mask, units): [docs/dev/compare-simulations.md](docs/dev/compare-simulations.md)
-- **Simulation monitor** (`sim_monitor.py`, `monitor_read.py`, `monitor_checks.py`, `monitor_bounds.py`, its cache, report and window steps): [docs/dev/monitor.md](docs/dev/monitor.md)
+- **Simulation monitor** (`sim_monitor.py`, `monitor_read.py`, `monitor_times.py`, its cache, report and window steps): [docs/dev/monitor.md](docs/dev/monitor.md)
 - **Compatibility checks, and view simulation output** (`compat_check.py`, `pattern_checks.py`, `viewer_*.py`): [docs/dev/tools-and-viewer.md](docs/dev/tools-and-viewer.md)
 - **The `oceanval` command and its windows** (`app.py`, the pages, Back, Restart, Preferences): [docs/dev/app-windows.md](docs/dev/app-windows.md)
 

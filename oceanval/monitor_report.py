@@ -1,5 +1,5 @@
-"""The simulation monitor's report (see oceanval.sim_monitor): a summary of what
-the checks found, with the surface means of every variable, then a page for
+"""The simulation monitor's report (see oceanval.sim_monitor): a summary with
+the surface mean, maximum and minimum of every variable, then a page for
 each variable with its surface mean and its minimum and maximum through time.
 
 It is the analysis report's book (see oceanval.analysis and
@@ -22,12 +22,9 @@ import shutil
 REPORT = "report"
 REPORT_LINK = "report.html"
 LANDING = "000_summary"
-# the page listing the credible bounds and their sources, after the summary
-BOUNDS_PAGE = "000_credible_bounds"
 LOG = "build.log"
 SUMMARY = "monitor_summary.ipynb"
 TEMPLATE = "monitor_template.ipynb"
-BOUNDS_TEMPLATE = "monitor_bounds.ipynb"
 # how long a page may take to run, in seconds
 PAGE_TIMEOUT = 500
 
@@ -47,7 +44,6 @@ def _toc(book_dir, pages):
         file.write("format: jb-book\nroot: intro\nparts:\n")
         file.write("- caption: Summary\n  chapters:\n")
         file.write(f"  - file: notebooks/{LANDING}.ipynb\n")
-        file.write(f"  - file: notebooks/{BOUNDS_PAGE}.ipynb\n")
         if pages:
             file.write("- caption: Variables\n  chapters:\n")
             for page in pages:
@@ -58,15 +54,15 @@ def banner(info):
     """The note at the top of every page: when the report was brought up to
     date, the date the output has reached, and whether the monitor is still
     looking for new files."""
-    from oceanval import live, sim_monitor, monitor_checks
+    from oceanval import live, monitor_times, sim_monitor
 
     latest = max(
         (entry["latest"] for entry in info["variables"] if entry.get("latest")),
-        key=monitor_checks.decimal_year,
+        key=monitor_times.decimal_year,
         default=None,
     )
     when = datetime.datetime.fromisoformat(info["updated"]).strftime("%H:%M on %-d %B %Y")
-    reached = f"with the simulation's output to {monitor_checks.date_of(latest)}" if latest else "with no output read yet"
+    reached = f"with the simulation's output to {monitor_times.date_of(latest)}" if latest else "with no output read yet"
     if info.get("watch") is False or info.get("state") == sim_monitor.STOPPED:
         more = "The monitor has stopped: start it again to bring the report up to date."
     else:
@@ -155,17 +151,13 @@ def build(folder, info, keys=None):
     for directory, ending in ((notebooks_dir, ".ipynb"), (raw_dir, ".html"), (os.path.join(html_dir, "notebooks"), ".html")):
         if os.path.isdir(directory):
             for name in os.listdir(directory):
-                if name.endswith(ending) and name[: -len(ending)] not in (LANDING, BOUNDS_PAGE, *pages):
+                if name.endswith(ending) and name[: -len(ending)] not in (LANDING, *pages):
                     os.remove(os.path.join(directory, name))
 
     written = []
     summary = os.path.join(notebooks_dir, f"{LANDING}.ipynb")
     analysis._fill_notebook(analysis._data(SUMMARY), summary, {"template_folder": folder})
     written.append(summary)
-    # the bounds are listed every time: they can change when the monitor is started again
-    listed = os.path.join(notebooks_dir, f"{BOUNDS_PAGE}.ipynb")
-    analysis._fill_notebook(analysis._data(BOUNDS_TEMPLATE), listed, {"template_folder": folder})
-    written.append(listed)
     for page, entry in zip(pages, entries):
         path = os.path.join(notebooks_dir, f"{page}.ipynb")
         built = os.path.exists(path) and os.path.exists(os.path.join(raw_dir, f"{page}.html"))
@@ -198,7 +190,7 @@ def bind(folder, info):
     raw_dir = os.path.join(book_dir, "_build", "raw")
     pages = [page_name(number, entry) for number, entry in enumerate(info["variables"], start=1)]
     _toc(book_dir, pages)
-    stems = [stem for stem in (LANDING, BOUNDS_PAGE, *pages) if os.path.exists(os.path.join(raw_dir, f"{stem}.html"))]
+    stems = [stem for stem in (LANDING, *pages) if os.path.exists(os.path.join(raw_dir, f"{stem}.html"))]
     if not stems:
         raise RuntimeError(f"No page of the report could be built. See {os.path.join(book_dir, LOG)}.")
     html_dir = os.path.join(book_dir, "_build", "html")
