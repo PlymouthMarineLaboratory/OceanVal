@@ -8,6 +8,7 @@ import html
 import json
 import os
 import re
+import sys
 
 import nctoolkit as nc
 import pytest
@@ -57,16 +58,32 @@ def matchups(tmp_path_factory):
         vertical=True,
         obs_adder=273.15,
     )
-    oceanval.matchup(
-        sim_dir="data/example",
-        start=2000,
-        end=2001,
-        ask=False,
-        cores=1,
-        thickness="data/example/e3t.nc",
-        out_dir=str(folder),
-        live_validation={"concise": False, "omit": OMIT, "test": True},
-    )
+    # what matchup and the interim report's builder (a process of its own) print, kept as capfd
+    # would (a module's fixture cannot use it): descriptor 1, and sys.stdout, which under pytest
+    # does not write to it
+    said = folder / "said.txt"
+    sys.stdout.flush()
+    shown, printed = os.dup(1), sys.stdout
+    try:
+        with open(said, "w", buffering=1) as kept:
+            os.dup2(kept.fileno(), 1)
+            sys.stdout = kept
+            try:
+                oceanval.matchup(
+                    sim_dir="data/example",
+                    start=2000,
+                    end=2001,
+                    ask=False,
+                    cores=1,
+                    thickness="data/example/e3t.nc",
+                    out_dir=str(folder),
+                    live_validation={"concise": False, "omit": OMIT, "test": True},
+                )
+            finally:
+                sys.stdout = printed
+                os.dup2(shown, 1)
+    finally:
+        os.close(shown)
     yield folder
     oceanval.reset()
 
@@ -201,6 +218,32 @@ def test_what_other_pages_read_is_still_written(matchups, omitted):
     assert glob.glob(str(results / "*_depth_summary.csv"))
     # a bias map left out of a point page still leaves its csv
     assert glob.glob(str(results / "surface" / "temperature" / "*_bias.csv"))
+
+
+def test_an_interim_report_is_built_as_the_matchups_are_made(matchups, detailed):
+    """(Once test_live_validation.py's, on a matchup of its own.)"""
+    folder = matchups / live.FOLDER
+    status = json.load(open(folder / "status.json"))
+    assert status["state"] == "complete"
+    assert (status["pages"], status["expected"]) == (2, 2)
+    notebooks = folder / "oceanval_report" / "_build" / "html" / "notebooks"
+    assert status["landing"] == str(notebooks / "summary.html")
+    for stem in ("methods", "summary", "foo_temperature", "bar_all_temperature"):
+        page = (notebooks / f"{stem}.html").read_text()
+        assert "<strong>Interim validation report</strong>, complete, with all 2 matchups" in page
+        assert 'href="bar_all_temperature.html"' in page and 'href="foo_temperature.html"' in page
+    # the notebooks ran to the end, with the report's own results
+    for stem in ("foo_temperature", "bar_all_temperature"):
+        assert "This is getting to the end!" in (notebooks / f"{stem}.html").read_text()
+    assert (folder / "oceanval_results" / "annual_mean" / "annualmean_temperature_foo.nc").exists()
+    # matchup builds only the interim report
+    assert not (matchups / "oceanval_report").exists()
+    said = (matchups / "said.txt").read_text()
+    assert "Interim validation report: added" in said
+    assert "The interim validation report is complete, with 2 of 2 matchups" in said
+    # the full report is still validate's, beside it
+    assert (matchups / "detailed" / "oceanval_report.html").exists()
+    assert (notebooks / "summary.html").exists()
 
 
 def test_the_interim_report_leaves_them_out_too(matchups):

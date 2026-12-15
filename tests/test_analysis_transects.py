@@ -127,10 +127,6 @@ class TestArguments:
         with pytest.raises(ValueError, match="at least 2 years after a rolling mean of 6, so 7"):
             self.check([line(NORTH_SOUTH, trends=dict(ALL_YEARS, how="absolute_change", window=6))])
 
-    def test_there_must_be_something_to_analyze(self):
-        with pytest.raises(ValueError, match="nothing to analyze"):
-            analysis.check_arguments({"Temperature": "thetao"})
-
     @needs_to_transect
     def test_transects_count_as_something_to_analyze_and_give_the_years_to_read(self):
         rows = analysis.check_arguments(

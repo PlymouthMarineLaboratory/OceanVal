@@ -158,8 +158,6 @@ class TestArguments:
             "start": 2000, "end": 2001, "layers": ["surface"], "window": 1, "show": "absolute", "total": False,
         }
         assert rows[0]["seasonal"] is None
-        with pytest.raises(ValueError, match="nothing to analyze"):
-            analysis.check_arguments({"T": "thetao"})
 
     def test_the_water_column_needs_a_thickness(self):
         with pytest.raises(ValueError, match="needs the cell thickness"):

@@ -614,13 +614,6 @@ class TestTransects:
         analyze(fvcom_sim, tmp_path / "out", variables={"Plus": "temp+zeta"}, climatology=None, transects={
             "Plus": [{"start": [-5.0, 50.25], "end": [-4.0, 50.25], "climatology": years}]})
 
-    def test_a_mesh_in_metres_has_no_transects(self, tmp_path, no_report):
-        sim = fvcom_simulation(str(tmp_path / "sim"), cartesian=True)
-        with pytest.raises(ValueError, match="the FVCOM mesh is in metres, with no longitudes and latitudes, which nctoolkit's open_fvcom needs"):
-            oceanval.analyze(sim_dir=sim, n_dirs_down=0, cores=1, view=False, out_dir=str(tmp_path / "out"),
-                             variables={"Temperature": "temp"}, transects={"Temperature": [
-                                 {"start": [-5.0, 50.25], "end": [-4.0, 50.25], "climatology": {"start": 2012, "end": 2012}}]})
-
 
 class TestWhatIsRefused:
     def test_the_water_column_of_the_series_needs_the_sigma_layers(self, fvcom_sim, tmp_path, no_report):

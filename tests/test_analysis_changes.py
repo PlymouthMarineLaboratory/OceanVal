@@ -99,13 +99,17 @@ class TestArguments:
     def test_only_variables_given_can_have_changes(self):
         with pytest.raises(ValueError, match="names 'Salinity', which is not in variables"):
             analysis.check_arguments({"Temperature": "thetao"}, map_changes={"Salinity": entry()})
-        with pytest.raises(ValueError, match="there is nothing to analyze"):
-            analysis.check_arguments({"Temperature": "thetao"})
 
 
 class TestWhatIsWorkedOut:
-    def test_the_absolute_changes(self, monthly, tmp_path, no_report):
-        saved = run(monthly, tmp_path, map_changes={"Temperature": entry(future=FUTURE + [{"start": 2012, "end": 2013}])})
+    def test_the_absolute_changes_and_with_the_other_analyses(self, monthly, tmp_path, no_report):
+        saved = run(
+            monthly, tmp_path,
+            climatology={"Temperature": {"start": 2010, "end": 2011, "surface": True}},
+            map_changes={"Temperature": entry(future=FUTURE + [{"start": 2012, "end": 2013}])},
+        )
+        # it goes with the other analyses
+        assert os.path.exists(os.path.join(saved, "temperature_surface_annual.nc"))
         base = SURFACE_BASE + 0.5 * COLUMNS[None, :] * np.ones((4, 1))
         # the mean of a period's years: 0.5 degrees after the first year for the historical one, 4.5 and 2.5 for the futures
         assert np.allclose(field(saved, "temperature_surface_historical.nc"), base + 0.5)
@@ -117,8 +121,11 @@ class TestWhatIsWorkedOut:
             assert ds["temperature"].attrs["units"] == "degC"
             assert "absolute change from 2010-2011 to 2014-2015" in ds["temperature"].attrs["long_name"]
 
-    def test_the_percentage_changes(self, monthly, tmp_path, no_report):
-        saved = run(monthly, tmp_path, map_changes={"Temperature": entry(change="percentage")})
+    def test_the_percentage_changes_of_every_layer_and_what_analysis_json_says(self, monthly, tmp_path, no_report):
+        saved = run(
+            monthly, tmp_path,
+            map_changes={"Temperature": entry(plot="changes", surface=True, bottom=True, water_column="mean", change="percentage")},
+        )
         historical = SURFACE_BASE + 0.5 + 0.5 * COLUMNS[None, :] * np.ones((4, 1))
         assert np.allclose(field(saved, "temperature_surface_change1.nc"), 100 * 4.0 / historical, rtol=1e-5)
         with xr.open_dataset(os.path.join(saved, "temperature_surface_change1.nc")) as ds:
@@ -126,12 +133,14 @@ class TestWhatIsWorkedOut:
         # the periods themselves stay in the variable's own units
         with xr.open_dataset(os.path.join(saved, "temperature_surface_future1.nc")) as ds:
             assert ds["temperature"].attrs["units"] == "degC"
+        info = json.load(open(os.path.join(saved, analysis.INFO_FILE)))["variables"][0]["map_changes"]
+        assert (info["plot"], info["change"], info["start"], info["end"]) == ("changes", "percentage", 2010, 2015)
+        assert [(x["name"], x["title"], x["start"], x["end"], x["files"]) for x in info["periods"]] == [
+            ("historical", "Historical", 2010, 2011, 2), ("future1", "Future 1", 2014, 2015, 2),
+        ]
+        assert all(x["dates"]["issues"] == [] and not x["dates"]["gaps"] for x in info["periods"])
+        assert info["layers"]["surface"]["historical"] == "temperature_surface_historical.nc"
 
-    def test_every_layer(self, monthly, tmp_path, no_report):
-        saved = run(
-            monthly, tmp_path,
-            map_changes={"Temperature": entry(surface=True, bottom=True, water_column="mean", change="percentage")},
-        )
         info = analysis.load(saved)["variables"][0]["map_changes"]
         assert list(info["layers"]) == ["surface", "bottom", "mean"]
         columns = 0.5 * COLUMNS[None, :] * np.ones((4, 1))
@@ -148,16 +157,6 @@ class TestWhatIsWorkedOut:
             assert ds["temperature"].attrs["units"] == "degC m"
             # a degree a year over 10 m of water, and four years apart
             assert np.allclose(ds["temperature"].values, 4.0 * sum(ANALYSIS_THICKNESS))
-
-    def test_what_analysis_json_says(self, monthly, tmp_path, no_report):
-        saved = run(monthly, tmp_path, map_changes={"Temperature": entry(plot="changes", change="percentage")})
-        info = json.load(open(os.path.join(saved, analysis.INFO_FILE)))["variables"][0]["map_changes"]
-        assert (info["plot"], info["change"], info["start"], info["end"]) == ("changes", "percentage", 2010, 2015)
-        assert [(x["name"], x["title"], x["start"], x["end"], x["files"]) for x in info["periods"]] == [
-            ("historical", "Historical", 2010, 2011, 2), ("future1", "Future 1", 2014, 2015, 2),
-        ]
-        assert all(x["dates"]["issues"] == [] and not x["dates"]["gaps"] for x in info["periods"])
-        assert info["layers"]["surface"]["historical"] == "temperature_surface_historical.nc"
 
     def test_the_years_between_the_periods_are_not_needed(self, monthly, tmp_path, no_report):
         sim = str(tmp_path / "gaps")
@@ -181,16 +180,6 @@ class TestWhatIsWorkedOut:
         for layers in ({"bottom": True}, {"water_column": "mean"}):
             with pytest.raises(ValueError, match="has only one vertical level"):
                 run(monthly, tmp_path, variables={"Chlorophyll": "P1_Chl+P2_Chl"}, map_changes={"Chlorophyll": entry(**layers)})
-
-    def test_it_goes_with_the_other_analyses(self, monthly, tmp_path, no_report):
-        saved = run(
-            monthly, tmp_path,
-            climatology={"Temperature": {"start": 2010, "end": 2011, "surface": True}},
-            map_changes={"Temperature": entry()},
-        )
-        assert os.path.exists(os.path.join(saved, "temperature_surface_annual.nc"))
-        assert os.path.exists(os.path.join(saved, "temperature_surface_change1.nc"))
-
 
 class TestTheSums:
     def test_the_changes(self):

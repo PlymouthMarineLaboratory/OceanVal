@@ -3366,6 +3366,8 @@ class TestServer:
         wait_for(lambda: app.question is not None)
         _, state = get_json(app, "/api/state")
         question = state["question"]
+        # with no times that look shifted, no time shift is asked about with them
+        assert app.question.matchups and not app.question.time_shift
 
         assert not state["run"]["identifying"]
         assert question["details"]["rows"] == MATCHUPS["rows"]
@@ -3383,6 +3385,8 @@ class TestServer:
         wait_for(lambda: app.view == "finished")
         assert app.status == "finished"
         assert "answer: y\nmatching up\n" in app.console.since(0, None)["text"]
+        # with no point rows to check, there is no point_time_res step
+        assert post(app, "/api/point_time_res", {"form": {"mode": "keep"}})[0] == 409
         # once it is answered, they are not listed
         assert (
             get_json(app, "/api/question_files", id=question["id"], pattern="x_**_grid_T.nc")[0]
@@ -4055,15 +4059,6 @@ class TestPointTimeResStep:
             app.console.since(0, None)["text"]
         )
 
-    def test_without_rows_to_check_yes_is_as_before(self, app, tmp_path):
-        app.action = "matchup"
-        app.start_run(["script", str(TestServer.matchups_script(None, tmp_path))], "python run.py")
-        wait_for(lambda: app.question is not None)
-        post(app, "/api/answer", {"id": app.question.id, "answer": "y"})
-        output_continue(app)
-        wait_for(lambda: app.view == "finished")
-        assert post(app, "/api/point_time_res", {"form": {"mode": "keep"}})[0] == 409
-
     @pytest.mark.parametrize(
         "form, written",
         [
@@ -4196,16 +4191,6 @@ class TestTimeShiftQuestion:
                           dict(MATCHUPS, time_shift=written))
         assert post(app, "/api/answer", {"id": app.question.id, "answer": "y"})[0] == 200
         assert f"    time_shift={written}," in self.matchup_call(app)
-
-    def test_without_it_the_matchups_are_asked_as_before(self, app, tmp_path):
-        app.action = "matchup"
-        app.start_run(["script", str(TestServer.matchups_script(None, tmp_path))], "python run.py")
-        wait_for(lambda: app.question is not None)
-        assert app.question.matchups and not app.question.time_shift
-        post(app, "/api/answer", {"id": app.question.id, "answer": "y"})
-        output_continue(app)
-        wait_for(lambda: app.view == "finished")
-
 
 class StubCheck:
     """A stand-in for model_check.ModelCheck, which starts nothing: a check
@@ -4843,24 +4828,25 @@ class TestBack:
 
     def test_a_failed_validate_run_after_the_matchups_has_a_back(self, app, tmp_path, monkeypatch):
         self.failing_run(app, tmp_path, monkeypatch)
-        # the matchup run was over, and the report's run is what failed
-        app.run.args[:] = ["validate", "{}"]
-        assert get_json(app, "/api/state")[1]["run"]["back"] is True
-        assert post(app, "/api/back")[0] == 200
-        assert app.view == "units_table"
-
-    def test_there_is_no_back_unless_a_run_failed(self, app, tmp_path, monkeypatch):
-        self.failing_run(app, tmp_path, monkeypatch)
+        action = app.action
+        # there is no Back unless a run failed
         for status in ("finished", None):
             app.status = status
             assert get_json(app, "/api/state")[1]["run"]["back"] is False
         app.status = "failed"
+        # or once the matchup script is saved, or for validate alone
         app.matchup_script_saved = True
         assert get_json(app, "/api/state")[1]["run"]["back"] is False
         app.matchup_script_saved = False
         app.action = "validate"
         assert get_json(app, "/api/state")[1]["run"]["back"] is False
         assert app.view == "finished"
+        app.action = action
+        # the matchup run was over, and the report's run is what failed
+        app.run.args[:] = ["validate", "{}"]
+        assert get_json(app, "/api/state")[1]["run"]["back"] is True
+        assert post(app, "/api/back")[0] == 200
+        assert app.view == "units_table"
 
     def settings_stand_in(self, tmp_path):
         """A stand-in for the script, which asks whether the matchups are

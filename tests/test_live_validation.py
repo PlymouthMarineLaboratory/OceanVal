@@ -8,6 +8,7 @@ import nbformat
 import pytest
 
 import oceanval
+import oceanval.matchall as matchall
 from oceanval import live, prompts
 from oceanval.live import InterimReport, LiveValidation, check_options
 
@@ -388,36 +389,16 @@ class TestBinding:
         )
 
 
-@pytest.fixture
-def example_matchups():
-    """Observations of the example simulation's temperature, gridded and
-    point, as tests/test_gridded_matchups.py registers them."""
-    oceanval.reset()
-    oceanval.add_gridded_comparison(
-        name="temperature",
-        obs_path="data/evaldata/gridded/nws/temperature",
-        source="foo",
-        model_variable="votemper",
-        obs_variable="votemper",
-        climatology=True,
-        start=2000,
-        end=2010,
-        obs_adder=273.15,
-    )
-    oceanval.add_point_comparison(
-        name="temperature",
-        obs_path="data/evaldata/point/nws/all/temperature",
-        source="bar",
-        model_variable="votemper",
-        vertical=True,
-        obs_adder=273.15,
-    )
-    yield
-    oceanval.reset()
+def test_one_variable_and_source_has_no_interim_report(tmp_path, capfd, monkeypatch):
+    # it would be the full report built twice; decided before anything is matched up, so the
+    # matchup is stopped there
+    class Stop(Exception):
+        pass
 
+    def stop(*args, **kwargs):
+        raise Stop
 
-def test_one_variable_and_source_has_no_interim_report(tmp_path, capfd):
-    # it would be the full report built twice
+    monkeypatch.setattr(matchall, "gridded_matchup", stop)
     oceanval.reset()
     oceanval.add_gridded_comparison(
         name="temperature",
@@ -431,16 +412,17 @@ def test_one_variable_and_source_has_no_interim_report(tmp_path, capfd):
         obs_adder=273.15,
     )
     try:
-        oceanval.matchup(
-            sim_dir="data/example",
-            start=2000,
-            end=2001,
-            ask=False,
-            cores=1,
-            thickness="data/example/e3t.nc",
-            out_dir=str(tmp_path),
-            live_validation={"test": True},
-        )
+        with pytest.raises(Stop):
+            oceanval.matchup(
+                sim_dir="data/example",
+                start=2000,
+                end=2001,
+                ask=False,
+                cores=1,
+                thickness="data/example/e3t.nc",
+                out_dir=str(tmp_path),
+                live_validation={"test": True},
+            )
     finally:
         oceanval.reset()
 
@@ -449,43 +431,3 @@ def test_one_variable_and_source_has_no_interim_report(tmp_path, capfd):
     assert (tmp_path / "oceanval_matchups").exists()
     out = capfd.readouterr().out
     assert "Only one variable and source is matched up, so no interim report is built." in out
-
-
-def test_an_interim_report_is_built_as_the_matchups_are_made(
-    tmp_path, example_matchups, capfd
-):
-    oceanval.matchup(
-        sim_dir="data/example",
-        start=2000,
-        end=2001,
-        ask=False,
-        cores=1,
-        thickness="data/example/e3t.nc",
-        out_dir=str(tmp_path),
-        live_validation={"test": True},
-    )
-
-    folder = tmp_path / live.FOLDER
-    status = json.load(open(folder / "status.json"))
-    assert status["state"] == "complete"
-    assert (status["pages"], status["expected"]) == (2, 2)
-    pages = folder / "oceanval_report" / "_build" / "html" / "notebooks"
-    assert status["landing"] == str(pages / "summary.html")
-    for stem in ("methods", "summary", "foo_temperature", "bar_all_temperature"):
-        page = (pages / f"{stem}.html").read_text()
-        assert "<strong>Interim validation report</strong>, complete, with all 2 matchups" in page
-        assert 'href="bar_all_temperature.html"' in page and 'href="foo_temperature.html"' in page
-    # the notebooks ran to the end, with the report's own results
-    for stem in ("foo_temperature", "bar_all_temperature"):
-        assert "This is getting to the end!" in (pages / f"{stem}.html").read_text()
-    assert (folder / "oceanval_results" / "annual_mean" / "annualmean_temperature_foo.nc").exists()
-    # matchup builds only the interim report
-    assert not (tmp_path / "oceanval_report").exists()
-    out = capfd.readouterr().out
-    assert "Interim validation report: added" in out
-    assert "The interim validation report is complete, with 2 of 2 matchups" in out
-
-    # the full report is still validate's, beside it
-    oceanval.validate(test=True, data_dir=str(tmp_path), out_dir=str(tmp_path))
-    assert (tmp_path / "oceanval_report.html").exists()
-    assert (pages / "summary.html").exists()

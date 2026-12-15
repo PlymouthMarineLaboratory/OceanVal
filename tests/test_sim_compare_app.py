@@ -345,8 +345,7 @@ class TestUnits:
     @pytest.mark.parametrize(
         "boxes, said",
         [
-            ({"multiplier": "abc", "adder": ""}, "Multiply by a number that is not 0"),
-            ({"multiplier": "0", "adder": ""}, "Multiply by a number that is not 0"),
+            # (a multiplier that is not a number, or 0, is units.check_conversions', tested in test_units.py)
             ({"multiplier": "-1", "adder": ""}, "more than 0"),
         ],
     )
@@ -787,7 +786,7 @@ def write_mask(path):
 
 class TestDomainMask:
     """The grids step's question: No to start, a file for Yes, checked and drawn as validate's is, and written
-    into the script."""
+    into the script (checked on TestMissingValues' run with a mask)."""
 
     def test_no_to_start_and_a_file_typed_with_no_is_not_used(self, app, sims, tmp_path):
         shown = to_grids(app)
@@ -831,17 +830,6 @@ class TestDomainMask:
         assert post(app, "/api/back", {"form": form})[0] == 200
         shown = state(app)["simcompare"]["unify_form"]
         assert (shown["domain_mask"], shown["domain_mask_path"]) == ("yes", mask)
-
-    def test_the_script_has_it_only_when_there_is_one(self, app, sims, runs, tmp_path):
-        mask = write_mask(tmp_path / "mask.nc")
-        to_options(app, {"need": "no", "domain_mask": "yes", "domain_mask_path": mask})
-        post(app, "/api/analyze_option", {"kind": "climatology", "form": CLIMATOLOGY})
-        post(app, "/api/analyze_option", {"kind": "cores", "form": {"cores": "1"}})
-        post(app, "/api/analyze_option", {"kind": "figure_code", "form": {"choice": "no"}})
-        assert post(app, "/api/analyze_run", OUTPUT) == (200, {"ok": True})
-        call = ast.parse(open(os.path.join(app.cwd, "comparison.py")).read()).body[-1].value
-        given = {keyword.arg: ast.literal_eval(keyword.value) for keyword in call.keywords}
-        assert given["domain_mask"] == mask
 
     def test_the_form_is_cleaned(self):
         clean = sim_compare_forms.clean_unify({"domain_mask": "YES", "domain_mask_path": "  Mask.nc "})
@@ -972,26 +960,12 @@ class TestOptionsAndRun:
         for sim, path in zip(given["simulations"], indexes):
             files = [os.path.join(root, name) for root, _, names in os.walk(sim["sim_dir"]) for name in names if name.endswith(".nc")]
             assert set(load_times_index(path, files)) == set(files)
-
-    def test_the_kept_times_are_removed_when_the_simulations_change(self, app, sims, runs):
-        to_options(app)
-        post(app, "/api/analyze_option", {"kind": "climatology", "form": CLIMATOLOGY})
-        post(app, "/api/analyze_option", {"kind": "cores", "form": {"cores": "1"}})
-        post(app, "/api/analyze_option", {"kind": "figure_code", "form": {"choice": "no"}})
-        assert post(app, "/api/analyze_run", OUTPUT) == (200, {"ok": True})
+        # and are removed when the simulations change
         folder = app.sc_times_dir
         assert folder and os.path.isdir(folder)
         with app._lock:
             app._sc_forget_after_sims()
         assert not os.path.exists(folder) and app.sc_times_dir is None
-
-    def test_without_unify_there_is_no_unify_in_the_script(self, app, sims, runs):
-        to_options(app)
-        post(app, "/api/analyze_option", {"kind": "climatology", "form": CLIMATOLOGY})
-        post(app, "/api/analyze_option", {"kind": "cores", "form": {"cores": "1"}})
-        post(app, "/api/analyze_option", {"kind": "figure_code", "form": {"choice": "yes"}})
-        assert post(app, "/api/analyze_run", OUTPUT) == (200, {"ok": True})
-        assert "unify=" not in open(os.path.join(app.cwd, "comparison.py")).read()
 
     def test_the_report_is_served_from_its_own_folder(self, app, tmp_path):
         pages = tmp_path / sim_compare.FOLDER / sim_compare.REPORT / "_build" / "html" / "notebooks"
@@ -1013,8 +987,8 @@ class TestOptionsAndRun:
 class TestMissingValues:
     """What to treat as missing: a row for each simulation, or for All."""
 
-    def run_with(self, app, rows):
-        to_options(app)
+    def run_with(self, app, rows, grids=None):
+        to_options(app, grids)
         post(app, "/api/analyze_option", {"kind": "climatology", "form": CLIMATOLOGY})
         post(app, "/api/analyze_option", {"kind": "cores", "form": {"cores": "1"}})
         post(app, "/api/analyze_option", {"kind": "figure_code", "form": {"choice": "no"}})
@@ -1072,14 +1046,18 @@ class TestMissingValues:
         assert status == 400
         assert set(reply["errors"]["rows"]) == {"0", "1"} and "missing_from" in reply["errors"]["rows"]["0"]
 
-    def test_each_simulation_has_its_own_value_in_the_script(self, app, sims, runs):
+    def test_each_simulation_has_its_own_value_in_the_script(self, app, sims, runs, tmp_path):
         rows = [
             {"apply": "All", "from": "-9", "to": ""},
             {"apply": "Fine run", "from": "0", "to": "1"},
             {"apply": "", "from": "", "to": ""},
         ]
-        assert self.run_with(app, rows) == (200, {"ok": True})
+        # with a domain mask too, which the script then has
+        mask = write_mask(tmp_path / "mask.nc")
+        grids = {"need": "no", "domain_mask": "yes", "domain_mask_path": mask}
+        assert self.run_with(app, rows, grids) == (200, {"ok": True})
         given = self.given(app)
+        assert given["domain_mask"] == mask
         assert given["as_missing"] == -9.0
         base, fine = given["simulations"]
         assert "as_missing" not in base and fine["as_missing"] == [0.0, 1.0]
@@ -1090,6 +1068,8 @@ class TestMissingValues:
         assert self.run_with(app, [{"apply": "", "from": "", "to": ""}]) == (200, {"ok": True})
         given = self.given(app)
         assert "as_missing" not in given and all("as_missing" not in sim for sim in given["simulations"])
+        # and without unify (no to the grids step) there is no unify, nor a domain mask
+        assert "unify" not in given and "domain_mask" not in given
 
 
 class TestPhenology:
