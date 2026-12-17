@@ -901,12 +901,9 @@
   #view-help .choices.is-four .choice:nth-child(4) { grid-column: 2 / span 2; }
   #view-help .choices.is-four .choice { min-height: 300px; padding: 36px 32px; }
   #view-help .choices.is-four .choice__title { font-size: calc(28px - 1pt); }
-  /* the landing page has five tiles too: three across, then two centred under them */
-  #view-home .choices.is-five { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  #view-home .choices.is-five .choice { grid-column: span 2; min-height: 280px; padding: 36px 32px; }
-  #view-home .choices.is-five .choice:nth-child(4) { grid-column: 2 / span 2; }
-  #view-home .choices.is-five .choice__title { font-size: calc(28px - 1pt); }
-  #view-home .choices.is-five .choice__text { font-size: calc(17px - 1pt); }
+  /* the landing page: View simulation output is a single tile on the left, the other four two by two on its right (three columns; the single tile spans both rows) */
+  #view-home .choices.is-side { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 1600px; }
+  #view-home .choices.is-side .choice:first-child { grid-row: 1 / span 2; justify-content: center; }
   /* Simulation monitor: the Files list of each variable fills its column; the files OceanVal chose are bold */
   .monitor-table .s-select { width: 100%; text-overflow: ellipsis; }
   .monitor-table .s-select.is-oceanval { color: var(--ink); font-weight: 700; }
@@ -1571,7 +1568,7 @@
 
 <main class="wrap">
   <section id="view-home" hidden>
-    <div class="choices is-four is-five">
+    <div class="choices is-four is-side">
       <button type="button" class="choice" data-action="viewer" id="home-viewer">
         <span class="choice__icon" data-icon="viewer"></span>
         <span class="choice__title">View simulation output</span>
