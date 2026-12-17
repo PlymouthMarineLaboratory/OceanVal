@@ -32,9 +32,38 @@
   .choice:focus-visible { outline: none; border-color: var(--teal-400); box-shadow: var(--focus), var(--shadow-md); }
   /* a bare symbol, no box: thin strokes, in the accent colour */
   /* the space under a symbol is the tile's gap plus this margin: half what it was (the title and text keep the gap) */
+  /* each kind of tile has its own bright colour (tokens --icon-*), and a slightly heavier stroke so the symbol pops */
   .choice__icon { display: flex; margin-bottom: -3px; color: var(--teal-600); }
-  .choice__icon svg { width: 16px; height: 16px; stroke-width: 1.5; }
-  .choice__icon svg * { stroke-width: 1.5; }
+  .choice__icon svg { width: 16px; height: 16px; stroke-width: 1.9; }
+  .choice__icon svg * { stroke-width: 1.9; }
+  .choice__icon[data-icon="viewer"] { color: var(--icon-cyan); }
+  .choice__icon[data-icon="analyze"] { color: var(--icon-violet); }
+  .choice__icon[data-icon="report"] { color: var(--icon-orange); }
+  .choice__icon[data-icon="monitor"] { color: var(--icon-green); }
+  .choice__icon[data-icon="help"] { color: var(--icon-gold); }
+  .choice__icon[data-icon="physics"] { color: var(--icon-blue); }
+  .choice__icon[data-icon="biogeochemistry"] { color: var(--icon-green); }
+  .choice__icon[data-icon="simcompare"] { color: var(--icon-pink); }
+  .choice__icon[data-icon="bank"] { color: var(--icon-indigo); }
+  .choice__icon[data-icon="datastore"] { color: var(--icon-blue); }
+  .choice__icon[data-icon="preferences"] { color: var(--icon-indigo); }
+  .choice__icon[data-icon="about"] { color: var(--icon-cyan); }
+  .choice__icon[data-icon="history"] { color: var(--icon-gold); }
+  .choice__icon[data-icon="validateexisting"] { color: var(--icon-green); }
+  .choice__icon[data-icon="matchvalidate"] { color: var(--icon-orange); }
+  .choice__icon[data-icon="match"] { color: var(--icon-pink); }
+  .choice__icon[data-icon="compare"] { color: var(--icon-violet); }
+  .choice__icon[data-icon="recipe"] { color: var(--icon-red); }
+  .choice__icon[data-icon="climatology"] { color: var(--icon-orange); }
+  .choice__icon[data-icon="phenology"] { color: var(--icon-green); }
+  .choice__icon[data-icon="longterm"] { color: var(--icon-blue); }
+  .choice__icon[data-icon="seasonal"] { color: var(--icon-gold); }
+  .choice__icon[data-icon="changes"] { color: var(--icon-pink); }
+  .choice__icon[data-icon="transect"] { color: var(--icon-cyan); }
+  .choice__icon[data-icon="community"] { color: var(--icon-violet); }
+  .choice__icon[data-icon="chart"] { color: var(--icon-blue); }
+  .choice__icon[data-icon="check"] { color: var(--icon-green); }
+  .choice__icon[data-icon="up"] { color: var(--icon-orange); }
   .choice__title { font: 600 20px/1.3 var(--font-head); letter-spacing: -0.2px; }
   .choice__text { color: var(--muted); font-size: 16px; line-height: 1.5; }
   /* registering recipes of your own: across both columns, below the four */

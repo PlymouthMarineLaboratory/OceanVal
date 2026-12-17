@@ -17,6 +17,16 @@
   --teal-600: #087f8c;
   --teal-700: #075c68;
   --teal-900: #0a2f38;
+  /* the colours of the tile symbols (.choice__icon): bright, one per kind of tile */
+  --icon-blue: #1c6ff0;
+  --icon-cyan: #0aa5c8;
+  --icon-green: #17a05a;
+  --icon-gold: #e3a008;
+  --icon-orange: #ee7410;
+  --icon-red: #e0453a;
+  --icon-pink: #d93b8c;
+  --icon-violet: #7c4ddb;
+  --icon-indigo: #3d4fd1;
   --coral: #d76b45;
   --coral-dark: #b8532f;
   --red: #c0392b;
