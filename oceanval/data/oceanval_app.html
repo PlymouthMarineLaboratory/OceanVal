@@ -6642,14 +6642,19 @@
   // A variable of the simulation entered in the model box, with the environmental variable empty: the name is filled in, a preset's
   // name if the variable has one, else its long name (with the variable in brackets if another row of the list has that name).
   // A name filled in this way is bold and follows the model box, and is the user's once they edit it. A sum or a formula is not named.
-  // Shared by the Analyze and the monitor's variables pages. fill() is called as the model box changes, typed() as the name box does.
-  function autoName(item, name, picked, presets, list) {
+  // Shared by the Analyze, Compare and monitor variables pages. fill() is called as a model box changes, typed() as the name box does.
+  // from() says what the name comes from: {text, picked, presets}, the model box's text and the picker and presets of its simulation
+  // (Compare has a box for each simulation: the first with something in it), or null for none.
+  function autoName(item, name, from, list) {
     const derived = () => {
-      const names = modelNames(item.model_variable);
-      if (names.length !== 1 || names[0] !== item.model_variable.trim() || !picked.available.includes(names[0])) return "";
+      const source = from();
+      if (!source) return "";
+      const { text: typed, picked, presets } = source;
+      const names = modelNames(typed);
+      if (names.length !== 1 || names[0] !== typed.trim() || !picked.available.includes(names[0])) return "";
       const variable = names[0];
       const preset = presets.find((one) => one.model_variable === variable);
-      const text = preset ? preset.name : (picked.long_names[variable] || "").trim() || variable;
+      const text = preset ? preset.name : ((picked.long_names || {})[variable] || "").trim() || variable;
       const taken = list.rows.some((other) => other !== item && variableKey(other.name.trim()) === variableKey(text));
       return taken ? `${text} (${variable})` : text;
     };
@@ -6708,7 +6713,7 @@
         },
       });
     }
-    const named = autoName(item, name, picked, presets, analyzeVariables);
+    const named = autoName(item, name, () => ({ text: item.model_variable, picked, presets }), analyzeVariables);
     name.addEventListener("input", () => { item.name = name.value; yours(); named.typed(); refreshAnalyzeVariables(); });
     model.addEventListener("input", () => {
       item.model_variable = model.value;
@@ -7041,7 +7046,7 @@
         },
       });
     }
-    const named = autoName(item, name, picked, presets, monitorVariables);
+    const named = autoName(item, name, () => ({ text: item.model_variable, picked, presets }), monitorVariables);
     name.addEventListener("input", () => { item.name = name.value; yours(); named.typed(); refreshMonitorVariables(); });
     model.addEventListener("input", () => {
       item.model_variable = model.value;
@@ -15053,6 +15058,11 @@
     item.nameBox = name;
     item.nameMsg = el("p", { class: "analyze-msg" });
     const yours = () => { item.server = {}; item.hint = ""; scVars.message = ""; };
+    // the name is filled from the first simulation's box that holds something
+    const named = autoName(item, name, () => {
+      const sim = sims.find((one) => (item.models[one.name] || "").trim());
+      return sim ? { text: item.models[sim.name], picked: scPicked(sim), presets: sim.presets || [] } : null;
+    }, scVars);
     const cells = sims.map((sim) => {
       const box = el("input", { class: "s-input is-mono", type: "text", value: item.models[sim.name] || "", placeholder: "e.g. thetao",
         spellcheck: "false", autocomplete: "oceanval-none", autocapitalize: "off", "aria-label": `The model variable holding it in ${sim.name}` });
@@ -15067,6 +15077,7 @@
         item.auto[sim.name] = false;
         box.classList.remove("is-oceanval");
         yours();
+        named.fill();
         refreshScVariables();
       });
       return el("td", { class: "sc-model-cell", "data-label": sim.name }, box, item.msgs[sim.name]);
@@ -15100,7 +15111,7 @@
         },
       });
     }
-    name.addEventListener("input", () => { item.name = name.value; yours(); refreshScVariables(); });
+    name.addEventListener("input", () => { item.name = name.value; yours(); named.typed(); refreshScVariables(); });
     const remove = variablePill(item, scVars, scVariableRow, refreshScVariables);
     item.tr = el("tr", {}, el("td", { "data-label": "Environmental variable" }, name, item.nameMsg), ...cells, el("td", {}, remove));
     return item;

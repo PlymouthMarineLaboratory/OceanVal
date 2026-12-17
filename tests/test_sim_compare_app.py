@@ -1375,6 +1375,18 @@ def test_comparing_simulations_in_a_browser(browser, tmp_path):
         assert page.locator("#scv-rows > tr").first.locator(".analyze-remove").is_enabled()
         page.locator("#scv-rows > tr").first.locator(".analyze-remove").click()
         assert names() == [""]
+        # a variable of a simulation entered with the name empty names it (bold, OceanVal's); it goes with the variable, and a
+        # name the user has typed stays
+        cells.nth(1).fill("P1_Chl")
+        assert names()[0] != "" and "is-oceanval" in cells.nth(0).get_attribute("class")
+        cells.nth(1).fill("")
+        assert names() == [""] and "is-oceanval" not in cells.nth(0).get_attribute("class")
+        cells.nth(0).fill("Mine")
+        cells.nth(1).fill("P1_Chl")
+        assert names() == ["Mine"]
+        cells.nth(1).fill("")
+        cells.nth(0).fill("")
+        assert names() == [""]
         # a simulation's box lists its variables as it is typed in, with wildcards
         assert page.locator("details.vars").count() == 0
         cells.nth(1).fill("P*_Chl")

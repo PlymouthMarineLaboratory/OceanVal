@@ -109,7 +109,7 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   tick to confirm on each; `POST /api/simcompare_units` (`check_unit_boxes`; every row shown is sent, blank as 1/0) → `sc_conversions` →
   `arguments(unit_conversions=)`. Back keeps the boxes (`sc_unit_boxes`, by `unit_row_signature`).
 - The window: the landing page's third tile, views `simcompare_sims` / `_variables` / (`_units`) / `_files` / `_grids` (mixin
-  `oceanval/sim_compare_app.py`, boxes in `sim_compare_forms.py`, JS block "Compare simulations" in `oceanval_app.html`). **The grids step
+  `oceanval/sim_compare_app.py`, boxes in `sim_compare_forms.py`, JS block "Compare simulations" in `oceanval_app.html`). A single variable entered in a simulation's box with the name empty fills the name in (`autoName`, shared with Analyze and the monitor: a preset's name, else the long name, from the **first simulation's box that holds something**, so it does not change as the others are filled; red/bold until the user edits the name). **The grids step
   has maps** (one `.ag-card` for each simulation, its first variable at the surface and **the simulation's second time step** if it has one, the
   first file's second or else the second file's first, `_sc_field_step`, which Generate unified grid uses too, `POST /api/simcompare_panel`;
   the unified grid card; the missing value `missing_probe` finds is used for the map): Yes shows them, then the method radios (box/baseline), the
