@@ -132,9 +132,9 @@ years of output) and its minimum and maximum. A page left from an older monitor 
 (`analyze_setup_form`, `analyze_found`, `_read_simulation`), so it is an owner of that state (`_analyze_owner`), then reads
 the time resolution of each set of files (`_monitor_resolutions`) for the Files lists.
 
-- **Variables**: a row per preset the simulation holds, filled in by OceanVal (bold); each row has a **Files to read** list
+- **Variables**: a row per preset the simulation holds, filled in by OceanVal (bold); each row has a **Files that will be monitored** list
   of the sets of files holding its model variable, the coarsest first and chosen (`/api/monitor_streams` as the model
-  variable is typed). `monitor_forms.check_rows` checks the rows without reading a file; `sim_monitor.locate` does the rest
+  variable is typed). A row is added at the bottom with **Add a new variable** (there is no + on a row; × removes one). A model variable entered with the **Environmental variable** empty fills it in (a preset's name, else the long name, with the variable in brackets if another row has that name); the name follows the model box until the user edits it, and a sum or formula is not named. `monitor_forms.check_rows` checks the rows without reading a file; `sim_monitor.locate` does the rest
   as the run starts.
 - **Options**: cores (required, no default), what is treated as missing (the model's value is looked for,
   `missing_probe`, amber when found; 0 for NEMO-ERSEM output when none is found; Start waits for the search), minutes between looks for new files, the directory, and

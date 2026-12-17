@@ -598,9 +598,40 @@ def test_monitoring_a_simulation_in_a_browser(browser, app, sim, no_probe, monke
         model.fill("zos")
         page.wait_for_function("() => !document.querySelector('#mv-continue').disabled")
         assert rows.nth(1).locator("select").input_value() == MONTHLY
+        # no + on a row: a variable is added at the bottom, by a button of its own, and each row has a medium teal × alone in its box
+        assert page.locator("#mv-rows .analyze-add").count() == 0
+        assert page.locator("#mv-add").inner_text() == "Add a new variable"
+        teal = page.evaluate("() => { const probe = document.createElement('i'); probe.style.color = 'var(--teal-500)'; document.body.append(probe); const colour = getComputedStyle(probe).color; probe.remove(); return colour; }")
+        assert rows.nth(0).locator(".analyze-remove").evaluate("button => getComputedStyle(button).color") == teal
+        page.click("#mv-add")
+        assert rows.count() == 4 and rows.nth(3).locator("td:first-child input").input_value() == ""
+        assert page.evaluate("() => document.activeElement === document.querySelector('#mv-rows tr:last-child td:first-child input')")
+        # a variable entered in the simulation's box, the environmental variable empty: its name is filled in (bold, as OceanVal's),
+        # with the variable in brackets as another row has the name, and it follows the box until the user edits the name
+        fresh_name, fresh_model = rows.nth(3).locator("td:nth-child(1) input"), rows.nth(3).locator("td:nth-child(2) input")
+        fresh_model.fill("vosaline")
+        assert fresh_name.input_value() == "Salinity (vosaline)" and "is-oceanval" in fresh_name.get_attribute("class")
+        fresh_model.fill("zos")
+        assert fresh_name.input_value() == "Sea surface height (zos)"
+        # a formula is not named, and a name filled in goes with it
+        fresh_model.fill("zos+vosaline")
+        assert fresh_name.input_value() == ""
+        fresh_model.fill("zos")
+        fresh_name.fill("Mine")
+        assert "is-oceanval" not in fresh_name.get_attribute("class")
+        fresh_model.fill("vosaline")
+        assert fresh_name.input_value() == "Mine"
+        rows.nth(3).locator(".analyze-remove").click()
+        assert rows.count() == 3
         # a row is removed
         rows.nth(2).locator(".analyze-remove").click()
         assert rows.count() == 2
+        # Remove all variables is in the bar at the foot, on the left, level with Continue; the page has no such button
+        assert page.locator("#view-monitor-variables #mv-remove-all").count() == 0
+        remove_all, proceed = page.locator("#bar #mv-remove-all"), page.locator("#mv-continue")
+        assert remove_all.inner_text() == "Remove all variables" and remove_all.is_enabled()
+        assert remove_all.bounding_box()["x"] < proceed.bounding_box()["x"] / 2
+        assert abs(remove_all.bounding_box()["y"] - proceed.bounding_box()["y"]) < 2
         page.click("#mv-continue")
         # straight on to the last page: there is no step of credible bounds (2026-12-15)
         page.wait_for_selector("#view-monitor-options:not([hidden])")

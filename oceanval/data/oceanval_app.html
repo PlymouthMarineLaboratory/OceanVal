@@ -1233,11 +1233,17 @@
   .analyze-remove, .analyze-add { padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); font: 600 18px/1 var(--font-body); cursor: pointer; }
   .analyze-remove:hover, .analyze-add:hover { background: var(--line); color: var(--ink); }
   .analyze-remove:focus-visible, .analyze-add:focus-visible { outline: none; box-shadow: var(--focus); }
-  /* a variable row's + and ×, one box: + adds a row below this one, × removes it */
+  /* a variable row's × and +, one box: × removes the row, + (to its right) adds one below */
   .analyze-pill { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg); }
-  .analyze-pill .analyze-add { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+  /* the pill's buttons are 50% bigger than a lone ×: 9px 15px and 27px for 6px 10px and 18px (the user's choice, 2026-12-17) */
+  .analyze-pill .analyze-remove, .analyze-pill .analyze-add { padding: 9px 15px; font-size: 27px; }
+  .analyze-pill .analyze-remove { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+  .analyze-pill .analyze-add { border-left: 1px solid var(--line); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+  /* the pill's × and + are medium teal (the user's choice, 2026-12-17); a table that adds rows with a button below it has the × alone in the box */
+  .analyze-pill .analyze-remove, .analyze-pill .analyze-add { color: var(--teal-500); }
+  .analyze-pill .analyze-remove:hover:not(:disabled), .analyze-pill .analyze-add:hover { background: var(--teal-50); color: var(--teal-700); }
+  .analyze-pill .analyze-remove:only-child { border-radius: var(--radius-sm); }
   .analyze-pill .analyze-remove:disabled { background: none; color: var(--muted-light); opacity: 0.5; cursor: not-allowed; }
-  .analyze-pill .analyze-remove { border-left: 1px solid var(--line); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
   .analyze-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 14px 0 0; }
   .analyze-foot .group__msg { margin: 0; }
   .analyze-foot__end { margin-left: auto; }
@@ -2467,7 +2473,7 @@
       <p class="analyze-note" id="av-refilled" hidden>The simulation has changed, so OceanVal filled in the variables it recognised again. The rows you gave yourself are kept.</p>
       <p class="lede" id="av-lede">Choose the variables to analyze</p>
       <div class="card analyze-table"><table>
-        <colgroup><col style="width:34%"><col><col style="width:96px"></colgroup>
+        <colgroup><col style="width:34%"><col><col style="width:144px"></colgroup>
         <thead><tr><th scope="col">Environmental variable<p class="analyze-hint">Enter your own or select from available presets</p></th><th scope="col">Variable name in the simulation<p class="analyze-hint">Enter variable names or search terms that will look up the variable and name and descriptions in files</p></th><th scope="col" aria-label="Remove"></th></tr></thead>
         <tbody id="av-rows"></tbody>
       </table>
@@ -2484,7 +2490,7 @@
         <div id="av-community-main" hidden>
           <p class="analyze-note" id="av-community-found" hidden>OceanVal found ERSEM's four types of phytoplankton in the output and filled them in.</p>
           <div class="card analyze-table"><table class="comm-types">
-            <colgroup><col style="width:34%"><col><col style="width:96px"></colgroup>
+            <colgroup><col style="width:34%"><col><col style="width:144px"></colgroup>
             <thead><tr><th scope="col">Type of phytoplankton</th><th scope="col">Variable name in the simulation</th><th scope="col" aria-label="Add or remove a type"></th></tr></thead>
             <tbody id="av-community-rows"></tbody>
           </table></div>
@@ -2667,17 +2673,16 @@
     </div>
     <div class="banner" id="mv-error" role="alert" hidden></div>
     <div id="mv-main" hidden>
-      <p class="lede">Choose the variables to monitor</p>
       <div class="card analyze-table monitor-table"><table>
-        <colgroup><col style="width:24%"><col><col style="width:34%"><col style="width:96px"></colgroup>
-        <thead><tr><th scope="col">Environmental variable<p class="analyze-hint">Enter your own or select from available presets</p></th><th scope="col">Variable name in the simulation<p class="analyze-hint">Enter variable names or search terms that will look up the variable and name and descriptions in files</p></th><th scope="col">Files to read<p class="analyze-hint">The fewest time steps are the quickest to read</p></th><th scope="col" aria-label="Remove"></th></tr></thead>
+        <colgroup><col style="width:24%"><col><col style="width:34%"><col style="width:80px"></colgroup>
+        <thead><tr><th scope="col">Environmental variable</th><th scope="col">Variable name in the simulation</th><th scope="col">Files that will be monitored</th><th scope="col" aria-label="Remove"></th></tr></thead>
         <tbody id="mv-rows"></tbody>
       </table>
       </div>
       <div class="analyze-foot">
+        <button type="button" class="btn btn--ghost" id="mv-add">Add a new variable</button>
         <button type="button" class="btn btn--ghost" id="mv-add-multiple">Add multiple variables</button>
         <p class="group__msg is-error" id="mv-msg" role="status" aria-live="polite"></p>
-        <button type="button" class="btn btn--ghost analyze-foot__end" id="mv-remove-all">Remove all variables</button>
       </div>
     </div>
   </section>
@@ -3846,6 +3851,8 @@
       // with the rows, which are shown again as they are
       actions.push(backTo(() => post("api/back", { rows: readMonitorRows() })),
         button("Continue", "primary", submitMonitorVariables, { id: "mv-continue", disabled: true }));
+      // Remove all variables is on the bar's left, where the summary is
+      asked = button("Remove all variables", "ghost", removeAllMonitorVariables, { id: "mv-remove-all", disabled: true });
     } else if (view === "monitor_options") {
       actions.push(backTo(() => post("api/back", { form: readMonitorOptions() })),
         button("Save Python script to run later", "ghost", () => startMonitor(true), { id: "mo-save", disabled: true }),
@@ -4027,6 +4034,7 @@
     if (view === "analyze_variables") refreshAnalyzeVariables();
     if (view === "analyze_options") renderAnalyzeOptions();
     if (view === "simcompare_sims") refreshScSims();
+    if (view === "monitor_variables") refreshMonitorVariables();
     if (view === "simcompare_variables") refreshScVariables();
     if (view === "simcompare_grids") refreshScGrids();
     // the new button is held back as the transect says
@@ -6599,11 +6607,12 @@
   // have been built from what OceanVal sent since the step was reached
   const analyzeVariables = { rows: [], built: false, busy: false };
 
-  // the + and × of a variable row, in one box: + adds a blank row below this one, × removes it
+  // the × and + of a variable row, in one box (× first, + to its right): + adds a blank row below this one, × removes it
   // (the last row removed is replaced by a blank one, whose × refresh greys, so there is always a + to add with)
   function variablePill(item, list, make, refresh, words = { add: "Add a variable below this one", remove: "Remove this variable" }) {
-    const add = el("button", { type: "button", class: "analyze-add", text: "+", title: words.add, "aria-label": words.add });
-    add.addEventListener("click", () => {
+    // a table that adds its rows with a button of its own below it passes add: null, and its rows have a × only
+    const add = words.add === null ? null : el("button", { type: "button", class: "analyze-add", text: "+", title: words.add, "aria-label": words.add });
+    if (add) add.addEventListener("click", () => {
       const next = make({});
       list.rows.splice(list.rows.indexOf(item) + 1, 0, next);
       item.tr.after(next.tr);
@@ -6627,7 +6636,7 @@
       refresh();
     });
     item.removeButton = remove;
-    return el("span", { class: "analyze-pill" }, add, remove);
+    return el("span", { class: "analyze-pill" }, ...(add ? [remove, add] : [remove]));
   }
 
   function variableRow(row) {
@@ -6933,7 +6942,7 @@
       spellcheck: "false", autocomplete: "oceanval-none", "aria-label": "Environmental variable" });
     const model = el("input", { class: "s-input is-mono", type: "text", value: item.model_variable, placeholder: "e.g. thetao or P1_Chl+P2_Chl",
       spellcheck: "false", autocomplete: "oceanval-none", autocapitalize: "off", "aria-label": "Variable name in the simulation" });
-    const files = el("select", { class: "s-select", "aria-label": "Files to read" });
+    const files = el("select", { class: "s-select", "aria-label": "Files that will be monitored" });
     // what OceanVal filled in is bold until it is changed
     if (item.filled) [name, model].forEach((box) => box.classList.add("is-oceanval"));
     const yours = () => {
@@ -7001,13 +7010,40 @@
         },
       });
     }
-    name.addEventListener("input", () => { item.name = name.value; yours(); refreshMonitorVariables(); });
+    // a variable of the simulation entered in the model box, with the environmental variable empty: the name is filled in, a preset's
+    // name if the variable has one, else its long name (with the variable in brackets if another row has that name). A name filled
+    // in this way follows the model box, and is the user's once they edit it. A sum or a formula is not named.
+    const derivedName = () => {
+      const names = modelNames(item.model_variable);
+      if (names.length !== 1 || names[0] !== item.model_variable.trim() || !picked.available.includes(names[0])) return "";
+      const variable = names[0];
+      const preset = presets.find((one) => one.model_variable === variable);
+      const text = preset ? preset.name : (picked.long_names[variable] || "").trim() || variable;
+      const taken = monitorVariables.rows.some((other) => other !== item && variableKey(other.name.trim()) === variableKey(text));
+      return taken ? `${text} (${variable})` : text;
+    };
+    const fillName = () => {
+      if (item.name.trim() && !item.nameAuto) return;
+      const text = derivedName();
+      item.nameAuto = Boolean(text);
+      item.name = name.value = text;
+      name.classList.toggle("is-oceanval", item.nameAuto);
+    };
+    name.addEventListener("input", () => {
+      item.name = name.value;
+      item.nameAuto = false;
+      yours();
+      // not filled in by OceanVal any more, unless the row's still are
+      if (!item.filled) name.classList.remove("is-oceanval");
+      refreshMonitorVariables();
+    });
     model.addEventListener("input", () => {
       item.model_variable = model.value;
       item.auto = false;
       // the files chosen were the variable's before
       item.files = "";
       yours();
+      fillName();
       item.askStreams(350);
       refreshMonitorVariables();
     });
@@ -7017,7 +7053,7 @@
       mark();
       refreshMonitorVariables();
     });
-    const remove = variablePill(item, monitorVariables, monitorRow, refreshMonitorVariables);
+    const remove = variablePill(item, monitorVariables, monitorRow, refreshMonitorVariables, { add: null, remove: "Remove this variable" });
     item.nameMsg = el("p", { class: "analyze-msg" });
     item.modelMsg = el("p", { class: "analyze-msg" });
     item.filesMsg = el("p", { class: "analyze-msg" });
@@ -7027,7 +7063,7 @@
     item.tr = el("tr", {},
       el("td", { "data-label": "Environmental variable" }, name, item.nameMsg),
       el("td", { "data-label": "Variable name in the simulation" }, model, item.modelMsg),
-      el("td", { "data-label": "Files to read" }, files, item.filesMsg),
+      el("td", { "data-label": "Files that will be monitored" }, files, item.filesMsg),
       el("td", {}, remove));
     // a row OceanVal sent has its files with it; one made on the page asks for them
     if (row.streams) item.showStreams(row.streams, row.default);
@@ -7072,7 +7108,8 @@
     });
     $("mv-msg").textContent = "";
     $("mv-add-multiple").disabled = !monitorPicker().available.length;
-    $("mv-remove-all").disabled = rows.every((item) => !item.name.trim() && !item.model_variable.trim());
+    const removeAll = $("mv-remove-all");
+    if (removeAll) removeAll.disabled = rows.every((item) => !item.name.trim() && !item.model_variable.trim());
     const next = $("mv-continue");
     if (next) {
       // not while the files of a row are still being found
@@ -7108,8 +7145,18 @@
   });
   $("mv-add-multiple").addEventListener("click", () => openMultiple(monitorMultiple()));
 
+  // a variable is added at the bottom only: a blank row to type in
+  $("mv-add").addEventListener("click", () => {
+    const next = monitorRow({});
+    monitorVariables.rows.push(next);
+    $("mv-rows").append(next.tr);
+    refreshMonitorVariables();
+    next.nameBox.focus();
+  });
+
   // every row goes, leaving one blank row to type in
-  $("mv-remove-all").addEventListener("click", () => {
+  // (its button is in the bar at the foot of the window, on the left, beside Continue's side)
+  function removeAllMonitorVariables() {
     monitorVariables.rows.forEach((item) => { clearTimeout(item.timer); item.tr.remove(); });
     const blank = monitorRow({});
     monitorVariables.rows = [blank];
@@ -7117,7 +7164,7 @@
     refreshMonitorVariables();
     // not the blank name box: focusing it opens its list of names, which covers Add multiple variables
     $("mv-add-multiple").focus();
-  });
+  }
 
   async function submitMonitorVariables() {
     monitorVariables.busy = true;
@@ -15058,7 +15105,7 @@
     // the simulations' columns share what is left (the table is fixed-layout): widths of their own that, with the
     // 96px, came to more than the table shrank the first column too, and Add multiple (under-first) no longer lined up
     $("scv-table").replaceChildren(
-      el("colgroup", {}, el("col", { style: "width:22%" }), ...sims.map(() => el("col")), el("col", { style: "width:96px" })),
+      el("colgroup", {}, el("col", { style: "width:22%" }), ...sims.map(() => el("col")), el("col", { style: "width:144px" })),
       el("thead", {}, el("tr", {},
         el("th", { scope: "col" }, "Environmental variable", el("p", { class: "analyze-hint", text: "Enter your own or select from available presets" })),
         ...sims.map((sim, index) => el("th", { scope: "col" }, scNamed(sim.name, scColour(index)), el("p", { class: "analyze-hint", text: "Enter variable names or search terms that will look up the variable and name and descriptions in files" }))),
