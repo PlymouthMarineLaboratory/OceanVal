@@ -1018,8 +1018,18 @@ def test_analyze_in_a_browser(browser, tmp_path):
         first = page.locator("#av-rows > tr").first.locator("td").first.locator("input")
         model = page.locator("#av-rows > tr").first.locator("td").nth(1).locator("input").first
         assert first.input_value() == "" and model.input_value() == ""
+        # a variable of the simulation entered with the environmental variable empty names it (bold, OceanVal's); it goes if the box is
+        # emptied or holds a formula, and stays once the user has typed a name
+        model.fill("thetao")
+        named = first.input_value()
+        assert named != "" and "is-oceanval" in first.get_attribute("class")
+        model.fill("thetao+thetao")
+        assert first.input_value() == ""
+        model.fill("")
+        assert first.input_value() == "" and "is-oceanval" not in first.get_attribute("class")
         first.fill("Temperature")
         model.fill("thetao")
+        assert first.input_value() == "Temperature" and "is-oceanval" not in first.get_attribute("class")
         page.click("#av-continue")
         page.wait_for_selector("#view-analyze-files:not([hidden])")
         page.wait_for_function("() => !document.querySelector('#af-continue').disabled", timeout=60000)

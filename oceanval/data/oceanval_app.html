@@ -6639,6 +6639,35 @@
     return el("span", { class: "analyze-pill" }, ...(add ? [remove, add] : [remove]));
   }
 
+  // A variable of the simulation entered in the model box, with the environmental variable empty: the name is filled in, a preset's
+  // name if the variable has one, else its long name (with the variable in brackets if another row of the list has that name).
+  // A name filled in this way is bold and follows the model box, and is the user's once they edit it. A sum or a formula is not named.
+  // Shared by the Analyze and the monitor's variables pages. fill() is called as the model box changes, typed() as the name box does.
+  function autoName(item, name, picked, presets, list) {
+    const derived = () => {
+      const names = modelNames(item.model_variable);
+      if (names.length !== 1 || names[0] !== item.model_variable.trim() || !picked.available.includes(names[0])) return "";
+      const variable = names[0];
+      const preset = presets.find((one) => one.model_variable === variable);
+      const text = preset ? preset.name : (picked.long_names[variable] || "").trim() || variable;
+      const taken = list.rows.some((other) => other !== item && variableKey(other.name.trim()) === variableKey(text));
+      return taken ? `${text} (${variable})` : text;
+    };
+    return {
+      fill() {
+        if (item.name.trim() && !item.nameAuto) return;
+        const text = derived();
+        item.nameAuto = Boolean(text);
+        item.name = name.value = text;
+        name.classList.toggle("is-oceanval", item.nameAuto);
+      },
+      typed() {
+        item.nameAuto = false;
+        name.classList.remove("is-oceanval");
+      },
+    };
+  }
+
   function variableRow(row) {
     const item = {
       name: row.name || "", model_variable: row.model_variable || "", filled: Boolean(row.filled), server: {}, hint: "",
@@ -6679,11 +6708,13 @@
         },
       });
     }
-    name.addEventListener("input", () => { item.name = name.value; yours(); refreshAnalyzeVariables(); });
+    const named = autoName(item, name, picked, presets, analyzeVariables);
+    name.addEventListener("input", () => { item.name = name.value; yours(); named.typed(); refreshAnalyzeVariables(); });
     model.addEventListener("input", () => {
       item.model_variable = model.value;
       item.auto = false;
       yours();
+      named.fill();
       refreshAnalyzeVariables();
     });
     const remove = variablePill(item, analyzeVariables, variableRow, refreshAnalyzeVariables);
@@ -7010,40 +7041,15 @@
         },
       });
     }
-    // a variable of the simulation entered in the model box, with the environmental variable empty: the name is filled in, a preset's
-    // name if the variable has one, else its long name (with the variable in brackets if another row has that name). A name filled
-    // in this way follows the model box, and is the user's once they edit it. A sum or a formula is not named.
-    const derivedName = () => {
-      const names = modelNames(item.model_variable);
-      if (names.length !== 1 || names[0] !== item.model_variable.trim() || !picked.available.includes(names[0])) return "";
-      const variable = names[0];
-      const preset = presets.find((one) => one.model_variable === variable);
-      const text = preset ? preset.name : (picked.long_names[variable] || "").trim() || variable;
-      const taken = monitorVariables.rows.some((other) => other !== item && variableKey(other.name.trim()) === variableKey(text));
-      return taken ? `${text} (${variable})` : text;
-    };
-    const fillName = () => {
-      if (item.name.trim() && !item.nameAuto) return;
-      const text = derivedName();
-      item.nameAuto = Boolean(text);
-      item.name = name.value = text;
-      name.classList.toggle("is-oceanval", item.nameAuto);
-    };
-    name.addEventListener("input", () => {
-      item.name = name.value;
-      item.nameAuto = false;
-      yours();
-      // not filled in by OceanVal any more, unless the row's still are
-      if (!item.filled) name.classList.remove("is-oceanval");
-      refreshMonitorVariables();
-    });
+    const named = autoName(item, name, picked, presets, monitorVariables);
+    name.addEventListener("input", () => { item.name = name.value; yours(); named.typed(); refreshMonitorVariables(); });
     model.addEventListener("input", () => {
       item.model_variable = model.value;
       item.auto = false;
       // the files chosen were the variable's before
       item.files = "";
       yours();
-      fillName();
+      named.fill();
       item.askStreams(350);
       refreshMonitorVariables();
     });
