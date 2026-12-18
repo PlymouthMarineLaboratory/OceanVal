@@ -177,7 +177,7 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   (`.btn--sample`) right of the file count in the `.ndown-row` (setup page `#view-files`, bank info `#bank-info-view`), and
   `App.sample_files(exclude=, require=)` lists only the files the filters let through (`filtered_out` when none do). The viewer's
   THREDDS tick (`#row-f-thredds`, `refreshThredds`) is shown only while the simulation box holds a web address. Every Browse… button
-  (`[data-browse]`) is light teal (`gui.css`).
+  (`[data-browse]`) is a grey pill like any secondary button (`gui.css`).
 - **The "directories down" boxes** (`#f-ndown`, shared by Matchup, Validate and Analyze, and `#sc-ndown_1`..`5` of Compare
   simulations) are `depthBox`es: `withChoices` boxes whose arrow lists 0 to 5 ("0 in the directory itself", "1 directory
   down", ...), and any whole number, 0 or more, can still be typed. A new box asking for a depth must be made with `depthBox`.

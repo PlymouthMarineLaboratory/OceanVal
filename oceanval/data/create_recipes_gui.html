@@ -34,7 +34,7 @@
   tbody td { padding: 14px 16px; border-bottom: 4px solid var(--line-strong); vertical-align: top; }
   tbody tr:last-child td { border-bottom: 0; }
   tbody tr { transition: background-color 0.15s, transform 0.15s; }
-  tbody tr:hover { background: var(--row-hover); }
+  tbody tr:hover { background: var(--row-grey); }
   /* hovering a variable's row grows it by 1% and lifts it 2px (the user's rule, 2026-11-13; a tile grows 5%)
      (the user's rule, 2026-11-13); the row saying there are no datasets stays put */
   #rows-gridded tr:hover:not(:has(> td.none)), #rows-point tr:hover:not(:has(> td.none)) { position: relative; transform: translateY(-2px) scale(1.01); }
@@ -44,8 +44,8 @@
   @media (prefers-reduced-motion: reduce) { tbody tr { transition: none; } }
   tbody tr.is-empty { background: var(--empty-row); }
   /* a row with a dataset ticked on this page: tinted, with a teal edge, so it is plain at a glance */
-  tbody tr.is-selected { background: var(--teal-50); }
-  tbody tr.is-selected:hover { background: var(--teal-100); }
+  tbody tr.is-selected { background: var(--row-grey); }
+  tbody tr.is-selected:hover { background: var(--btn-grey); }
   tbody tr.is-selected td:first-child { box-shadow: inset 4px 0 0 var(--teal-500); }
   tbody tr.is-selected .chip.is-on, tbody tr.is-selected .chip.is-own { background: var(--bg); }
 
@@ -86,17 +86,17 @@
     align-items: center;
     gap: 8px;
     height: 38px;
-    padding: 0 10px 0 9px;
+    padding: 0 14px 0 12px;
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 999px;
     background: var(--bg);
     color: var(--ink-soft);
     cursor: pointer;
     user-select: none;
     transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s, opacity 0.15s;
   }
-  .chip:hover { border-color: var(--teal-200); background: var(--chip-hover); }
-  .chip.is-on { border-color: var(--teal-400); background: var(--teal-50); color: var(--teal-900); }
+  .chip:hover { border-color: var(--btn-grey-hover); background: var(--btn-grey); }
+  .chip.is-on { border-color: var(--btn-ink); background: var(--btn-grey); color: var(--btn-ink); }
   .chip.is-disabled { cursor: not-allowed; opacity: 0.42; background: var(--bg); border-color: var(--line); }
   .chip__name { font-size: 13.5px; font-weight: 600; letter-spacing: 0.01em; }
   .chip__region {
@@ -123,11 +123,11 @@
     opacity: 0; pointer-events: none;
   }
   .chip__region.has-tip:hover::after, .chip__region.has-tip:focus::after { opacity: 1; }
-  .chip__region.is-domain { background: var(--accent-soft); color: var(--teal-700); }
+  .chip__region.is-domain { background: var(--btn-grey); color: var(--btn-ink); }
   /* the recipes the user registered */
   .chip__region.is-yours { background: rgba(215, 107, 69, 0.14); color: var(--coral-dark); }
   /* the user's own data in the matchup, matched up whatever is ticked */
-  .chip.is-own, .chip.is-own:hover { cursor: default; border-color: var(--teal-400); background: var(--teal-50); color: var(--teal-900); }
+  .chip.is-own, .chip.is-own:hover { cursor: default; border-color: var(--btn-ink); background: var(--btn-grey); color: var(--btn-ink); }
   .own__model { display: block; padding-top: 8px; color: var(--ink); font: 500 13.5px/20px var(--font-mono); overflow-wrap: anywhere; }
   .none { display: inline-block; padding-top: 8px; color: var(--muted-light); }
   .chip__star { color: var(--teal-700); font-weight: 700; margin-left: -4px; }
