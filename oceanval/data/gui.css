@@ -17,6 +17,16 @@
   --teal-600: #087f8c;
   --teal-700: #075c68;
   --teal-900: #0a2f38;
+  /* the colours of the tile symbols (.choice__icon): bright, one per kind of tile */
+  --icon-blue: #1c6ff0;
+  --icon-cyan: #0aa5c8;
+  --icon-green: #17a05a;
+  --icon-gold: #e3a008;
+  --icon-orange: #ee7410;
+  --icon-red: #e0453a;
+  --icon-pink: #d93b8c;
+  --icon-violet: #7c4ddb;
+  --icon-indigo: #3d4fd1;
   --coral: #d76b45;
   --coral-dark: #b8532f;
   --red: #c0392b;
@@ -47,9 +57,16 @@
   --term-dot-amber: #febc2e;
   --term-dot-green: #28c840;
   /* the colours that only some parts use */
-  --masthead-bg: linear-gradient(160deg, #08222a 0%, #0a3f49 45%, #0e6b74 100%);
-  --brand-accent: #7fd6db;
-  --brand-accent-soft: rgba(127, 214, 219, 0.22);
+  --masthead-bg: var(--bg);
+  --masthead-rule: #d9d9de;
+  --masthead-ink: var(--btn-ink);
+  --masthead-line: rgba(0, 0, 0, 0.16);
+  --masthead-line-strong: rgba(0, 0, 0, 0.32);
+  --masthead-fill: rgba(0, 0, 0, 0.04);
+  --masthead-fill-strong: rgba(0, 0, 0, 0.08);
+  --masthead-soft: rgba(0, 0, 0, 0.55);
+  --brand-accent: var(--teal-600);
+  --brand-accent-soft: rgba(8, 127, 140, 0.18);
   --on-brand-accent: #08222a;
   --accent-hover: var(--teal-700);
   --accent-soft: rgba(15, 143, 150, 0.13);
@@ -58,13 +75,17 @@
   --tick-line: #9db4bb;
   --dashed-line: #b9cfd3;
   --bar-bg: rgba(255, 255, 255, 0.94);
-  --btn-disabled: #a9c5c9;
+  /* buttons are pills: black for the main action, grey for the rest, red text on grey for Delete (the user's choice, 2026-12-18) */
+  --btn-ink: #1d1d1f;
+  --btn-ink-hover: #000000;
+  --btn-grey: #ececee;
+  --btn-grey-hover: #e1e1e4;
+  --btn-red: #d70015;
+  --row-grey: #f2f2f4;
   --overlay: rgba(236, 245, 246, 0.82);
   --backdrop: rgba(8, 34, 42, 0.42);
   --toast-bg: var(--ink);
   --danger: var(--red);
-  --danger-hover: #a93226;
-  --danger-disabled: #e3b4ae;
   --red-bg: #fdf2f1;
   --red-line: #efc4bf;
   --red-field-line: #e2a59d;
@@ -104,8 +125,9 @@ code { font-family: var(--font-mono); }
   top: 0;
   z-index: 6;
   overflow: hidden;
-  color: #fff;
+  color: var(--masthead-ink);
   background: var(--masthead-bg);
+  border-bottom: 1px solid var(--masthead-rule);
 }
 .masthead .wrap {
   position: relative;
@@ -121,7 +143,7 @@ code { font-family: var(--font-mono); }
 .brand__word {
   font: 600 40px/1 var(--font-head);
   letter-spacing: -0.6px;
-  color: #fff;
+  color: var(--masthead-ink);
 }
 .brand__word span { color: var(--brand-accent); }
 h1 {
@@ -142,20 +164,20 @@ h1 {
   gap: 8px;
   max-width: 100%;
   padding: 6px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--masthead-line);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--masthead-fill);
   font-size: 13px;
 }
-.meta li.is-flag { border-color: rgba(240, 160, 125, 0.55); background: rgba(215, 107, 69, 0.2); }
+.meta li.is-flag { border-color: rgba(215, 107, 69, 0.55); background: rgba(215, 107, 69, 0.14); }
 .meta__k {
-  color: rgba(255, 255, 255, 0.62);
+  color: var(--masthead-soft);
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.09em;
   text-transform: uppercase;
 }
-.meta__v { color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.meta__v { color: var(--masthead-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .meta__v.is-mono { font-family: var(--font-mono); font-size: 12.5px; }
 
 /* ---- main ---- */
@@ -297,7 +319,7 @@ input.tick { cursor: pointer; }
   height: 40px;
   padding: 0 18px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: 999px;
   font: 600 14px/1 var(--font-body);
   cursor: pointer;
   transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s, color 0.15s, transform 0.15s;
@@ -307,20 +329,18 @@ input.tick { cursor: pointer; }
 .btn:focus-visible { outline: none; box-shadow: var(--focus); }
 .btn--primary {
   min-width: 132px;
-  background: var(--teal-600);
+  background: var(--btn-ink);
   color: #fff;
-  box-shadow: 0 1px 2px rgba(8, 127, 140, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
-.btn--primary:hover { background: var(--accent-hover); }
-.btn--primary:disabled { background: var(--btn-disabled); box-shadow: none; cursor: not-allowed; }
-.btn--ghost { border-color: var(--line); background: var(--bg); color: var(--ink-soft); }
-.btn--ghost:hover { border-color: var(--line-strong); background: var(--bg-alt); }
-/* every Browse… button (the folder browser's openers, data-browse) is a light teal (the user's rule, 2026-11-06) */
-.btn[data-browse] { border-color: var(--teal-200); background: var(--teal-50); color: var(--teal-700); }
-.btn[data-browse]:hover { border-color: var(--teal-400); background: var(--teal-100); }
-.btn--text { padding: 0 10px; background: none; color: var(--teal-700); }
-.btn--text:hover { color: var(--teal-900); background: var(--teal-50); }
-.btn:disabled { cursor: not-allowed; }
+.btn--primary:hover { background: var(--btn-ink-hover); }
+.btn--ghost { background: var(--btn-grey); color: var(--btn-ink); }
+.btn--ghost:hover { background: var(--btn-grey-hover); }
+/* every Browse… button (the folder browser's openers, data-browse) is a grey pill like any other secondary button (2026-12-18) */
+.btn[data-browse] { background: var(--btn-grey); color: var(--btn-ink); }
+.btn[data-browse]:hover { background: var(--btn-grey-hover); }
+.btn--text { padding: 0 10px; background: none; color: var(--btn-ink); text-decoration: underline; text-underline-offset: 3px; }
+.btn--text:hover { background: var(--btn-grey); }
+.btn:disabled { opacity: 0.35; cursor: not-allowed; }
 
 /* ---- finished ---- */
 .done {
@@ -351,7 +371,7 @@ input.tick { cursor: pointer; }
   height: 58px;
   margin: 0 auto 16px;
   border-radius: 50%;
-  background: var(--teal-50);
+  background: var(--row-grey);
   color: var(--teal-600);
 }
 .done__icon svg { width: 28px; height: 28px; }
@@ -434,32 +454,31 @@ input.tick { cursor: pointer; }
   padding: 0;
   justify-content: center;
   width: 32px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  border: 1px solid var(--masthead-line);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
+  background: var(--masthead-fill);
+  color: var(--masthead-ink);
   font: 600 13px/1 var(--font-body);
   cursor: pointer;
   transition: background-color 0.15s, border-color 0.15s;
 }
 .info-open { margin-left: 5px; }
 .brand > :not(.info-open) + .info-open { margin-left: 10px; }
-.info-open:hover { border-color: rgba(255, 255, 255, 0.4); background: rgba(255, 255, 255, 0.16); }
-.info-open:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.35); }
+.info-open:hover { border-color: var(--masthead-line-strong); background: var(--masthead-fill-strong); }
+.info-open:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--brand-accent-soft); }
 .restart-open__icon { display: inline-flex; width: 17px; height: 17px; }
 .restart-open__icon svg { width: 100%; height: 100%; }
 /* the arrow beside Restart: greyed out and not pressable where there is no step back (the first page) */
 .back-open__icon { display: inline-flex; width: 18px; height: 18px; }
 .back-open__icon svg { width: 100%; height: 100%; }
 .back-open:disabled { opacity: 0.35; cursor: not-allowed; }
-.back-open:disabled:hover { border-color: rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.08); }
+.back-open:disabled:hover { border-color: var(--masthead-line); background: var(--masthead-fill); }
 /* the pop-up that asks whether to start again from the first page */
 .restart__card { max-width: 480px; }
 .restart__body { padding: 22px 22px 6px; }
 .restart__body h2 { margin: 0 0 10px; font: 400 18px/1.3 var(--font-head); letter-spacing: -0.2px; }
-.btn--danger { border-color: var(--danger); background: var(--danger); color: #fff; }
-.btn--danger:hover { background: var(--danger-hover); }
-.btn--danger:disabled { background: var(--danger-disabled); cursor: not-allowed; }
+.btn--danger { background: var(--btn-grey); color: var(--btn-red); }
+.btn--danger:hover { background: var(--btn-grey-hover); }
 /* Preferences and About, pages of Tools & checks: a card with a head and a body */
 .prefs__card { max-width: 1120px; }
 .prefs__head { padding: 24px 32px 18px; border-bottom: 1px solid var(--line); }
@@ -529,7 +548,7 @@ input.tick { cursor: pointer; }
 .store__covered { display: block; margin-top: 2px; color: var(--muted); font-size: 12.5px; }
 /* what the store holds all of: a dataset's years, and the whole of it (in place of Expand) */
 .store__years-done { display: block; margin-top: 2px; color: var(--teal-700); font-size: 12.5px; font-weight: 600; }
-.store__complete { display: inline-block; padding: 5px 12px; border: 1px solid var(--teal-500); border-radius: 999px; background: var(--teal-50); color: var(--teal-700); font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.store__complete { display: inline-block; padding: 5px 12px; border: 1px solid transparent; border-radius: 999px; background: var(--btn-grey); color: var(--btn-ink); font-size: 13.5px; font-weight: 600; white-space: nowrap; }
 .info__subtitle { margin: 18px 0 8px; font: 600 15px/1.3 var(--font-head); }
 .info__credit { display: grid; gap: 14px; margin-top: 22px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-alt); color: var(--muted); font-size: 14px; }
 .info__credit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
@@ -537,7 +556,7 @@ input.tick { cursor: pointer; }
 .info__credit-logo img { display: block; height: 44px; width: auto; border-radius: 4px; }
 .info__credit a { color: var(--teal-700); font-weight: 600; text-underline-offset: 2px; }
 .info__credit a:hover { color: var(--teal-900); }
-.info__badge { padding: 2px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--teal-700); font: 700 12px/1.6 var(--font-head); letter-spacing: 0.04em; }
+.info__badge { padding: 2px 10px; border-radius: 999px; background: var(--btn-grey); color: var(--btn-ink); font: 700 12px/1.6 var(--font-head); letter-spacing: 0.04em; }
 @media (max-width: 760px) {
   .picker { padding: 10px; }
   .picker__card { max-height: calc(100vh - 20px); }
@@ -575,9 +594,9 @@ input.tick { cursor: pointer; }
 .vars__popover th:first-child, .vars__popover td:first-child { width: 1%; padding-right: 10px; }
 .vars__popover td:first-child .vars__pm { margin: 1px 0; }
 .vars__popover tbody tr { cursor: pointer; }
-.vars__popover tbody tr:hover td, .vars__popover tbody tr.is-active td { background: var(--teal-50); }
+.vars__popover tbody tr:hover td, .vars__popover tbody tr.is-active td { background: var(--row-grey); }
 /* a variable already chosen: tinted, with a teal edge, as in the viewer's list */
-.vars__popover tbody tr.is-picked td { background: var(--teal-100); }
+.vars__popover tbody tr.is-picked td { background: var(--btn-grey); }
 .vars__popover tbody tr.is-picked td:first-child { box-shadow: inset 3px 0 0 var(--teal-600); padding-left: 6px; }
 .vars__popover tbody tr.is-picked td:nth-child(2) { font-weight: 600; }
 
@@ -611,7 +630,7 @@ tr.is-picked .vars__pm, li.is-chosen .vw-pm { border-color: var(--teal-600); bac
   padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer;
   font: 400 13px/18px var(--font-mono); color: var(--ink); overflow-wrap: anywhere;
 }
-.combo__option:hover, .combo__option.is-active { background: var(--teal-50); }
+.combo__option:hover, .combo__option.is-active { background: var(--row-grey); }
 .year-list.is-names { text-align: left; max-height: 260px; }
 .year-list.is-names .combo__option { font-family: var(--font-body); font-size: 14px; }
 .year-list .combo__hint { margin-left: 10px; color: var(--muted); font-size: 12px; }
@@ -679,7 +698,7 @@ tr.is-picked .vars__pm, li.is-chosen .vw-pm { border-color: var(--teal-600); bac
 .ptr-mode:has(input[type="radio"]:checked),
 .prefs__use:has(input[type="radio"]:checked), .reg-where label:has(input[type="radio"]:checked) {
   border-color: var(--teal-600);
-  background: var(--teal-50);
+  background: var(--row-grey);
   box-shadow: var(--shadow-sm);
   font-weight: 700;
   transform: scale(1.02);
@@ -732,6 +751,7 @@ html body input.tick.is-needed { border-color: var(--red); }
 
 
 /* ---- the word lists under "Skip file names containing" and "Only include" (OceanValGUI.wordList) ---- */
+/* each word is a grey pill, coloured like the secondary buttons (2026-12-18) */
 /* each filter is its own row: the label, then its text box beside it, then the words below */
 .word-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin: 0; }
 .word-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 14px; align-items: center; }
@@ -742,12 +762,12 @@ html body input.tick.is-needed { border-color: var(--red); }
 .word-list__items { grid-column: 1 / -1; list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .word-list__item {
   position: relative; display: inline-flex; max-width: 100%;
-  padding: 5px 28px 5px 10px; border: 1px solid var(--teal-200); border-radius: 6px;
-  background: var(--teal-50); color: var(--teal-700); font-family: var(--font-mono); font-size: 13px;
+  padding: 5px 30px 5px 12px; border: 1px solid transparent; border-radius: 999px;
+  background: var(--btn-grey); color: var(--btn-ink); font-family: var(--font-mono); font-size: 13px;
 }
 .word-list__word { overflow-wrap: anywhere; }
 .word-list__remove {
-  position: absolute; top: 3px; right: 4px; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px;
+  position: absolute; top: 3px; right: 5px; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%;
   background: transparent; color: var(--muted); font: inherit; font-size: 15px; line-height: 19px; cursor: pointer;
 }
 .word-list__remove:hover { background: var(--red-bg); color: var(--red); }

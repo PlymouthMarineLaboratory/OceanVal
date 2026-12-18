@@ -562,7 +562,7 @@ def test_the_pages_in_a_browser(browser, tmp_path):
         assert page.locator("#view-start .choice:not(.is-register)").count() == 4
         page.click('button.choice[data-action="register"]')
         page.wait_for_selector("#view-register-kind:not([hidden])")
-        assert page.text_content("#title") == "Which kind of data is your recipe for?"
+        assert page.text_content("#view-register-kind .own-question") == "What kind of data do you want to add?"
         assert page.locator("#steps").count() == 0
         page.click("#register-gridded")
         page.wait_for_selector("#view-register-gridded:not([hidden])")

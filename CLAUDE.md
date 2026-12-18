@@ -31,6 +31,14 @@ button (`.btn`, all variants) grows 5% and lifts 2px on hover** (`transform: tra
 off. A new tile or button class that is not built on `.btn`/`.choice` must follow the same rule. The variable rows of the gridded and point data selection tables (`#rows-gridded tr`, `#rows-point tr`) grow only 1% (lift 2px) (2026-11-13); their dataset chips do not grow, so nothing is scaled twice. Icon-only controls (info, gear,
 pills, row remove ×) are not covered.
 
+## Buttons: black and grey pills
+
+In the OceanVal app's windows (`gui.css`), **every `.btn` is a pill** (`border-radius: 999px`, the user's choice, 2026-12-18,
+an Apple-style look): the main action (`.btn--primary`) is near-black (`--btn-ink`, black on hover), secondary buttons
+(`.btn--ghost`, Browse… `[data-browse]`) are light grey (`--btn-grey`) with dark text, `.btn--text` is dark and underlined,
+Delete (`.btn--danger`) is red text (`--btn-red`) on grey, and a disabled button fades to 35% opacity. No teal fills or
+coloured shadows on buttons. A new button uses these classes rather than colours of its own.
+
 ## Required fields: bold red box
 
 In the OceanVal app's windows (`oceanval_app.html`, `create_recipes_gui.html`, `gui.css`, `gui.js`), **a required question or box is
