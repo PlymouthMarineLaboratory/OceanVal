@@ -39,6 +39,17 @@ an Apple-style look): the main action (`.btn--primary`) is near-black (`--btn-in
 Delete (`.btn--danger`) is red text (`--btn-red`) on grey, and a disabled button fades to 35% opacity. No teal fills or
 coloured shadows on buttons. A new button uses these classes rather than colours of its own.
 
+## What is what: press, read, remove (icon-led)
+
+In the OceanVal app's windows (`gui.css`, `oceanval_app.html`, `create_recipes_gui.html`), **only a filled pill (black or grey) can be
+pressed, and it starts with an icon** (the user's choice, 2026-12-18, option 11 of `contenders/colour_11_icon-led.png`): `.btn::before`
+draws an arrow, `.btn--primary` a play triangle, `.btn--danger` a cross (masks from `--ico-arrow/--ico-play/--ico-cross`); `.btn--text`
+and buttons holding their own svg have none. **Anything you only read has no box and no fill**: a plain line starting with a round
+green tick (`--ico-tick`, `--icon-green`: done, found, complete, "In bank" = `.btn.is-status`), a ringed i (a note) or a warning
+triangle (`.group__line`, `line()` in `oceanval_app.html`). **A tag you can remove** (`.word-list__item`) is a white box with a thin
+line, 8px corners, mono text and a ×. Never give a read-only count, badge or status a grey pill (`--btn-grey`): that grey means
+"button". A new element picks one of the three roles; do not invent a fourth look.
+
 ## Required fields: bold red box
 
 In the OceanVal app's windows (`oceanval_app.html`, `create_recipes_gui.html`, `gui.css`, `gui.js`), **a required question or box is

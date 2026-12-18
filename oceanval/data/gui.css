@@ -27,6 +27,11 @@
   --icon-pink: #d93b8c;
   --icon-violet: #7c4ddb;
   --icon-indigo: #3d4fd1;
+  /* the icons that start a button (option 11 of contenders/, 2026-12-18): play for the main action, an arrow for the rest, a cross for Delete */
+  --ico-play: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 1.2v9.6L10.6 6z'/%3E%3C/svg%3E");
+  --ico-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1 6h9M6.2 1.8 10.4 6 6.2 10.2' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --ico-tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2.4 6.4 2.4 2.4 4.8-5.2' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --ico-cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2 2 8 8M10 2l-8 8' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
   --coral: #d76b45;
   --coral-dark: #b8532f;
   --red: #c0392b;
@@ -250,7 +255,7 @@ input.tick { cursor: pointer; }
 }
 
 .g-row { display: block; }
-.g-row + .g-row { margin-top: 10px; }
+.g-row + .g-row { margin-top: 16px; }
 .g-note { color: var(--muted); font-weight: 400; }
 .g-label { display: block; margin-bottom: 4px; color: var(--ink-soft); font-size: 12.5px; font-weight: 500; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -289,6 +294,7 @@ input.tick { cursor: pointer; }
 .s-select.is-default { color: var(--muted); }
 .group__msg { display: grid; gap: 4px; margin: 10px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
 .group__line { display: flex; gap: 6px; align-items: flex-start; }
+.group__line.is-ok .icon { box-sizing: border-box; padding: 2px; width: 17px; height: 17px; margin-top: 0; }
 .group__line.is-warn { color: var(--coral-dark); }
 /* files left out as still being written (oceanval/unfinished.py): what OceanVal assumed, amber */
 .group__line.is-unfinished { color: var(--amber); }
@@ -316,6 +322,10 @@ input.tick { cursor: pointer; }
 .summary__warn.is-soft { color: var(--coral-dark); }
 .actions { display: flex; flex: none; align-items: center; gap: 10px; }
 .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   height: 40px;
   padding: 0 18px;
   border: 1px solid transparent;
@@ -341,6 +351,27 @@ input.tick { cursor: pointer; }
 .btn--text { padding: 0 10px; background: none; color: var(--btn-ink); text-decoration: underline; text-underline-offset: 3px; }
 .btn--text:hover { background: var(--btn-grey); }
 .btn:disabled { opacity: 0.35; cursor: not-allowed; }
+/* THE CONVENTION FOR WHAT IS WHAT (the user's choice, 2026-12-18, option 11 of contenders/): only a pill that is filled
+   (black or grey) can be pressed, and it starts with an icon: play for the main action, an arrow for the others, a cross for
+   Delete. Anything you only READ has no box and no fill: a plain line that starts with a round green tick (done, found),
+   a ringed i (a note) or a warning triangle (check this). A tag you can remove is a white box with a thin line and a ×. */
+.btn::before {
+  content: "";
+  flex: none;
+  width: 11px;
+  height: 11px;
+  background: currentColor;
+  -webkit-mask: var(--ico-arrow) center / contain no-repeat;
+  mask: var(--ico-arrow) center / contain no-repeat;
+}
+.btn--primary::before { -webkit-mask-image: var(--ico-play); mask-image: var(--ico-play); width: 10px; height: 10px; }
+.btn--danger::before { -webkit-mask-image: var(--ico-cross); mask-image: var(--ico-cross); }
+.btn--text::before, .btn:has(> svg)::before, .btn:has(> .icon)::before { display: none; }
+/* a button that only says something is done (In bank) is read, not pressed: a tick and plain text */
+.btn.is-status, .btn.is-status:disabled, .btn.is-status:hover { height: auto; min-width: 0; padding: 0; background: none; color: var(--ink); opacity: 1; cursor: default; transform: none; }
+.btn.is-status::before { -webkit-mask: none; mask: none; width: 18px; height: 18px; border-radius: 50%; background: var(--icon-green) var(--ico-tick) center / 11px no-repeat; }
+/* the round green tick that starts a line that was read: done, found, complete */
+.group__line.is-ok .icon { background: var(--icon-green); color: #fff; border-radius: 50%; }
 
 /* ---- finished ---- */
 .done {
@@ -548,7 +579,7 @@ input.tick { cursor: pointer; }
 .store__covered { display: block; margin-top: 2px; color: var(--muted); font-size: 12.5px; }
 /* what the store holds all of: a dataset's years, and the whole of it (in place of Expand) */
 .store__years-done { display: block; margin-top: 2px; color: var(--teal-700); font-size: 12.5px; font-weight: 600; }
-.store__complete { display: inline-block; padding: 5px 12px; border: 1px solid transparent; border-radius: 999px; background: var(--btn-grey); color: var(--btn-ink); font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.store__complete { display: inline-block; padding: 5px 2px; border: 0; background: none; color: var(--icon-green); font-size: 13.5px; font-weight: 600; white-space: nowrap; }
 .info__subtitle { margin: 18px 0 8px; font: 600 15px/1.3 var(--font-head); }
 .info__credit { display: grid; gap: 14px; margin-top: 22px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-alt); color: var(--muted); font-size: 14px; }
 .info__credit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
@@ -556,7 +587,7 @@ input.tick { cursor: pointer; }
 .info__credit-logo img { display: block; height: 44px; width: auto; border-radius: 4px; }
 .info__credit a { color: var(--teal-700); font-weight: 600; text-underline-offset: 2px; }
 .info__credit a:hover { color: var(--teal-900); }
-.info__badge { padding: 2px 10px; border-radius: 999px; background: var(--btn-grey); color: var(--btn-ink); font: 700 12px/1.6 var(--font-head); letter-spacing: 0.04em; }
+.info__badge { padding: 2px 0; background: none; color: var(--muted); font: 700 12px/1.6 var(--font-head); letter-spacing: 0.04em; }
 @media (max-width: 760px) {
   .picker { padding: 10px; }
   .picker__card { max-height: calc(100vh - 20px); }
@@ -762,8 +793,8 @@ html body input.tick.is-needed { border-color: var(--red); }
 .word-list__items { grid-column: 1 / -1; list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .word-list__item {
   position: relative; display: inline-flex; max-width: 100%;
-  padding: 5px 30px 5px 12px; border: 1px solid transparent; border-radius: 999px;
-  background: var(--btn-grey); color: var(--btn-ink); font-family: var(--font-mono); font-size: 13px;
+  padding: 5px 30px 5px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+  background: var(--bg); color: var(--btn-ink); font-family: var(--font-mono); font-size: 13px;
 }
 .word-list__word { overflow-wrap: anywhere; }
 .word-list__remove {
