@@ -106,11 +106,11 @@ def write_matchups(directory):
 
 
 
-def check_other_options(form, cwd, out_dir=None):
+def check_other_options(form, cwd):
     """app's check_report for the tests of its other boxes: without the
     "concise": False that answering No to customizing the output (what the
     forms here leave it as) gives, which the tests of that answer look at."""
-    arguments, errors = app_module.check_report(form, cwd, out_dir)
+    arguments, errors = app_module.check_report(form, cwd)
     arguments.pop("concise", None)
     return arguments, errors
 
@@ -255,7 +255,7 @@ def through_output(page):
 
 def pick_cores(page):
     """Choose a core on the report options, which matchup is given with them, and go on from
-    the page of the required questions (the cores, the history, the figure code) to the rest."""
+    the page of the required questions (the cores, the figure code) to the rest."""
     if page.is_visible("#v-cores"):
         page.select_option("#v-cores", "1")
         page.click("#v-next")
@@ -9244,11 +9244,12 @@ class TestSettings:
             page.reload()
             page.wait_for_selector("#view-preferences:not([hidden])")
             assert os.path.realpath(page.input_value("#settings-data-store")) == os.path.realpath(store)
-            assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(244, 250, 250)"
+            # the light neutral grey of the window (--bg-alt, #f5f5f5, 2026-12-17)
+            assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(245, 245, 245)"
         finally:
             app.close()
 
-    def test_tools_and_info_has_five_tiles_three_across_then_two(self, browser, tmp_path):
+    def test_tools_and_info_has_four_tiles_two_by_two(self, browser, tmp_path):
         app = App(cwd=str(tmp_path))
         url = _tools_page(app)
         try:
@@ -9256,18 +9257,29 @@ class TestSettings:
             page.goto(url)
             page.wait_for_selector("#view-help:not([hidden])")
             assert page.locator("#view-help .choice").evaluate_all("nodes => nodes.map(n => n.id)") == [
-                "help-bank", "help-datastore", "help-preferences", "help-about", "help-history"]
-            # three across, then two centred under them, the tiles all the same size
+                "help-bank", "help-datastore", "help-preferences", "help-about"]
+            # two rows of two, the tiles all the same size
             boxes = page.locator("#view-help .choice").evaluate_all(
                 "nodes => nodes.map(n => { const b = n.getBoundingClientRect(); return [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)]; })")
-            assert boxes[0][1] == boxes[1][1] == boxes[2][1]
-            assert boxes[3][1] == boxes[4][1] > boxes[0][1]
-            assert boxes[0][0] < boxes[1][0] < boxes[2][0]
-            assert boxes[3][0] < boxes[4][0]
-            assert boxes[0][0] < boxes[3][0] and boxes[4][0] < boxes[2][0]
+            assert boxes[0][1] == boxes[1][1] < boxes[2][1] == boxes[3][1]
+            assert boxes[0][0] == boxes[2][0] < boxes[1][0] == boxes[3][0]
             assert len({(b[2], b[3]) for b in boxes}) == 1
         finally:
             app.close()
+
+    def test_there_is_no_history_of_work(self, tmp_path):
+        """View previous work, and the history of work it listed, were taken out (2026-12-23): the
+        window has no page for it, and no function takes a name to keep its work under."""
+        import inspect
+
+        from oceanval import analysis, sim_compare, sim_monitor
+
+        app = App(cwd=str(tmp_path))
+        assert app.choose("help")
+        assert not app.choose("previous_work")
+        assert app.view == "help"
+        for function in (oceanval.validate, oceanval.compare, analysis.analyze, sim_compare.compare_simulations, sim_monitor.monitor):
+            assert "name" not in inspect.signature(function).parameters, function.__name__
 
     def test_the_preferences_and_about_pages_go_back_to_tools_and_checks(self, tmp_path):
         app = App(cwd=str(tmp_path))

@@ -70,6 +70,8 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
 - **Grid unification** (`oceanval/sim_unify.py`): `unify={"lon","lat","res"}` (nctoolkit `to_latlon`) or `{"baseline": name}`,
   either with an optional `"regrid"` (`sim_unify.METHODS`: bil, nn, dis, con; kept in the dict only when given, bilinear if not;
   `sim_unify.METHODS` is the one list, `grid_align` uses it) (`regrid`, the baseline itself untouched;
+  **every grid is given a finite missing value before it is regridded** (`surface.finite_missing`: CDO 2.4.1 regrids nothing from
+  a field with missing cells whose missing value is NaN, as FVCOM output on a grid has, 2026-12-23), and
   **every grid is cropped before it is regridded** to the target's extent a degree wider each way, `PAD`: `sim_unify.padded_box`, None for
   a target round the globe or across the dateline, and `crop_to`, which leaves the dataset as it was if CDO cannot crop it, so cropping only
   ever saves time; the baseline's box is kept by `prepare` in `box_path` JSON; `domain_mask.mask_gridded` crops to the mask's extent too, but

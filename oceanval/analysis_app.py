@@ -44,7 +44,6 @@ from oceanval import (
     model_types,
     model_check,
     recipes_gui,
-    history_forms,
     sim_compare_forms,
     time_stamps,
 )
@@ -56,8 +55,8 @@ CHECK_ID = "analyze"
 # the action of the Compare simulations steps (see oceanval.sim_compare_app), which
 # end in this module's options step
 SIMCOMPARE = "simcompare"
-# the last page's boxes: where the output is saved, and whether to add it to the history (its name too)
-OUTPUT_BOXES = ("out_dir", "out", "out_typed", "replace_analysis", "add_to_history", "work_name", "overwrite_history")
+# the last page's boxes: where the output is saved
+OUTPUT_BOXES = ("out_dir", "out", "out_typed", "replace_analysis")
 
 KINDS = ("climatology", "phenology", "long_term", "seasonal", "map_changes", "transects")
 # the phytoplankton community composition (see oceanval.analysis_community): a pop-out of its own, not of each variable
@@ -905,11 +904,6 @@ class AnalyzeSteps:
                     "errors": errors,
                     "error": "Where the output is saved needs putting right.",
                 }
-            # the work in the history that this run replaces goes from it
-            if not save:
-                history_forms.forget_overwritten(
-                    history_forms.SIMCOMPARE if self.action == SIMCOMPARE else history_forms.ANALYSIS,
-                    paths["out_dir"])
             if self.action == SIMCOMPARE:
                 self.sc_paths = paths
                 reply, run = self.simcompare_run(
@@ -939,7 +933,6 @@ class AnalyzeSteps:
                     chosen["transects"],
                     chosen["map_changes"]["rows"] if chosen["map_changes"] else None,
                     times_index=times_index,
-                    history_name=paths.get("history_name"),
                     community=chosen[COMMUNITY],
                 )
                 script = _path(self.analyze_setup["out"], self.cwd)

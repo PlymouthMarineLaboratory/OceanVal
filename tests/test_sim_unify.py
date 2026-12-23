@@ -192,6 +192,37 @@ class TestBox:
         assert np.isnan(a[:, 1, 2]).all()
         assert np.isfinite(a[:, 2, 1]).all()
 
+    @pytest.mark.parametrize("method", ["bil", "nn"])
+    def test_a_missing_value_of_nan_regrids_as_a_finite_one_does(self, tmp_path, method):
+        """CDO 2.4.1 regrids nothing from a field with missing cells whose missing value is NaN, as
+        FVCOM output regridded by OceanVal and files xarray wrote have (CDO 2.5 is right): the field
+        is given a finite missing value first (surface.finite_missing)."""
+        import nctoolkit as nc
+
+        lon, lat = np.arange(-5.0, -2.9, 0.25), np.arange(49.0, 51.1, 0.25)
+        values = np.add.outer(lat * 0.3, lon * 0.2).astype("f4")[np.newaxis]
+        # the field covers only part of its grid, as FVCOM output put on a grid does
+        values[:, :4, :] = np.nan
+        values[:, :, :3] = np.nan
+        data = xr.Dataset(
+            {"temp": (("time", "lat", "lon"), values)},
+            coords={"time": [np.datetime64("2000-01-01")], "lat": lat, "lon": lon},
+        )
+        data.lon.attrs.update(units="degrees_east", standard_name="longitude")
+        data.lat.attrs.update(units="degrees_north", standard_name="latitude")
+        found = {}
+        for name, fill in (("nan", np.float32(np.nan)), ("finite", np.float32(-1e20))):
+            path = str(tmp_path / f"field_{name}.nc")
+            data.to_netcdf(path, encoding={"temp": {"_FillValue": fill}})
+            unify = sim_unify.check_unify({"lon": [-5, -3], "lat": [49, 51], "res": 0.5, "regrid": method}, ["A"])
+            ds = sim_unify.apply(
+                nc.open_data(path, checks=False), sim_unify.row_unify(unify, str(tmp_path / name), "A"), "temp",
+                "surface", masked=False,
+            )
+            found[name] = ds.to_xarray()["temp"].values
+        assert np.isfinite(found["finite"]).sum() > 0
+        assert np.array_equal(found["nan"], found["finite"], equal_nan=True)
+
 
 def lonlat_field(lon, lat, name="temp"):
     """A dataset of one time of a smooth field on a lon-lat grid."""

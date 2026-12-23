@@ -57,8 +57,8 @@ marked with a bold red box around it while it is still empty** (the user's conve
 
 - A box or fieldset that must be given: `OceanValGUI.syncRequired` (`gui.js`) outlines it in 4px `--red` (`is-needed`), and the
   "Required" tag is hidden (`.own-req`). Mark a new required box with a `.g-label.is-required` + `.own-req` tag, or `data-check-needed`.
-- A required question whose answer is a Yes/No (e.g. "Do you want to add this … to your OceanVal history?"): its row gets
-  `needs-answer` until it is answered, boxed in 3px `--red` with a bold red label (`.history-question.needs-answer` in `gui.css`).
+- A required question whose answer is a Yes/No (e.g. "Do you want the report to contain code to reproduce figures?"): its row gets
+  `needs-answer` until it is answered, boxed in 3px `--red` with a bold red label (`.yes-no-question.needs-answer` in `gui.css`).
 
 - A tick that must be given (e.g. "confirm what is done with these matchups", "replace the analysis files"): put `data-check-needed`
   on the checkbox; while it is unticked and visible `syncRequired` marks it `is-needed`, and `.tick-label:has(input.tick.is-needed)`
@@ -171,7 +171,7 @@ Rules that apply across the code:
 2. **Import nctoolkit through `oceanval/quiet_nc.py`** (`from oceanval.quiet_nc import nc`).
 3. **Ask every question through `oceanval/prompts.py`** (`ask`, `interactive`, `answered_by`). Never call `input()` or `isatty()` directly.
 4. **Never `.load()` or read the whole values of a model file.** Model output is processed by nctoolkit/CDO, which streams it. xarray is for coordinates and small files OceanVal writes itself. The one exception is the simulation monitor's reader (`oceanval/monitor_read.py`, the user's choice, 2026-12-11, for speed): it reads values with h5py, **one time step of one variable at a time, worked on a slab at a time**, and nothing else may read model values that way.
-5. **Before `topvalue`, `bottomvalue` or `vertical_mean`, ask for `surface.finite_missing(ds)`** (`setmissval,1e20`). A NaN missing value breaks CDO 2.4.1 for those operators. A new one must do the same (see [docs/dev/files-and-cdo.md](docs/dev/files-and-cdo.md)).
+5. **Before `topvalue`, `bottomvalue` or `vertical_mean`, ask for `surface.finite_missing(ds)`** (`setmissval,1e20`). A NaN missing value breaks CDO 2.4.1 for those operators, and for regridding (`remapbil`/`remapnn` give nothing from a field with missing cells: `sim_unify._regrid` and `sim_fvcom` ask for it first). A new one must do the same (see [docs/dev/files-and-cdo.md](docs/dev/files-and-cdo.md)).
 6. **Every window read of netCDF holds `oceanval.netcdf_lock.LOCK`.** CDO runs in its own process and needs no lock.
 7. **Every typed box has `autocomplete="oceanval-none"` (never `off`: Chrome ignores it on boxes that look like address fields, e.g. "first") and a name starting `ov-search-` (Safari ignores `autocomplete` and offers the address book unless it takes the box for a search box; `unremembered()` in `gui.js` sets it), and every colour is a token** (`:root` in `data/gui.css`), never hex.
 8. **Every user-visible change needs the three documentation surfaces**, listed below.

@@ -251,9 +251,24 @@ class TestTheSurfaceFromTheFirstLevel:
     def stream(path):
         return {"files": [path], "variables": {"a": {"levels": 3}, "w": {"levels": 1}}}
 
+    @staticmethod
+    def cdo_says_it_takes_the_cache(path, environment=None):
+        """Whether the CDO on the PATH says it reads path with the small cache, asked of CDO itself
+        (CDI_CHUNK_CACHE_INFO, CDI_CACHE_INFO from 2.6 on). CDO 2.5 and later take the cache; 2.4.1
+        ignores it and says nothing."""
+        import subprocess
+
+        if environment is None:
+            environment = {name: str(analysis.CHUNK_CACHE) for name in surface.CACHE_VARIABLES}
+        environment = dict(os.environ, **environment, **{name: "1" for name in surface.CACHE_INFO})
+        out = subprocess.run(["cdo", "-s", "info", path], env=environment, capture_output=True, text=True)
+        return f"chunkCacheSize={analysis.CHUNK_CACHE}" in out.stderr + out.stdout
+
     def test_it_is_used_for_an_uncompressed_axis_positive_down_with_the_surface_at_the_first_level(self, tmp_path):
+        """The small cache too, if the CDO takes one."""
+        path = self.write(str(tmp_path / "f.nc"))
         row = {"model_variable": "a+w"}
-        assert analysis._first_level_is_surface(row, self.stream(self.write(str(tmp_path / "f.nc")))) == (True, "", True)
+        assert analysis._first_level_is_surface(row, self.stream(path)) == (True, "", self.cdo_says_it_takes_the_cache(path))
 
     def test_it_is_used_without_the_small_cache_if_cdo_does_not_take_one(self, tmp_path, monkeypatch):
         from oceanval import surface
@@ -357,14 +372,13 @@ class TestTheSurfaceFromTheFirstLevel:
 
     def test_it_is_set_while_cdo_runs(self, tmp_path):
         """CDO itself gets the small cache: it says so when asked (CDI_CHUNK_CACHE_INFO, CDI_CACHE_INFO from 2.6 on)."""
-        import subprocess
-
         path = self.write(str(tmp_path / "f.nc"))
+        if not self.cdo_says_it_takes_the_cache(path):
+            pytest.skip("this CDO takes no chunk cache (2.4.1 does not; 2.5 and later do)")
         row = {"key": "chl", "name": "chl", "parts": ["a"], "as_missing": None, "surface_fast": True, "surface_small_cache": True}
         with analysis._chunk_cache(row, "surface"):
-            environment = dict(os.environ, **{name: "1" for name in surface.CACHE_INFO})
-            out = subprocess.run(["cdo", "-s", "info", path], env=environment, capture_output=True, text=True)
-        assert f"chunkCacheSize={analysis.CHUNK_CACHE}" in out.stderr + out.stdout
+            # only what the context sets, not what the check above gave CDO
+            assert self.cdo_says_it_takes_the_cache(path, environment={})
 
 
 class TestAMonthAFile:
@@ -960,8 +974,7 @@ class TestForms:
         assert not {"domain", "start", "end", "overwrite", "previous", "out_dir", "out"} & set(arguments)
         paths, errors = analysis_forms.check_output(form, str(tmp_path))
         assert errors == {}
-        assert paths == {"out_dir": str(tmp_path), "out": os.path.join(str(tmp_path), "analysis.py"),
-                         "history_name": None}
+        assert paths == {"out_dir": str(tmp_path), "out": os.path.join(str(tmp_path), "analysis.py")}
 
     def test_what_oceanval_could_fill_in(self, daily):
         rows = analysis_forms.prefill(analysis.streams(daily, 1))

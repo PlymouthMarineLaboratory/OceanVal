@@ -64,7 +64,7 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
 
 ### The data store page and Expand (`oceanval/store_view.py`, `store_expand.py`)
 
-- **View the data store** (Tools & checks' third tile, view `datastore`, `POST /api/data_store_view`, `App.view_data_store`, the user's design, 2026-11-09): every
+- **View the data store** (Tools & checks' second tile, view `datastore`, `POST /api/data_store_view`, `App.view_data_store`, the user's design, 2026-11-09): every
   built-in dataset (`app.BUILTIN_DATASETS`) in **two tables**, "In the data store" (Environmental variable, Data source, Web link, Year, Water-column, lon-lat extent) and
   "Not in the data store" (the years it covers, grey "Covers ..." beside the years held). `store_view.view` only looks (`data_store.pieces`: read-only, nothing written or
   locked). **The extent is read from the stored files themselves** (`_box_of_file`: netCDF lon/lat, ICES csv columns; longitudes above 180 wrapped), never the index's `box`,

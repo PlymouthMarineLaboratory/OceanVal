@@ -143,18 +143,13 @@ the time resolution of each set of files (`_monitor_resolutions`) for the Files 
   command that runs it without the window, the report's link as soon as there is one (`/monitor/<token>/…`,
   `report_root("monitor")`), and a grid (`renderMonitorGrid`): Variable, Files read, Output to, in the order given. The run's status stays `running` while it watches, so closing the browser leaves it going. Stop ends it; the
   finished view says what is kept.
-- **History**: the last page ends with the required Yes/No every piece of work has (`historyQuestion`, prefix `mo`;
-  `history_forms.MONITOR`, the fifth of `user_cache.HISTORY_KINDS`). A Yes becomes `monitor(name=...)`, which keeps the
-  monitor as soon as it has a report, as it never ends by itself. `history_forms.overwritten` is always empty for a
-  monitor: started again in the same directory it carries on, so nothing is replaced and nothing is asked. View previous
-  work has a fifth tile, **Simulation monitors** (`#history-monitor`), laid out three across then two.
 
 ## Tests
 
 `tests/test_monitor_times.py` (the times, in any calendar, in order, kept once), `tests/test_monitor_read.py` (the numbers against numpy/xarray, missing values, sums, netCDF-3, GETM-like files, slabs,
 memory), `tests/test_monitor.py` (the cache, nothing read twice, files
 still being written, the loop, being stopped, workers and memory), `tests/test_monitor_report.py` (the figures, a built
-report that judges nothing, bringing it up to date), `tests/test_monitor_forms.py` (the boxes, the Files lists, the history question, the
+report that judges nothing, bringing it up to date), `tests/test_monitor_forms.py` (the boxes, the Files lists, the
 script), `tests/test_monitor_app.py` (the window's steps over HTTP; one run from the window through to Stop, which is
 the only test that runs the script; and browser tests of the pages, whose run is a `Run` that is never started and is
 told the monitor's news by hand), `tests/test_model_expr.py::TestItKeepsNothing`.

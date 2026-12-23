@@ -4,8 +4,8 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
 
 ### The compatibility check (`oceanval/compat_check.py`)
 
-- **There is no page of its own any more** (removed 2026-11-09: the output step's per-pattern checks, `pattern_checks.py`, do the job). Tools & info has five tiles
-  (`#view-help`: bank, data store, Preferences, About, previous work; three across, then two centred). `compat_check` is the engine `pattern_checks` runs for each file pattern.
+- **There is no page of its own any more** (removed 2026-11-09: the output step's per-pattern checks, `pattern_checks.py`, do the job). Tools & info has four tiles
+  (`#view-help`: bank, data store, Preferences, About; two by two). `compat_check` is the engine `pattern_checks` runs for each file pattern.
 - A grid of six questions per file, each with a turning circle (`gridMark`, the matchup grid's marks plus `warning`; `COMPAT_MARKS` in the page), then a tick,
   a warning or a cross, and a message under it. `compat_check.ROWS`: `cdo` (`cdo sinfo` runs and finds a variable on a grid; a crash is
   `cdo_check`'s wording), `regrid` (the first time step at the surface, to 360x180 by `bil` and `nn`; one failing is a warning, with

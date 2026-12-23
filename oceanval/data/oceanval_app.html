@@ -50,7 +50,6 @@
   .choice__icon[data-icon="datastore"] { color: var(--icon-blue); }
   .choice__icon[data-icon="preferences"] { color: var(--icon-indigo); }
   .choice__icon[data-icon="about"] { color: var(--icon-cyan); }
-  .choice__icon[data-icon="history"] { color: var(--icon-gold); }
   .choice__icon[data-icon="validateexisting"] { color: var(--icon-green); }
   .choice__icon[data-icon="matchvalidate"] { color: var(--icon-orange); }
   .choice__icon[data-icon="match"] { color: var(--icon-pink); }
@@ -928,12 +927,6 @@
   #view-help .choices.is-four .choice__text { font-size: calc(22px - 1pt); }
   #view-home .choices.is-four .choice__text { font-size: calc(18.72px - 1pt); }
 
-  /* Tools & info has five tiles: three across, then two centred under them (6 half-columns, each tile two wide) */
-  #view-help .choices.is-four { grid-template-columns: repeat(6, minmax(0, 1fr)); max-width: 1238.4px; }
-  #view-help .choices.is-four .choice { grid-column: span 2; }
-  #view-help .choices.is-four .choice:nth-child(4) { grid-column: 2 / span 2; }
-  #view-help .choices.is-four .choice { min-height: 300px; padding: 36px 32px; }
-  #view-help .choices.is-four .choice__title { font-size: calc(28px - 1pt); }
   /* the landing page: View simulation output is a single tile on the left, the other four two by two on its right (three columns; the single tile spans both rows) */
   #view-home .choices.is-side { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 1600px; }
   #view-home .choices.is-side .choice:first-child { grid-row: 1 / span 2; justify-content: center; }
@@ -946,19 +939,6 @@
   .matchup-grid.is-monitor th.is-date, .matchup-grid.is-monitor td.is-date { width: 150px; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .matchup-grid.is-monitor td.matchup-grid__title { white-space: nowrap; }
   .matchup-grid__reading { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
-  /* View previous work: its menu is styled like Tools & checks', five tiles: three across, then two centred under them */
-  #view-previous-work .choices.is-five { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; max-width: 1238.4px; margin: 0 auto; gap: 36px; justify-content: center; }
-  #view-previous-work .choices.is-five .choice { grid-column: span 2; max-width: none; aspect-ratio: auto; min-height: 250px; padding: 36px 32px; gap: 16px; justify-content: center; }
-  #view-previous-work .choices.is-five .choice:nth-child(4) { grid-column: 2 / span 2; }
-  #view-previous-work .choices.is-five .choice__title { font-size: calc(28px - 1pt); }
-  #view-previous-work .choices.is-five .choice__text { font-size: 18px; color: var(--muted); }
-  #view-previous-work .choices.is-five .choice__icon svg { width: 32px; height: 32px; }
-  .history td a { font-weight: 600; }
-  .history td.history__saved { color: var(--muted); white-space: nowrap; }
-  .history__note { color: var(--muted); margin: 12px 2px 0; }
-  .history__bar { margin: 0 0 8px; text-align: right; }
-  /* the report fills the window below the header, so Back and Restart stay in sight */
-  .history__frame { display: block; width: 100%; height: calc(100vh - var(--masthead-h, 80px) - 120px); min-height: 480px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fff; }
 
   /* ---- View simulation output (see oceanval.viewer_app) ---- */
   /* reading the files */
@@ -1631,7 +1611,7 @@
       <button type="button" class="choice" data-action="help" id="home-help">
         <span class="choice__icon" data-icon="help"></span>
         <span class="choice__title">Tools &amp; info</span>
-        <span class="choice__text">Simulation bank&nbsp;| Previous work&nbsp;| Preferences&nbsp;| About</span>
+        <span class="choice__text">Simulation bank&nbsp;| Data store&nbsp;| Preferences&nbsp;| About</span>
       </button>
     </div>
   </section>
@@ -1783,60 +1763,7 @@
         <span class="choice__icon" data-icon="about"></span>
         <span class="choice__title">About OceanVal</span>
       </button>
-      <button type="button" class="choice" data-action="previous_work" id="help-history">
-        <span class="choice__icon" data-icon="history"></span>
-        <span class="choice__title">View previous work</span>
-      </button>
     </div>
-  </section>
-
-  <!-- View previous work: the five kinds of work, then a list of one kind, then a report in the window -->
-  <section id="view-previous-work" hidden>
-    <p class="lede">The work you chose to add to your OceanVal history. Choose the kind of work to see it.</p>
-    <div class="choices is-five">
-      <button type="button" class="choice" data-kind="analysis" id="history-analysis">
-        <span class="choice__icon" data-icon="analyze"></span>
-        <span class="choice__title">Analyses of one simulation</span>
-        <span class="choice__text" id="history-count-analysis"></span>
-      </button>
-      <button type="button" class="choice" data-kind="simcompare" id="history-simcompare">
-        <span class="choice__icon" data-icon="simcompare"></span>
-        <span class="choice__title">Comparisons of simulations</span>
-        <span class="choice__text" id="history-count-simcompare"></span>
-      </button>
-      <button type="button" class="choice" data-kind="validation" id="history-validation">
-        <span class="choice__icon" data-icon="report"></span>
-        <span class="choice__title">Validations</span>
-        <span class="choice__text" id="history-count-validation"></span>
-      </button>
-      <button type="button" class="choice" data-kind="comparison" id="history-comparison">
-        <span class="choice__icon" data-icon="validateexisting"></span>
-        <span class="choice__title">Comparisons of validations</span>
-        <span class="choice__text" id="history-count-comparison"></span>
-      </button>
-      <button type="button" class="choice" data-kind="monitor" id="history-monitor">
-        <span class="choice__icon" data-icon="monitor"></span>
-        <span class="choice__title">Simulation monitors</span>
-        <span class="choice__text" id="history-count-monitor"></span>
-      </button>
-    </div>
-  </section>
-
-  <section id="view-previous-list" hidden>
-    <p class="lede" id="history-lede"></p>
-    <div class="card bank history">
-      <table aria-label="Previous work">
-        <thead><tr><th>Name</th><th>Saved</th><th aria-label="Remove from the history"></th></tr></thead>
-        <tbody id="history-rows"></tbody>
-      </table>
-      <p class="bank__empty" id="history-empty" hidden></p>
-    </div>
-    <p class="history__note">Removing work here only takes it out of OceanVal's history. No files are deleted.</p>
-  </section>
-
-  <section id="view-previous-report" hidden>
-    <p class="history__bar"><a class="link" id="history-open-tab" target="_blank" rel="noopener">Open in a new tab</a></p>
-    <iframe class="history__frame" id="history-frame" title="Report" sandbox="allow-scripts allow-popups allow-downloads"></iframe>
   </section>
 
   <section id="view-start" hidden>
@@ -2215,8 +2142,8 @@
         <div class="g-row"><label class="g-label" for="v-out_dir">Which directory do you want to build the report in?</label><div class="path-field"><input class="s-input is-mono" id="v-out_dir" list="v-out_dir-folders" spellcheck="false" autocapitalize="off" autocomplete="oceanval-none"><button type="button" class="btn btn--ghost btn--field" data-browse="v-out_dir">Browse…</button></div><datalist id="v-out_dir-folders"></datalist></div>
         <p class="group__msg" id="vm-out_dir"></p>
       </fieldset>
-      <!-- before anything is matched up, the form is two pages (data-part, see renderReportPage): the three required
-           questions (the cores, the history, the figure code: .part-required), then the rest (.part-rest) -->
+      <!-- before anything is matched up, the form is two pages (data-part, see renderReportPage): the two required
+           questions (the cores, the figure code: .part-required), then the rest (.part-rest) -->
       <!-- matchup's, before anything is matched up (see oceanval.app.check_cores) -->
       <fieldset class="group form__wide cores-field part-required" id="v-group-cores" hidden>
         <div class="g-row"><label class="g-label is-required" for="v-cores">How many cores do you want to use? <span class="own-req">Required</span></label><select class="s-select" id="v-cores"><option value="">Choose the number of cores</option></select></div>
@@ -2233,8 +2160,6 @@
         </div>
         <p class="group__msg" id="vm-missing"></p>
       </fieldset>
-      <!-- whether to add the report to the user's history (see oceanval.history_forms) -->
-      <fieldset class="group form__wide part-required" id="v-history-group"></fieldset>
       <!-- whether each figure has a button that copies the code that draws it (validate's figure_code) -->
       <fieldset class="group form__wide part-required" id="v-code-group"></fieldset>
       <!-- the options, shown once there are matchups to validate, and only those for the matchups ticked -->
@@ -2486,8 +2411,6 @@
       </fieldset>
       <!-- whether each figure has a button that copies the code that draws it (compare's figure_code) -->
       <fieldset class="group form__wide" id="c-code-group"></fieldset>
-      <!-- whether to add the comparison to the user's history (see oceanval.history_forms) -->
-      <fieldset class="group form__wide" id="c-history-group"></fieldset>
       <button type="submit" hidden></button>
     </form>
   </section>
@@ -2682,7 +2605,6 @@
     </div>
     <div id="ao-page-3" hidden>
     <p class="lede" id="ao-save-lede">Choose where to save the analysis</p>
-    <fieldset class="group analyze-area" id="ao-history-group"></fieldset>
     <fieldset class="group analyze-area" id="ao-out-group">
       <div class="g-row"><label class="g-label" for="ao-out_dir">Directory</label><div class="path-field"><input class="s-input is-mono" id="ao-out_dir" list="ao-out_dir-folders" spellcheck="false" autocapitalize="off" autocomplete="oceanval-none"><button type="button" class="btn btn--ghost btn--field" data-browse="ao-out_dir">Browse…</button></div><datalist id="ao-out_dir-folders"></datalist></div>
       <p class="group__msg" id="ao-m-out_dir"></p>
@@ -2752,7 +2674,6 @@
       <p class="group__intro">This script runs the monitor. The window runs it for you; run it yourself from a terminal to keep the monitor going without the window.</p>
       <p class="group__msg" id="mo-m-out"></p>
     </fieldset>
-    <fieldset class="group analyze-area" id="mo-history-group"></fieldset>
   </section>
 
   <section id="view-simcompare-sims" hidden>
@@ -3086,20 +3007,6 @@
     <div class="done__icon" id="done-icon"></div>
     <h2 id="done-title" tabindex="-1"></h2>
     <p id="done-text"></p>
-  </div>
-</div>
-
-<!-- asked when a run would replace work that is in the user's history (see oceanval.history_forms) -->
-<div class="picker" id="history-overwrite" hidden>
-  <div class="picker__card picker__card--narrow" role="dialog" aria-modal="true" aria-labelledby="history-overwrite-title" aria-describedby="history-overwrite-text">
-    <div class="picker__head">
-      <h2 id="history-overwrite-title">Replace work in your history?</h2>
-    </div>
-    <p class="bank-info__count" id="history-overwrite-text"></p>
-    <div class="picker__foot">
-      <button type="button" class="btn btn--ghost" id="history-overwrite-cancel">Cancel</button>
-      <button type="button" class="btn btn--primary" id="history-overwrite-confirm">Replace it</button>
-    </div>
   </div>
 </div>
 
@@ -3621,7 +3528,6 @@
     help: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.5 2.5 0 1 1 3.9 2.1c-.9.6-1.4 1.1-1.4 2.2"/><path d="M12 17.2v.1"/></svg>',
     preferences: OceanValGUI.COG,
     about: OceanValGUI.ICONS.info,
-    history: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3 4.5v4h4"/><path d="M12 7.5V12l3 2"/></svg>',
   };
   document.querySelectorAll("[data-icon]").forEach((node) => { node.innerHTML = PICTURES[node.dataset.icon]; });
 
@@ -3735,9 +3641,6 @@
       case "help": return "";  // the tiles speak for themselves
       case "bank": return "Simulation bank";
       case "datastore": return "View the data store";
-      case "previous_work": return "View previous work";
-      case "previous_list": return HISTORY_WORDS[state.previous && state.previous.kind] || "Previous work";
-      case "previous_report": return state.previous && state.previous.viewing ? state.previous.viewing.name : "Previous work";
       case "preferences": return "Preferences";
       case "about": return "About OceanVal";
       case "setup": return "";
@@ -3842,8 +3745,7 @@
     if (view === "start" || view === "analyze_menu" || view === "model_type") {
       // to the landing page, or the step before
       actions.push(backTo(() => post("api/back")));
-    } else if (view === "help" || view === "bank" || view === "preferences" || view === "about" || view === "datastore"
-      || view === "previous_work" || view === "previous_list" || view === "previous_report") {
+    } else if (view === "help" || view === "bank" || view === "preferences" || view === "about" || view === "datastore") {
       // to the landing page, or back to Tools & checks
       actions.push(backTo(() => post("api/back")));
     } else if (view === "setup") {
@@ -5467,7 +5369,7 @@
   }
   // ---- the views ----
   const VIEWS = { home: "view-home", start: "view-start", model_type: "view-model-type",
-    analyze_menu: "view-analyze-menu", bank: "view-bank", previous_work: "view-previous-work", previous_list: "view-previous-list", previous_report: "view-previous-report", preferences: "view-preferences", about: "view-about", datastore: "view-datastore", help: "view-help",
+    analyze_menu: "view-analyze-menu", bank: "view-bank", preferences: "view-preferences", about: "view-about", datastore: "view-datastore", help: "view-help",
     analyze_variables: "view-analyze-variables", analyze_files: "view-analyze-files", analyze_options: "view-analyze-options",
     monitor_variables: "view-monitor-variables", monitor_options: "view-monitor-options",
     simcompare_sims: "view-simcompare-sims", simcompare_variables: "view-simcompare-variables", simcompare_units: "view-simcompare-units", simcompare_files: "view-simcompare-files", simcompare_grids: "view-simcompare-grids", setup: "view-setup", validate: "view-validate", compare: "view-compare",
@@ -5675,7 +5577,6 @@
     renderServerTrouble();
     renderCdoFailed();
     if (state.view === "bank") renderBank();
-    if (state.view.startsWith("previous_")) renderPrevious();
     renderBankExtract();
     renderStoreJobs();
     bankLists.forEach((again) => again());
@@ -5938,7 +5839,7 @@
 
   // ---- whether the report has code to reproduce its figures (validate's and compare's figure_code) ----
   // A Yes/No with nothing chosen to start, which must be answered (app.check_figure_code_box): until it is,
-  // its row is boxed in red (see .history-question.needs-answer). host is an empty fieldset; prefix makes
+  // its row is boxed in red (see .yes-no-question.needs-answer). host is an empty fieldset; prefix makes
   // the ids (`<prefix>-code-yes`, `<prefix>-code-no`, `<prefix>-code-msg`).
   function figureCodeQuestion(host, prefix, onChange) {
     const question = `${prefix}-code-question`;
@@ -5946,7 +5847,7 @@
       el("input", { type: "radio", name: `${prefix}-code`, value, id: `${prefix}-code-${value}` }), text);
     const yes = radio("yes", "Yes");
     const no = radio("no", "No");
-    const questionRow = el("div", { class: "g-row history-question", id: `${prefix}-code-row` },
+    const questionRow = el("div", { class: "g-row yes-no-question", id: `${prefix}-code-row` },
       el("span", { class: "g-label", id: question }, "Do you want the report to contain code to reproduce figures?"),
       el("div", { class: "analyze-code", role: "radiogroup", "aria-labelledby": question }, yes, no));
     host.append(el("legend", {}, "Figure code"), questionRow,
@@ -5971,69 +5872,6 @@
       },
     };
     for (const input of [yes, no]) input.querySelector("input").addEventListener("change", () => { api.sync(); api.show({}); onChange(); });
-    api.sync();
-    return api;
-  }
-
-  // ---- whether to add the work to the user's OceanVal history, and the name to give it ----
-  // The same two questions end Analyze, Compare simulations, Validate and Compare validations (see
-  // oceanval.history_forms): a Yes/No with nothing chosen to start, and, for Yes, a name. host is an empty
-  // fieldset; prefix makes the ids (`<prefix>-history-yes`, `<prefix>-work_name`, `<prefix>-m-work_name`).
-  function historyQuestion(host, prefix, onChange) {
-    const group = host;
-    const question = `${prefix}-history-question`;
-    const radio = (value, text) => el("label", { class: "ptr-mode" },
-      el("input", { type: "radio", name: `${prefix}-history`, value, id: `${prefix}-history-${value}` }), text);
-    const name = el("input", { class: "s-input", id: `${prefix}-work_name`, spellcheck: "false", autocomplete: "oceanval-none", maxlength: "80", placeholder: "e.g. Baseline run" });
-    const nameRow = el("div", { class: "g-row", id: `${prefix}-row-work_name`, hidden: true },
-      el("label", { class: "g-label is-required", for: `${prefix}-work_name` }, "Name ", el("span", { class: "own-req" }, "Required")), name);
-    const yes = radio("yes", "Yes");
-    const no = radio("no", "No");
-    const help = el("p", { class: "group__intro analyze-code__help" },
-      "With Yes, it is listed under Tools & info > View previous work, with a link to open its report. Removing it from there never deletes any files.");
-    // the question is required: until Yes or No is chosen, its row is boxed in red (see .history-question.needs-answer)
-    const questionRow = el("div", { class: "g-row history-question" }, el("span", { class: "g-label", id: question }, ""),
-        el("div", { class: "analyze-code", role: "radiogroup", "aria-labelledby": question }, yes, no));
-    group.append(el("legend", {}, "History"),
-      questionRow,
-      help, nameRow, el("p", { class: "group__msg", id: `${prefix}-m-work_name` }));
-    const answer = () => (yes.querySelector("input").checked ? "yes" : no.querySelector("input").checked ? "no" : "");
-    const api = {
-      words: "analysis",
-      read: () => ({ add_to_history: answer(), work_name: name.value }),
-      // what is wrong, as far as the page can tell
-      problems() {
-        const found = {};
-        if (!answer()) found.add_to_history = "";
-        else if (answer() === "yes" && !name.value.trim()) found.work_name = "";
-        return found;
-      },
-      // the reasons the server gave, shown under the boxes
-      show(errors) {
-        const text = (errors || {}).work_name || (errors || {}).add_to_history || "";
-        message(`${prefix}-m-work_name`, text ? [line(text, "error")] : [], Boolean(text));
-        name.classList.toggle("is-invalid", Boolean((errors || {}).work_name));
-      },
-      fill(form) {
-        yes.querySelector("input").checked = (form || {}).add_to_history === "yes";
-        no.querySelector("input").checked = (form || {}).add_to_history === "no";
-        name.value = (form || {}).work_name || "";
-        api.sync();
-      },
-      sync() {
-        nameRow.hidden = answer() !== "yes";
-        questionRow.classList.toggle("needs-answer", !answer());
-      },
-      setWords(words) {
-        api.words = words;
-        $(question).textContent = `Do you want to add this ${words} to your OceanVal history?`;
-      },
-    };
-    const changed = () => { api.sync(); api.show({}); onChange(); };
-    yes.querySelector("input").addEventListener("change", changed);
-    no.querySelector("input").addEventListener("change", changed);
-    name.addEventListener("input", changed);
-    api.setWords("analysis");
     api.sync();
     return api;
   }
@@ -7228,16 +7066,8 @@
   const monitorOptions = { filled: false, busy: false, errors: {}, probe: null, timer: null, number: 0, typed: false, missingTyped: false };
 
   function readMonitorOptions() {
-    return { ...Object.fromEntries(MONITOR_BOXES.map((name) => [name, $(`mo-${name}`).value])), ...monitorHistory.read() };
+    return Object.fromEntries(MONITOR_BOXES.map((name) => [name, $(`mo-${name}`).value]));
   }
-
-  // whether to add the monitor to the history: a required Yes or No, with a name for a Yes
-  const monitorHistory = historyQuestion($("mo-history-group"), "mo", () => {
-    delete monitorOptions.errors.add_to_history;
-    delete monitorOptions.errors.work_name;
-    refreshMonitorOptions();
-  });
-  monitorHistory.setWords("monitor");
 
   // filled once from what the server holds, so that going back and on keeps what was typed
   function fillMonitorOptions() {
@@ -7248,7 +7078,6 @@
     if (kept.cores && !wanted.includes(kept.cores)) wanted.push(kept.cores);
     cores.replaceChildren(cores.options[0], ...wanted.map((number) => el("option", { value: number, text: number })));
     for (const name of MONITOR_BOXES) $(`mo-${name}`).value = kept[name] || "";
-    monitorHistory.fill(kept);
     $("mo-out_dir").placeholder = state.cwd;
     Object.assign(monitorOptions, { filled: true, busy: false, errors: {}, probe: null, typed: false, missingTyped: false });
     askMonitorProbe(0);
@@ -7283,7 +7112,6 @@
     else if (!(Number(minutes) > 0) || Number(minutes) > 1440) errors.minutes = "Give a number of minutes above 0, and no more than a day's (1440).";
     if (found.out_dir === "file") errors.out_dir = "This is a file, not a directory.";
     if (!$("mo-out").value.trim()) errors.out = errors.out || "";
-    for (const [name, why] of Object.entries(monitorHistory.problems())) errors[name] = errors[name] || why;
     return errors;
   }
 
@@ -7320,7 +7148,6 @@
     if (errors.out) message("mo-m-out", [line(errors.out, "error")], true);
     else if (found.out_exists && monitorOptions.typed) message("mo-m-out", [line("This file already exists, and will be replaced.", "warn")]);
     else message("mo-m-out", []);
-    monitorHistory.show(errors);
     const ready = !Object.keys(errors).length && !monitorOptions.busy && !probing;
     for (const id of ["mo-run", "mo-save"]) if ($(id)) $(id).disabled = !ready;
   }
@@ -7736,15 +7563,8 @@
   const analyzeOutput = { filled: false, probe: null, errors: {}, timer: null, number: 0 };
 
   function readOutput() {
-    return { out_dir: $("ao-out_dir").value, out: $("ao-out").value, out_typed: Boolean(analyzeOutput.typed), replace_analysis: $("ao-replace_analysis").checked, ...analyzeHistory.read() };
+    return { out_dir: $("ao-out_dir").value, out: $("ao-out").value, out_typed: Boolean(analyzeOutput.typed), replace_analysis: $("ao-replace_analysis").checked };
   }
-
-  // whether to add the analysis or comparison to the history, and its name
-  const analyzeHistory = historyQuestion($("ao-history-group"), "ao", () => {
-    delete analyzeOutput.errors.add_to_history;
-    delete analyzeOutput.errors.work_name;
-    refreshOutput();
-  });
 
   // filled once from what the server holds, so that going back and on keeps what was typed
   function fillOutput() {
@@ -7755,8 +7575,6 @@
       $("ao-out").value = kept.out;
       analyzeOutput.typed = Boolean(kept.out_typed);
       $("ao-replace_analysis").checked = Boolean(kept.replace_analysis);
-      analyzeHistory.fill(kept);
-      analyzeHistory.setWords(comparing ? "comparison" : "analysis");
       $("ao-out_dir").placeholder = state.cwd;
       $("ao-save-lede").textContent = `Choose where to save the ${comparing ? "comparison" : "analysis"}`;
       $("ao-out-label").textContent = comparing ? "What do you want the comparison script to be called"
@@ -7797,7 +7615,6 @@
     const found = analyzeOutput.probe || {};
     if (found.out_dir === "file") errors.out_dir = "This is a file, not a directory.";
     if (!$("ao-out").value.trim()) errors.out = errors.out || "";
-    Object.assign(errors, analyzeHistory.problems());
     // an analysis (or comparison) in the directory is replaced by this one: the user must tick to say so, and have named it
     if (outputReplaced(found)) {
       if (!$("ao-out_dir").value.trim()) errors.out_dir = nameTheDirectory();
@@ -7824,7 +7641,6 @@
       if (replacing) lines.push(line(`There is ${comparing ? "a comparison" : "an analysis"} here already, from an earlier run. It will be replaced: choose another directory to keep it, or tick below to replace it.`, "warn"));
       message("ao-m-out_dir", lines);
     }
-    analyzeHistory.show(errors);
     $("ao-out_dir").classList.toggle("is-invalid", Boolean(errors.out_dir));
     $("ao-out").classList.toggle("is-invalid", Boolean(errors.out));
     if (errors.out) message("ao-m-out", [line(errors.out, "error")], true);
@@ -9258,23 +9074,15 @@
     await startAnalysis("api/analyze_save_script", "The script could not be saved.");
   }
 
-  async function startAnalysis(url, failure, confirmed = false) {
+  async function startAnalysis(url, failure) {
     $("ao-run").disabled = true;
     $("ao-save").disabled = true;
-    const reply = await post(url, { form: { ...readOutput(), overwrite_history: confirmed } });
+    const reply = await post(url, { form: readOutput() });
     if (!reply.ok) {
       const errors = reply.errors || {};
-      if (errors.overwrite_history !== undefined) {
-        // the work in the history that this replaces: only on the user's say so
-        if (await confirmHistoryOverwrite(errors.overwrite_history, state.action === "simcompare" ? "comparison" : "analysis")) {
-          return startAnalysis(url, failure, true);
-        }
-        updateRun();
-        return;
-      }
       // the page the box with the error is on
-      if (["out_dir", "out", "replace_analysis", "add_to_history", "work_name"].some((name) => errors[name] !== undefined)) {
-        analyzeOutput.errors = { out_dir: errors.out_dir, out: errors.out, replace_analysis: errors.replace_analysis, add_to_history: errors.add_to_history, work_name: errors.work_name };
+      if (["out_dir", "out", "replace_analysis"].some((name) => errors[name] !== undefined)) {
+        analyzeOutput.errors = { out_dir: errors.out_dir, out: errors.out, replace_analysis: errors.replace_analysis };
         for (const name of Object.keys(analyzeOutput.errors)) if (analyzeOutput.errors[name] === undefined) delete analyzeOutput.errors[name];
       } else if (errors.cores || errors.figure_code || errors.missing) {
         analyzePage.number = 2;
@@ -10712,7 +10520,6 @@
     renderDepthBins();
     for (const name of VALIDATE_TEXT) $(`v-${name}`).value = validateForm[name];
     for (const name of VALIDATE_TICKS) $(`v-${name}`).checked = Boolean(validateForm[name]);
-    validateHistory.fill(validateForm);
     validateCode.fill(validateForm);
     // the pages after the options start at the options, with what was chosen on them kept
     validateForm.omit_all = [...(state.validate.form.omit_all || [])];
@@ -10892,15 +10699,6 @@
     delete validateErrors.cores;
     refreshValidate();
   });
-  // whether to add the report to the history, and its name (the server keeps both in the form)
-  const validateHistory = historyQuestion($("v-history-group"), "v", () => {
-    Object.assign(validateForm, validateHistory.read());
-    delete validateErrors.add_to_history;
-    delete validateErrors.work_name;
-    refreshValidate();
-  });
-  validateHistory.setWords("validation");
-  const historyBlocked = () => Object.keys(validateHistory.problems()).length > 0;
   // whether the report has code to reproduce its figures, which must be answered
   const validateCode = figureCodeQuestion($("v-code-group"), "v", () => {
     Object.assign(validateForm, validateCode.read());
@@ -10935,7 +10733,6 @@
       if (problems.length) message(id, problems.map((text) => line(text, "error")), true);
       else message(id, hints[id] || []);
     }
-    validateHistory.show(validateErrors);
     validateCode.show(validateErrors);
     $("v-domain_mask_path").classList.toggle("is-invalid", Boolean(validateErrors.domain_mask_path || reportMask.error()));
     if (validateErrors.domain_mask_path && !reportMask.error()) {
@@ -10946,20 +10743,18 @@
     // there is nothing to build until there are matchups to validate
     const noMatchups = state.view === "validate" && !validateMatchups();
     // the options page waits on its own boxes; the report, on the pages after it too
-    const optionsBlocked = validateBusy || noneTicked || noMatchups || coresMissing() || codeBlocked() || historyBlocked();
+    const optionsBlocked = validateBusy || noneTicked || noMatchups || coresMissing() || codeBlocked();
     const blocked = optionsBlocked || transect.blocked || depthBlocked;
     const why = noMatchups ? (matchupsFound ? matchupsFound.error : "Looking for the matchups…")
       : coresMissing() ? "Choose the number of cores"
       : noneTicked ? NONE_TICKED
       : codeBlocked() ? "Say whether the report should have code to reproduce its figures"
-      : historyBlocked() ? (validateHistory.read().add_to_history ? "Name the validation to add it to your history" : "Say whether to add this validation to your history")
       : transect.blocked || depthBlocked ? "Fix what is marked in red first" : "";
     const maskWhy = maskBlocked() ? "Give a domain mask file that can be used, or answer No" : "";
     // the page of the required questions waits on those only
-    const requiredBlocked = validateBusy || coresMissing() || codeBlocked() || historyBlocked();
+    const requiredBlocked = validateBusy || coresMissing() || codeBlocked();
     const requiredWhy = coresMissing() ? "Choose the number of cores"
       : codeBlocked() ? "Say whether the report should have code to reproduce its figures"
-      : historyBlocked() ? (validateHistory.read().add_to_history ? "Name the validation to add it to your history" : "Say whether to add this validation to your history")
       : "";
     // Continue: from the options, as the report would be built; from a question, once it is answered
     const next = $("v-next");
@@ -10995,7 +10790,7 @@
 
   async function submitValidate() {
     // Enter in a box sends the form too, past the disabled button
-    if (validateBusy || coresMissing() || codeBlocked() || historyBlocked()) return;
+    if (validateBusy || coresMissing() || codeBlocked()) return;
     // Enter on the required questions goes on to the rest of the options
     if (reportPageNow().kind === "required") {
       reportTo(reportPage.index + 1);
@@ -11014,16 +10809,7 @@
     refreshValidate();
     // the report options of a matchup and validate run, or the report from matchups made earlier
     const path = state.view === "report_options" ? "api/report" : "api/validate";
-    let reply = await post(path, { form: { ...validateForm, overwrite_history: false } });
-    if (!reply.ok && (reply.errors || {}).overwrite_history !== undefined) {
-      if (await confirmHistoryOverwrite(reply.errors.overwrite_history, "validation")) {
-        reply = await post(path, { form: { ...validateForm, overwrite_history: true } });
-      } else {
-        validateBusy = false;
-        refreshValidate();
-        return;
-      }
-    }
+    const reply = await post(path, { form: validateForm });
     validateBusy = false;
     refreshValidate();
     if (!reply.ok) reportErrors(reply);
@@ -11031,7 +10817,7 @@
 
   // stops before anything is matched up, keeping the script with the report options as they are
   async function submitSaveScript() {
-    if (validateBusy || transectsCheck().blocked || depthCheck().problems.length || coresMissing() || codeBlocked() || historyBlocked()) return;
+    if (validateBusy || transectsCheck().blocked || depthCheck().problems.length || coresMissing() || codeBlocked()) return;
     if (!onLastReportPage()) return;
     const ticked = tickedMatchups();
     if (ticked && !ticked.length) return;
@@ -11051,7 +10837,7 @@
     const first = Object.keys(validateErrors)[0];
     // the maps at depth have a page of their own
     const own = { map_depths: "map_depths", depth_bins: "depth_bins", transects: "transects" }[first];
-    const required = ["cores", "figure_code", "add_to_history", "work_name"].includes(first) && coresAsked() ? "required" : null;
+    const required = ["cores", "figure_code"].includes(first) && coresAsked() ? "required" : null;
     if (own || required) reportPage.index = Math.max(0, reportPages().findIndex((page) => page.kind === (own || required)));
     else if (first && !REPORT_PAGE_ERRORS.includes(first)) {
       reportPage.index = Math.max(0, reportPages().findIndex((page) => page.kind === "options"));
@@ -11510,7 +11296,7 @@
   function reportPages() {
     // after the options, the pages of the options only some matchups take: the depth bins (point data through the
     // water column), the maps at depth (gridded through the water column) and the transects (gridded)
-    // before anything is matched up, the three required questions (cores, history, figure code) come first, on a page
+    // before anything is matched up, the two required questions (cores, figure code) come first, on a page
     // of their own
     const pages = [
       ...(coresAsked() ? [{ kind: "required" }] : []),
@@ -11766,14 +11552,6 @@
   let compareErrors = {};
   let compareBusy = false;
 
-  // whether to add the comparison to the history, and its name
-  const compareHistory = historyQuestion($("c-history-group"), "c", () => {
-    Object.assign(compareForm, compareHistory.read());
-    delete compareErrors.add_to_history;
-    delete compareErrors.work_name;
-    refreshCompare();
-  });
-  compareHistory.setWords("comparison of validations");
   // whether the comparison has code to reproduce its figures, which must be answered
   const compareCode = figureCodeQuestion($("c-code-group"), "c", () => {
     Object.assign(compareForm, compareCode.read());
@@ -11784,7 +11562,6 @@
   function fillCompare() {
     Object.assign(compareForm, state.compare.form);
     for (const name of COMPARE_TEXT) $(`c-${name}`).value = compareForm[name];
-    compareHistory.fill(compareForm);
     compareCode.fill(compareForm);
     $("c-out_dir").placeholder = state.cwd;
     compareErrors = {};
@@ -11825,35 +11602,23 @@
     $("c-out_dir").classList.toggle("is-invalid", Boolean(compareErrors.out_dir));
     if (compareErrors.out_dir) message("cm-out_dir", [line(compareErrors.out_dir, "error")], true);
     else message("cm-out_dir", [line("The comparison is built in oceanval_comparison, inside this directory. Empty: the directory you started oceanval in.")]);
-    compareHistory.show(compareErrors);
     compareCode.show(compareErrors);
-    // compare needs two simulations, and the figure code and history questions answered
+    // compare needs two simulations, and the figure code question answered
     const go = $("compare");
     if (go) {
       const few = filledRows() < 2;
-      const unanswered = Object.keys(compareHistory.problems()).length > 0;
-      go.disabled = compareBusy || few || !compareCode.answered() || unanswered;
+      go.disabled = compareBusy || few || !compareCode.answered();
       go.title = few ? "Fill in at least two simulations"
-        : !compareCode.answered() ? "Say whether the report should have code to reproduce its figures"
-        : unanswered ? (compareHistory.read().add_to_history ? "Name the comparison to add it to your history" : "Say whether to add this comparison to your history") : "";
+        : !compareCode.answered() ? "Say whether the report should have code to reproduce its figures" : "";
     }
   }
 
   async function submitCompare() {
     // Enter in a box sends the form too, past the disabled button
-    if (compareBusy || filledRows() < 2 || !compareCode.answered() || Object.keys(compareHistory.problems()).length) return;
+    if (compareBusy || filledRows() < 2 || !compareCode.answered()) return;
     compareBusy = true;
     refreshCompare();
-    let reply = await post("api/compare", { form: { ...compareForm, overwrite_history: false } });
-    if (!reply.ok && (reply.errors || {}).overwrite_history !== undefined) {
-      if (await confirmHistoryOverwrite(reply.errors.overwrite_history, "comparison of validations")) {
-        reply = await post("api/compare", { form: { ...compareForm, overwrite_history: true } });
-      } else {
-        compareBusy = false;
-        refreshCompare();
-        return;
-      }
-    }
+    const reply = await post("api/compare", { form: compareForm });
     compareBusy = false;
     refreshCompare();
     if (!reply.ok) {
@@ -14343,100 +14108,6 @@
     $("info-datasets").replaceChildren(datasetTable(sorted));
     $("info-version").textContent = `Version ${state.oceanval_version}`;
     $("info-logo").src = OceanValGUI.PML_LOGO;
-  }
-
-  // ---- replacing work that is in the history: the server says so (errors.overwrite_history is the name of
-  // the work), and the run only goes on if the user agrees; the old work then goes from the history ----
-  function confirmHistoryOverwrite(name, words) {
-    return new Promise((resolve) => {
-      const dialog = $("history-overwrite");
-      $("history-overwrite-text").textContent = `The ${words} you are about to run will overwrite '${name}', which is in your OceanVal history. If you carry on, '${name}' is removed from your history, and its files are replaced.`;
-      const opener = document.activeElement;
-      const finish = (answer) => {
-        dialog.hidden = true;
-        $("history-overwrite-cancel").onclick = $("history-overwrite-confirm").onclick = null;
-        dialog.onkeydown = null;
-        if (opener && opener.focus) opener.focus();
-        resolve(answer);
-      };
-      $("history-overwrite-cancel").onclick = () => finish(false);
-      $("history-overwrite-confirm").onclick = () => finish(true);
-      dialog.onkeydown = (event) => { if (event.key === "Escape") { event.preventDefault(); finish(false); } };
-      dialog.hidden = false;
-      // keeping the old work is the safe default
-      $("history-overwrite-cancel").focus();
-    });
-  }
-
-  // ---- View previous work: the history of reports the user chose to keep (see oceanval.user_cache) ----
-  const HISTORY_WORDS = {
-    analysis: "Analyses of one simulation",
-    simcompare: "Comparisons of simulations",
-    validation: "Validations",
-    comparison: "Comparisons of validations",
-    monitor: "Simulation monitors",
-  };
-  const HISTORY_NONE = {
-    analysis: "No analyses are in your history yet. When you finish an Analyze run, say you want it added to your history.",
-    simcompare: "No comparisons of simulations are in your history yet. When you finish one, say you want it added to your history.",
-    validation: "No validations are in your history yet. When you finish one, say you want it added to your history.",
-    comparison: "No comparisons of validations are in your history yet. When you finish one, say you want it added to your history.",
-    monitor: "No simulation monitors are in your history yet. When you start one, say you want it added to your history.",
-  };
-
-  for (const tile of document.querySelectorAll("#view-previous-work .choice")) {
-    tile.addEventListener("click", () => post("api/previous_open", { kind: tile.dataset.kind }));
-  }
-
-  // the date the work was added, as the user's computer writes dates
-  function historyDate(text) {
-    const when = new Date(text);
-    return Number.isNaN(when.getTime()) ? "" : when.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-  }
-
-  let previousShown = null;
-  function renderPrevious() {
-    const previous = state.previous || {};
-    if (state.view === "previous_work") {
-      for (const kind of Object.keys(HISTORY_WORDS)) {
-        const count = ((previous.counts || {})[kind]) || 0;
-        $(`history-count-${kind}`).textContent = count ? plural(count, "report") : "Nothing yet";
-      }
-    } else if (state.view === "previous_list") {
-      const entries = previous.entries || [];
-      $("history-lede").textContent = `${HISTORY_WORDS[previous.kind] || ""}: choose a name to see its report here.`;
-      $("history-empty").hidden = entries.length > 0;
-      $("history-empty").textContent = HISTORY_NONE[previous.kind] || "";
-      $("history-rows").replaceChildren(...entries.map((entry) => el("tr", {},
-        el("td", {}, el("a", {
-          class: "link", href: "#", text: entry.name,
-          onclick: async (event) => {
-            event.preventDefault();
-            const reply = await post("api/previous_view", { id: entry.id });
-            if (!reply.ok) toast(reply.error || "Could not open it.");
-          },
-        })),
-        el("td", { class: "history__saved", text: historyDate(entry.added) }),
-        el("td", { class: "bank__remove" }, el("button", {
-          type: "button", class: "analyze-remove", text: "×", title: "Remove from your history (no files are deleted)",
-          "aria-label": `Remove ${entry.name} from your history`,
-          onclick: async () => {
-            const reply = await post("api/previous_remove", { kind: previous.kind, id: entry.id });
-            if (!reply.ok) toast(reply.error || "Could not remove it.");
-          },
-        })))));
-    } else if (state.view === "previous_report") {
-      const viewing = previous.viewing;
-      // the frame is only set again for another report, so it keeps its place while the page redraws
-      const wanted = viewing && viewing.href ? viewing.href : "about:blank";
-      if (previousShown !== wanted) {
-        previousShown = wanted;
-        $("history-frame").src = wanted;
-      }
-      $("history-open-tab").href = wanted;
-      $("history-open-tab").hidden = !viewing;
-    }
-    if (state.view !== "previous_report") previousShown = null;
   }
 
   // ---- the simulation bank: names and directories kept on purpose (see oceanval.user_cache) ----

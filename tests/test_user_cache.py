@@ -58,6 +58,28 @@ def test_what_is_already_in_the_file_is_kept(oceanvalcache, tmp_path):
     assert user_cache.recent_sim_dirs() == [str(tmp_path / "new"), "/old/sim"]
 
 
+def test_the_history_an_older_oceanval_kept_is_read_past_and_kept(oceanvalcache, tmp_path):
+    """OceanVal no longer keeps a history of work (View previous work was taken out, 2026-12-23). A
+    file with the history an older OceanVal kept in it is still used, and the history is left as it is."""
+    history = [{
+        "kind": "analysis", "name": "Baseline", "report": "/old/oceanval_analysis/report.html",
+        "landing": "/old/oceanval_analysis/report.html", "folders": [], "added": "2026-12-01T10:00:00",
+    }]
+    oceanvalcache.write_text(json.dumps({
+        "version": 1,
+        "sim_dirs": [{"path": "/old/sim", "last_used": "2020-01-01T00:00:00"}],
+        "bank": [{"name": "Old run", "path": "/old/sim"}],
+        "history": history,
+    }))
+    assert user_cache.recent_sim_dirs() == ["/old/sim"]
+    assert [entry["name"] for entry in user_cache.bank()] == ["Old run"]
+    assert user_cache.record_sim_dir(str(tmp_path / "new"))
+    assert json.loads(oceanvalcache.read_text())["history"] == history
+    # nor is it checked: a history OceanVal could not have read no longer stops the file being used
+    oceanvalcache.write_text(json.dumps({"version": 1, "sim_dirs": ["/old/sim"], "history": "not a list"}))
+    assert user_cache.recent_sim_dirs() == ["/old/sim"]
+
+
 def test_saving_leaves_no_temporary_files(oceanvalcache, tmp_path):
     user_cache.record_sim_dir(str(tmp_path / "a"))
     assert os.listdir(oceanvalcache.parent) == [".oceanvalcache"]

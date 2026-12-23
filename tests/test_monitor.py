@@ -118,7 +118,8 @@ def run(sim, out, **changes):
 
 
 def kept(folder, key="temperature"):
-    return pd.read_csv(os.path.join(folder, "cache", f"{key}.csv"))
+    # read exactly as written: pandas' default float parser can be a last digit out
+    return pd.read_csv(os.path.join(folder, "cache", f"{key}.csv"), float_precision="round_trip")
 
 
 def expected_row(year, month, day, offset=0.0):
@@ -645,28 +646,6 @@ class TestTheArguments:
     def test_an_interval_that_is_not_a_time(self, sim, tmp_path, interval):
         with pytest.raises(ValueError, match="interval"):
             run(sim, tmp_path / "out", interval=interval)
-
-    def test_a_name_another_monitor_has_in_the_history_is_refused_before_anything_is_read(self, sim, tmp_path, monkeypatch, reads):
-        from oceanval import user_cache
-
-        monkeypatch.setenv("OCEANVALCACHE", str(tmp_path / "oceanvalcache"))
-        other = tmp_path / "other" / sim_monitor.FOLDER / sim_monitor.REPORT_LINK
-        other.parent.mkdir(parents=True)
-        other.write_text("a report")
-        assert user_cache.record_history("monitor", "North Sea run", str(other)) == (True, "")
-        with pytest.raises(ValueError, match="name: The name 'North Sea run' is already used in your history"):
-            run(sim, tmp_path / "out", name="north sea run")
-        with pytest.raises(ValueError, match="name must be text"):
-            run(sim, tmp_path / "out", name=3)
-        assert reads == [] and not (tmp_path / "out" / sim_monitor.FOLDER).exists()
-
-    def test_a_name_is_kept_only_once_there_is_a_report(self, sim, tmp_path, monkeypatch):
-        """With report=False there is nothing for the history to open, so nothing is kept."""
-        from oceanval import user_cache
-
-        monkeypatch.setenv("OCEANVALCACHE", str(tmp_path / "oceanvalcache"))
-        run(sim, tmp_path / "out", name="North Sea run")
-        assert user_cache.history("monitor") == []
 
     def test_names_oceanval_knows(self):
         assert sim_monitor.preset_of("Temperature") == "temperature"

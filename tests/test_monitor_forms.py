@@ -7,7 +7,7 @@ import os
 
 import pytest
 
-from oceanval import history_forms, monitor_forms, sim_monitor, user_cache
+from oceanval import monitor_forms, sim_monitor
 
 MONTHLY = "model_1m_**_**_grid_T.nc"
 DAILY = "model_1d_**_**_grid_T.nc"
@@ -37,12 +37,11 @@ def row(name, model_variable, files="", filled=False):
 
 
 class TestTheBoxesAsTheyStart:
-    def test_the_cores_are_not_filled_in_and_the_history_is_not_answered(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(history_forms, "DEFAULT_ANSWER", "")
+    def test_the_cores_are_not_filled_in(self, tmp_path):
         form = monitor_forms.default_form(str(tmp_path))
         assert form == {
             "cores": "", "missing_from": "", "missing_to": "", "minutes": "5", "out_dir": str(tmp_path),
-            "out": "monitor.py", "add_to_history": "", "work_name": "",
+            "out": "monitor.py",
         }
 
     def test_the_script_has_a_name_no_script_has_yet(self, tmp_path):
@@ -52,11 +51,10 @@ class TestTheBoxesAsTheyStart:
     def test_what_the_page_sends_is_kept_as_text(self, tmp_path):
         sent = {
             "cores": 4, "missing_from": " 0 ", "missing_to": "0", "minutes": 2.5, "out_dir": " there ", "out": "mine.py",
-            "add_to_history": "YES", "work_name": "A run", "another": "box", "overwrite_history": True,
+            "another": "box",
         }
         assert monitor_forms.clean_form(sent, str(tmp_path)) == {
             "cores": "4", "missing_from": "0", "missing_to": "0", "minutes": "2.5", "out_dir": "there", "out": "mine.py",
-            "add_to_history": "yes", "work_name": "A run",
         }
 
     @pytest.mark.parametrize("sent", [None, "text", ["cores"], {"cores": True, "minutes": None, "out": ["a.py"]}])
@@ -195,12 +193,12 @@ class TestTheMinutes:
 
 class TestWhereItIsSaved:
     def form(self, tmp_path, **changes):
-        return dict(monitor_forms.default_form(str(tmp_path)), add_to_history="no", **changes)
+        return dict(monitor_forms.default_form(str(tmp_path)), **changes)
 
     def test_the_paths_are_full(self, tmp_path, oceanvalcache):
         arguments, errors = monitor_forms.check_output(self.form(tmp_path, out_dir="there", out="mine.py"), str(tmp_path))
         assert errors == {}
-        assert arguments == {"out_dir": str(tmp_path / "there"), "out": str(tmp_path / "mine.py"), "history_name": None}
+        assert arguments == {"out_dir": str(tmp_path / "there"), "out": str(tmp_path / "mine.py")}
 
     def test_an_empty_directory_box_is_the_directory_worked_in(self, tmp_path, oceanvalcache):
         arguments, errors = monitor_forms.check_output(self.form(tmp_path, out_dir=""), str(tmp_path))
@@ -221,64 +219,6 @@ class TestWhereItIsSaved:
         assert folder == str(tmp_path / sim_monitor.FOLDER) and not there
         os.makedirs(folder)
         assert monitor_forms.output_folder(str(tmp_path)) == (folder, True)
-
-
-@pytest.mark.history_question
-class TestTheHistoryQuestion:
-    def form(self, tmp_path, **changes):
-        return dict(monitor_forms.default_form(str(tmp_path)), **changes)
-
-    def keep(self, out_dir, name):
-        """A monitor in the history whose report is in out_dir."""
-        report = history_forms.report_path(history_forms.MONITOR, str(out_dir))
-        os.makedirs(os.path.dirname(report), exist_ok=True)
-        with open(report, "w") as page:
-            page.write("a report")
-        assert user_cache.record_history(history_forms.MONITOR, name, report) == (True, "")
-        return report
-
-    def test_it_must_be_answered(self, tmp_path, oceanvalcache):
-        arguments, errors = monitor_forms.check_output(self.form(tmp_path), str(tmp_path))
-        assert errors == {"add_to_history": history_forms.ASK} and arguments["history_name"] is None
-
-    def test_no_keeps_nothing(self, tmp_path, oceanvalcache):
-        arguments, errors = monitor_forms.check_output(self.form(tmp_path, add_to_history="no", work_name="A run"), str(tmp_path))
-        assert errors == {} and arguments["history_name"] is None
-
-    def test_yes_needs_a_name(self, tmp_path, oceanvalcache):
-        _, errors = monitor_forms.check_output(self.form(tmp_path, add_to_history="yes"), str(tmp_path))
-        assert errors == {"work_name": "Give it a name."}
-        arguments, errors = monitor_forms.check_output(self.form(tmp_path, add_to_history="yes", work_name=" A run "), str(tmp_path))
-        assert errors == {} and arguments["history_name"] == "A run"
-
-    def test_the_report_is_in_the_monitors_folder(self, tmp_path):
-        assert history_forms.report_path(history_forms.MONITOR, str(tmp_path)) == str(
-            tmp_path / sim_monitor.FOLDER / sim_monitor.REPORT_LINK)
-        assert history_forms.WORDS[history_forms.MONITOR] == "monitor"
-
-    def test_a_name_another_monitor_has_is_refused(self, tmp_path, oceanvalcache):
-        self.keep(tmp_path / "other", "A run")
-        _, errors = monitor_forms.check_output(self.form(tmp_path, add_to_history="yes", work_name="a RUN"), str(tmp_path))
-        assert errors == {"work_name": "The name 'A run' is already used in your history. Choose another."}
-        # an analysis of that name is no monitor
-        report = tmp_path / "analysis" / "report.html"
-        report.parent.mkdir()
-        report.write_text("")
-        assert user_cache.record_history("analysis", "Mine", str(report))[0]
-        arguments, errors = monitor_forms.check_output(self.form(tmp_path, add_to_history="yes", work_name="Mine"), str(tmp_path))
-        assert errors == {} and arguments["history_name"] == "Mine"
-
-    def test_a_monitor_started_again_replaces_nothing_so_nothing_is_asked(self, tmp_path, oceanvalcache):
-        """Analyze asks before a run replaces work in the history. A monitor started again in
-        the same directory carries on from what it kept, so it keeps its place, and its name
-        if it is given again."""
-        self.keep(tmp_path, "A run")
-        assert history_forms.overwritten(history_forms.MONITOR, str(tmp_path)) == []
-        arguments, errors = monitor_forms.check_output(self.form(tmp_path, add_to_history="yes", work_name="A run"), str(tmp_path))
-        assert errors == {} and arguments["history_name"] == "A run"
-        arguments, errors = monitor_forms.check_output(self.form(tmp_path, add_to_history="no"), str(tmp_path))
-        assert errors == {} and arguments["history_name"] is None
-        assert [entry["name"] for entry in user_cache.history(history_forms.MONITOR)] == ["A run"]
 
 
 SETUP = {"simdir": "/runs/mine", "ndown": 2, "exclude": ["restart"], "require": []}
@@ -302,21 +242,21 @@ class TestTheScript:
     def test_what_is_only_given_when_it_is_set(self):
         made = self.arguments(
             setup=dict(SETUP, exclude=[], require=["grid_T"]), files={"Temperature": DAILY}, as_missing=[0.0, 0.0],
-            seconds=30.5, history_name="A run",
+            seconds=30.5,
         )
         assert "exclude" not in made
         assert made["require"] == ["grid_T"] and made["files"] == {"Temperature": DAILY}
-        assert made["as_missing"] == [0.0, 0.0] and made["interval"] == 30.5 and made["name"] == "A run"
+        assert made["as_missing"] == [0.0, 0.0] and made["interval"] == 30.5
 
     def test_every_argument_is_one_of_monitors(self):
         import inspect
 
         made = self.arguments(
-            setup=dict(SETUP, require=["grid_T"]), files={"Temperature": DAILY}, as_missing=0, history_name="A run")
+            setup=dict(SETUP, require=["grid_T"]), files={"Temperature": DAILY}, as_missing=0)
         assert set(made) <= set(inspect.signature(sim_monitor.monitor).parameters)
 
     def test_the_script_calls_monitor_with_them_when_it_is_run(self):
-        made = self.arguments(files={"Temperature": DAILY}, as_missing=[0.0, 0.0], history_name="A run")
+        made = self.arguments(files={"Temperature": DAILY}, as_missing=[0.0, 0.0])
         text = monitor_forms.script_text(made)
         tree = ast.parse(text)
         # nothing runs when the script is imported (the monitor's workers import it where they are spawned)

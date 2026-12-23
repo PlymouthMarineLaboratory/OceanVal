@@ -29,7 +29,6 @@ from oceanval import report_gallery
 from oceanval import report_items
 from oceanval import selection
 from oceanval import transects
-from oceanval import user_cache
 from oceanval.session import session_info
 import webbrowser
 from oceanval.chunkers import add_chunks, squeeze_blank_lines
@@ -1543,7 +1542,6 @@ def validate(
     map_depths=None,
     variables=None,
     previous=True,
-    name=None,
     omit=None,
     figure_code=False,
 ):
@@ -1583,8 +1581,6 @@ def validate(
         The matchups to validate, if not all of them. Each entry is a variable, which validates it against all its sources, or "variable/source", for one, e.g. ["temperature", "nitrate/WOA23"]. Both are as named in the matchups (oceanval_matchups), and are not case sensitive. Each entry must match at least one matchup. The summary covers only the matchups validated. Default is None, which validates every matchup.
     previous : bool or list
         Whether to validate the matchups in data_dir that the last matchup() run there did not make: those of earlier runs into the same directory, which matchup() leaves there when it matches up other variables or datasets. Default is True. False validates only the matchups the last run made or kept, as it recorded them. A list validates those and the earlier matchups it picks, each entry a variable or "variable/source", as for variables, e.g. ["chlorophyll/OCCCI"]. variables then picks among the matchups validated.
-    name : str or None
-        A name for this validation, to add it to your OceanVal history, where the window's Tools & info > View previous work lists it with a link to its report. It must not be the name of another validation there. Default is None, which does not add the validation to the history.
     omit : list, dict or None
         Figures and analyses to leave out of the report, by id, on top of what concise leaves out. A list leaves them out of every page they are on, e.g. ["monthly_maps", "regression_table", "taylor"]. A dict leaves them out of some pages: each key is a matchup, as for variables ("temperature" for all its sources, or "variable/source"), or "summary" for the summary page, e.g. {"temperature/COBE2": ["bias_map"], "summary": ["taylor"]}. The ids are, on a gridded matchup's page, clim_map, bias_map, density_scatter, seasonal_cor_map, monthly_maps, peak_month, spatial_cor_table, zonal_lines, hovmoller_clim, hovmoller_years, global_series, regional_map, regional_cycle, regional_table, zonal_sections, depth_level_table, mean_profiles, depth_maps, transect_map, transect_surface and transect_section; on a point matchup's page, locations_map, mean_map, point_bias_map, scatter, stats_table, regression_table, depth_locations_map, depth_table and point_profiles; on a stratification matchup's page, strat_locations_map, strat_seasonal, strat_maps, strat_scatter and strat_table; on a dissolved iron matchup's page, iron_sampling, iron_profiles and iron_layer_maps, beside the point page's; and on the summary page, taylor, bias_table, spatial_table, temporal_maps, temporal_table, global_totals and depth_performance (see oceanval.report_items). What other pages read is still calculated, so the summary is unchanged by what a matchup's page leaves out. Default is None, which leaves nothing else out.
     figure_code : bool
@@ -1632,7 +1628,6 @@ def validate(
     # ensure proper handling of ~
     out_dir = os.path.expanduser(out_dir)
     out_dir = os.path.abspath(out_dir)
-    user_cache.require_free_history_name("validation", name, os.path.join(out_dir, "oceanval_report.html"))
 
     book_dir = os.path.join(out_dir, "oceanval_report")
     # if it doesn't exist, create it
@@ -1962,7 +1957,6 @@ def validate(
         os.remove(f"{out_dir}/oceanval_report.html")
     # create a symlink with relative directory
     os.symlink(os.path.relpath(out_ff, out_dir), f"{out_dir}/oceanval_report.html")
-    user_cache.keep_work("validation", name, f"{out_dir}/oceanval_report.html", out_ff)
     if test is False:
         webbrowser.open("file://" + os.path.abspath(out_ff))
 
@@ -1992,7 +1986,7 @@ def rebuild(data_dir=".", pdf=False):
     webbrowser.open("file://" + os.path.abspath(out_ff))
 
 
-def compare(model_dict=None, view=True, ask=True, pdf=False, word=False, out_dir=".", name=None, figure_code=False):
+def compare(model_dict=None, view=True, ask=True, pdf=False, word=False, out_dir=".", figure_code=False):
     """
     Compare pre-validated simulations.
     This function will compare the validation output from multiple simulations.
@@ -2011,8 +2005,6 @@ def compare(model_dict=None, view=True, ask=True, pdf=False, word=False, out_dir
         Whether to also generate Word versions of the report (one per page, plus a combined oceanval_report.docx), with the maths as editable Word equations. Default is False. Requires pandoc.
     out_dir : str
         The directory to build the comparison in: it goes in oceanval_comparison, inside it. Default is the current directory.
-    name : str or None
-        A name for this comparison, to add it to your OceanVal history, where the window's Tools & info > View previous work lists it with a link to its report. It must not be the name of another comparison of validations there. Default is None, which does not add the comparison to the history.
     figure_code : bool
         Give each figure in the report a "Copy code to reproduce figure" button, which copies Python code that draws the figure again. The data each figure is drawn from is saved in oceanval_comparison/figure_data (tables as .csv, maps as .nc), and the code reads it from there: run it in the conda environment OceanVal ran in. Default is False.
 
@@ -2038,7 +2030,6 @@ def compare(model_dict=None, view=True, ask=True, pdf=False, word=False, out_dir
     landing_page = os.path.join(
         book_dir, "_build", "html", "notebooks", "comparison_seasonal.html"
     )
-    user_cache.require_free_history_name("comparison", name, landing_page)
 
     if os.path.exists(comparison_dir):
         if ask:
@@ -2128,19 +2119,6 @@ def compare(model_dict=None, view=True, ask=True, pdf=False, word=False, out_dir
         word=word,
     )
 
-    # the comparison links to each simulation's validation report
-    user_cache.keep_work(
-        "comparison",
-        name,
-        landing_page,
-        landing_page,
-        user_cache.history_folders(landing_page)
-        + [
-            os.path.join(path, "oceanval_report", "_build", "html")
-            for path in model_dict.values()
-            if os.path.isdir(os.path.join(path, "oceanval_report", "_build", "html"))
-        ],
-    )
     if view:
         webbrowser.open("file://" + os.path.abspath(landing_page))
 

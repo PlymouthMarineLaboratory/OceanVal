@@ -789,7 +789,6 @@ def monitor(
     watch=True,
     report=True,
     view=True,
-    name=None,
 ):
     """
     Follow a simulation as it runs.
@@ -846,8 +845,6 @@ def monitor(
         Whether the report is built.
     view : bool
         Whether the report is opened in a browser when it is first built.
-    name : str
-        A name to keep the report under in the OceanVal history, or None.
 
     Returns
     -------------
@@ -883,7 +880,6 @@ def monitor(
     if os.path.isfile(out_dir):
         raise ValueError(f"out_dir, {out_dir}, is a file, not a directory.")
     folder = os.path.join(out_dir, FOLDER)
-    user_cache.require_free_history_name("monitor", name, os.path.join(folder, REPORT_LINK))
 
     with _stopped_cleanly():
         waited = False
@@ -918,13 +914,9 @@ def monitor(
         }
         at_work = _Monitor(rows, settings, folder, bool(report), bool(view))
         user_cache.record_sim_dir(sim_dir)
-        recorded = False
         try:
             while True:
                 at_work.look(int(cores))
-                if not recorded and at_work.landing:
-                    user_cache.keep_work("monitor", name, os.path.join(folder, REPORT_LINK), at_work.landing)
-                    recorded = True
                 if not watch:
                     break
                 time.sleep(interval)

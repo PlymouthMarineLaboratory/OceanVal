@@ -102,7 +102,7 @@ class TestOptions:
         live.NOT_INTERIM: figure_code is validate()'s, whose full report has the buttons."""
         from oceanval import live
 
-        report = {"concise": True, "figure_code": True, "pdf": True, "name": "run", "fixed_scale": True}
+        report = {"concise": True, "figure_code": True, "pdf": True, "fixed_scale": True}
         options = check_options({k: v for k, v in report.items() if k not in live.NOT_INTERIM}, "/run")
         assert options["concise"] and options["fixed_scale"]
         assert "figure_code" not in options

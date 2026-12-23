@@ -33,7 +33,7 @@ from oceanval.quiet_nc import nc
 import numpy as np
 import xarray as xr
 
-from oceanval import extent
+from oceanval import extent, surface
 
 # what a missing cell is written as in the masks
 FILL = -9999.0
@@ -272,6 +272,9 @@ def _regrid(ds, unify, key, layer):
             progress("cropping")
         crop_to(ds, box)
         progress("regridding")
+        # CDO 2.4.1 regrids nothing from a field with missing cells whose missing value is NaN (FVCOM output
+        # regridded by OceanVal, files xarray wrote); a finite one changes no value
+        surface.finite_missing(ds)
         if unify["method"] == "box":
             ds.to_latlon(lon=unify["lon"], lat=unify["lat"], res=unify["res"], method=method)
         else:

@@ -266,7 +266,7 @@ class MonitorSteps:
                 return 400, {"ok": False, "errors": errors, "error": "Some of the boxes need putting right."}
             arguments = monitor_forms.arguments(
                 self.analyze_setup, self.monitor_chosen["variables"], self.monitor_chosen["files"],
-                cores, as_missing, seconds, paths["out_dir"], paths.get("history_name"),
+                cores, as_missing, seconds, paths["out_dir"],
             )
             script = _path(paths["out"], self.cwd)
             try:

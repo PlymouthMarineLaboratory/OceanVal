@@ -18,7 +18,7 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   the same file (kept in the order added, but the window lists it **A-Z by name, ignoring case**, the user's rule, 2026-11-24: `App._bank_state` sorts it once, so every drop-down and the bank page agree), a Name→Directory map the user fills on purpose (not recorded automatically, unlike `sim_dirs`). `add_to_bank` refuses, with the
   reason, a name (casefolded) already there (for the same directory: "Already in the bank."; for another) and a directory already there under another
   name: nothing is ever replaced. Paths are made absolute (a web address is kept as it is). The window: `state()["bank"]` (`App._bank_state`, with `exists`),
-  `POST /api/bank_add` (relative to `App.cwd`) and `/api/bank_remove`; view `bank` (Tools & checks' second tile `#help-bank`, beside the compatibility check; the landing page has four tiles, 2 x 2,
+  `POST /api/bank_add` (relative to `App.cwd`) and `/api/bank_remove`; view `bank` (Tools & checks' first tile `#help-bank`; the landing page has four tiles, 2 x 2,
   Back → `help`; `#view-bank` lists each and a × removes it, never touching files). **Add to bank + the Name drop-down are `makeBankList(nameId, dirId, buttonId)`**
   (every Compare row, `sc-name_N`/`sc-dir_N`/`sc-bank_N`, the button left of the boxes; and Analyze's setup page, `f-name`/`f-simdir`/`f-bank`, a Name box with no
   label below the directory, placeholder "Give it a name, e.g. ...", `setup["name"]`, never an `analyze()` argument): the arrow lists

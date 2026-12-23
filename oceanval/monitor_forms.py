@@ -4,7 +4,7 @@ oceanval.monitor_app), their checks, and the script the window writes."""
 import datetime
 import os
 
-from oceanval import analysis, history_forms, sim_monitor
+from oceanval import analysis, sim_monitor
 from oceanval import time_res as time_resolution
 
 # the most variables one monitor follows from the window
@@ -13,8 +13,6 @@ MOST_ROWS = 200
 DEFAULT_MINUTES = "5"
 # the last page's boxes
 BOXES = ("cores", "missing_from", "missing_to", "minutes", "out_dir", "out")
-# whether to add the monitor to the history, and its name there (see oceanval.history_forms)
-HISTORY_BOXES = ("add_to_history", "work_name")
 
 
 def default_form(cwd):
@@ -24,7 +22,6 @@ def default_form(cwd):
         "cores": "", "missing_from": "", "missing_to": "", "minutes": DEFAULT_MINUTES, "out_dir": cwd,
         # a name no script has yet, so an earlier one is not written over
         "out": free_name(cwd, "monitor"),
-        **{name: history_forms.defaults()[name] for name in HISTORY_BOXES},
     }
 
 
@@ -35,7 +32,6 @@ def clean_form(form, cwd):
         for name in BOXES:
             if isinstance(form.get(name), (str, int, float)) and not isinstance(form.get(name), bool):
                 kept[name] = str(form[name]).strip()
-        kept.update({name: history_forms.clean(form)[name] for name in HISTORY_BOXES})
     return kept
 
 
@@ -152,10 +148,9 @@ def check_minutes(text):
 
 
 def check_output(form, cwd):
-    """Where the monitor keeps what it reads, the script, and whether to add
-    the monitor to the history: ({"out_dir", "out"} as full paths and
-    "history_name", the name to give it there (None if it is not to be kept),
-    errors by box). An empty directory box is the directory worked in."""
+    """Where the monitor keeps what it reads, and the script: ({"out_dir",
+    "out"} as full paths, errors by box). An empty directory box is the
+    directory worked in."""
     from oceanval.app import _path
 
     arguments, errors = {}, {}
@@ -170,16 +165,11 @@ def check_output(form, cwd):
         errors["out"] = "This is a directory. Add the name of the script."
     else:
         arguments["out"] = _path(form["out"], cwd)
-    name, history_errors = history_forms.check(form, history_forms.MONITOR, arguments.get("out_dir"))
-    errors.update(history_errors)
-    arguments["history_name"] = name
     return arguments, errors
 
 
-def arguments(setup, variables, files, cores, as_missing, seconds, out_dir, history_name=None):
-    """What oceanval.monitor() is called with, from the steps' checked answers.
-    history_name is the name to give the monitor in the history, if it is to
-    be kept (monitor()'s name)."""
+def arguments(setup, variables, files, cores, as_missing, seconds, out_dir):
+    """What oceanval.monitor() is called with, from the steps' checked answers."""
     made = {
         "sim_dir": setup["simdir"],
         "variables": dict(variables),
@@ -196,8 +186,6 @@ def arguments(setup, variables, files, cores, as_missing, seconds, out_dir, hist
     made["cores"] = cores
     made["interval"] = int(seconds) if float(seconds).is_integer() else seconds
     made["out_dir"] = out_dir
-    if history_name:
-        made["name"] = history_name
     return made
 
 

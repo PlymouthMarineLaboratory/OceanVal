@@ -882,8 +882,7 @@ class TestOptionsAndRun:
         assert post(app, "/api/analyze_option", {"kind": "figure_code", "form": {"choice": "no"}})[0] == 200
         # the boxes of the last page are not the first page's: it starts with them
         assert state(app)["analyze"]["output"] == {
-            "out_dir": app.cwd, "out": "simulation_comparison.py", "out_typed": False, "replace_analysis": False,
-            "add_to_history": "no", "work_name": "", "overwrite_history": False}
+            "out_dir": app.cwd, "out": "simulation_comparison.py", "out_typed": False, "replace_analysis": False}
         status, reply = post(app, "/api/analyze_run", {"form": {"out_dir": "", "out": ""}})
         assert status == 400 and set(reply["errors"]) == {"out"} and runs == []
         os.makedirs(os.path.join(app.cwd, "somewhere"))
@@ -891,8 +890,7 @@ class TestOptionsAndRun:
         assert status == 400 and set(reply["errors"]) == {"out"}
         # what was sent is kept for the page, and the script goes where it says
         assert state(app)["analyze"]["output"] == {
-            "out_dir": "", "out": "somewhere", "out_typed": False, "replace_analysis": False,
-            "add_to_history": "no", "work_name": "", "overwrite_history": False}
+            "out_dir": "", "out": "somewhere", "out_typed": False, "replace_analysis": False}
         assert post(app, "/api/analyze_save_script", {"form": {"out_dir": "", "out": "mine.py"}}) == (200, {"ok": True})
         assert os.path.exists(os.path.join(app.cwd, "mine.py"))
 

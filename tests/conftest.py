@@ -325,19 +325,6 @@ def oceanvalcache(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def history_question_answered(request, monkeypatch):
-    """The question every piece of work ends with, whether to add it to the history (see
-    oceanval.history_forms), starts as "no" in the tests that are not about it, so a form they
-    send without it is still complete. tests/test_previous_work.py tests it as the user meets
-    it, with nothing chosen, as does any test marked history_question."""
-    if request.node.get_closest_marker("history_question") or request.module.__name__ == "test_previous_work":
-        return
-    from oceanval import history_forms
-
-    monkeypatch.setattr(history_forms, "DEFAULT_ANSWER", "no")
-
-
-@pytest.fixture(autouse=True)
 def customize_question_answered(request, monkeypatch):
     """The question the report options end with, whether to customize the validation output
     (see oceanval.app.check_customize), starts as "no", a detailed report, in the tests that are
@@ -458,8 +445,8 @@ def browser():
     except Exception as error:
         playwright.stop()
         pytest.skip(f"Chromium is not available: {error}")
-    # the question of the history and the first-time Validate intro would cover the page, so each page answers them,
-    # unless the test sets window.__keepHistoryQuestion or window.__keepValidateIntro (before it goes to the page)
+    # the first-time Validate intro would cover the page, so each page dismisses it,
+    # unless the test sets window.__keepValidateIntro (before it goes to the page)
     new_page = chromium.new_page
 
     def new_page_dismissing(*args, **kwargs):
@@ -476,12 +463,6 @@ def browser():
 DISMISS_POP_OUTS = """
 document.addEventListener("DOMContentLoaded", () => {
   new MutationObserver(() => {
-    // the question of whether to add the work to the history is answered No, unless the test looks at it
-    for (const prefix of ["ao", "v", "c", "mo"]) {
-      const no = document.getElementById(`${prefix}-history-no`);
-      const yes = document.getElementById(`${prefix}-history-yes`);
-      if (no && yes && !no.checked && !yes.checked && !window.__keepHistoryQuestion && no.offsetParent !== null) no.click();
-    }
     const intro = document.getElementById("validate-intro");
     if (intro && !intro.hidden && !window.__keepValidateIntro) {
       document.getElementById("validate-intro-continue").click();
@@ -498,9 +479,6 @@ def pytest_configure(config):
     )
     config.addinivalue_line(
         "markers", "figure_code_question: the test meets the question of whether the report has figure code with nothing chosen"
-    )
-    config.addinivalue_line(
-        "markers", "history_question: the test meets the question of whether to add work to the history with nothing chosen"
     )
     config.addinivalue_line(
         "markers", "cdo_check: turns on the check of the model files with `cdo sinfo` (see oceanval.cdo_check)"

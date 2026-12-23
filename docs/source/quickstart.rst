@@ -135,7 +135,7 @@ including those run from Python; ``matchup(..., data_store=False)`` leaves it ou
 size they were, and anything in the store that is not OceanVal's built-in data (files of yours,
 for one), and says what it finds. It only looks: nothing is changed, removed or fixed.
 
-**View the data store**, the third tile of Tools & info, lists every built-in dataset in two
+**View the data store**, the second tile of Tools & info, lists every built-in dataset in two
 tables, those in the data store (the years held, surface only or the water column, and the
 longitude and latitude extent of the files kept, read from the files) and those not in it. It only
 looks. **Expand** on a row, or **Expand multiple variables** at the top, fills the store on

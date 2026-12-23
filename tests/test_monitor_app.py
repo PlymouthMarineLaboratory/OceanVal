@@ -8,7 +8,7 @@ import os
 import pytest
 
 from oceanval import app as app_module
-from oceanval import history_forms, missing_probe, sim_monitor, user_cache
+from oceanval import missing_probe, sim_monitor
 from oceanval.app import App
 from test_app import get, get_json, leftover_dir, post, wait_for  # noqa: F401 (leftover_dir is autouse)
 from test_monitor import add_month
@@ -314,30 +314,16 @@ class TestTheMissingValue:
         assert shown["nemo_ersem"] is not fvcom
 
 
-@pytest.mark.history_question
 class TestTheLastPage:
     def test_each_box_is_checked(self, app, sim, no_probe, runs, oceanvalcache):
         to_options(app)
         sent = dict(monitor(app)["form"], minutes="0", missing_from="a", out="")
         status, reply = post(app, "/api/monitor_run", {"form": sent})
         assert status == 400 and reply["error"] == "Some of the boxes need putting right."
-        assert set(reply["errors"]) == {"cores", "missing_from", "minutes", "out", "add_to_history"}
-        assert reply["errors"]["add_to_history"] == history_forms.ASK
+        assert set(reply["errors"]) == {"cores", "missing_from", "minutes", "out"}
         assert state(app)["view"] == "monitor_options" and runs == []
         # the boxes are kept as sent
         assert monitor(app)["form"]["minutes"] == "0"
-
-    def test_yes_needs_a_name_no_monitor_has(self, app, sim, no_probe, runs, oceanvalcache, tmp_path):
-        to_options(app)
-        status, reply = post(app, "/api/monitor_run", {"form": boxes(app, add_to_history="yes")})
-        assert status == 400 and reply["errors"] == {"work_name": "Give it a name."}
-        report = tmp_path / "other" / sim_monitor.FOLDER / sim_monitor.REPORT_LINK
-        report.parent.mkdir(parents=True)
-        report.write_text("a report")
-        assert user_cache.record_history("monitor", "North Sea run", str(report))[0]
-        status, reply = post(app, "/api/monitor_run", {"form": boxes(app, add_to_history="yes", work_name="north sea run")})
-        assert status == 400 and "already used in your history" in reply["errors"]["work_name"]
-        assert runs == []
 
     def test_a_monitor_already_in_the_directory_is_carried_on_from(self, app, sim, no_probe, tmp_path):
         to_options(app)
@@ -378,18 +364,11 @@ class TestTheRun:
         }
         assert app.results_dir == str(tmp_path / "results")
 
-    @pytest.mark.history_question
-    def test_yes_gives_the_script_the_name(self, app, sim, no_probe, runs, oceanvalcache, tmp_path):
+    def test_what_is_not_set_is_left_out_of_the_script(self, app, sim, no_probe, runs, tmp_path):
         to_options(app)
-        sent = boxes(app, add_to_history="yes", work_name=" North Sea run ")
-        assert post(app, "/api/monitor_run", {"form": sent}) == (200, {"ok": True})
-        assert script_arguments(tmp_path / "monitor.py")["name"] == "North Sea run"
-
-    def test_no_leaves_the_name_out(self, app, sim, no_probe, runs, tmp_path):
-        to_options(app)
-        assert post(app, "/api/monitor_run", {"form": boxes(app, add_to_history="no", work_name="A run")}) == (200, {"ok": True})
+        assert post(app, "/api/monitor_run", {"form": boxes(app)}) == (200, {"ok": True})
         arguments = script_arguments(tmp_path / "monitor.py")
-        assert "name" not in arguments and "as_missing" not in arguments and arguments["interval"] == 300
+        assert "as_missing" not in arguments and arguments["interval"] == 300
 
     def test_saving_only_writes_the_script(self, app, sim, no_probe, runs, tmp_path):
         to_options(app)
@@ -478,12 +457,11 @@ class TestWhatTheRunTells:
         assert shown["monitor"]["form"]["cores"] == ""
 
 
-@pytest.mark.history_question
 def test_a_monitor_run_from_the_window_and_stopped(app, sim, no_probe, oceanvalcache, tmp_path):
     """The whole of it, as the window runs it: the script is run, the output read, the report
-    built and served, the monitor kept in the history, and Stop ends it with what it read kept."""
+    built and served, and Stop ends it with what it read kept."""
     to_options(app, rows=[{"name": "Temperature", "model_variable": "votemper", "files": ""}])
-    sent = boxes(app, cores="1", minutes="0.05", add_to_history="yes", work_name="Trial run")
+    sent = boxes(app, cores="1", minutes="0.05")
     assert post(app, "/api/monitor_run", {"form": sent}) == (200, {"ok": True})
     try:
         wait_for(lambda: (monitor(app)["progress"] or {}).get("state") == "watching" and monitor(app)["report_href"], timeout=300)
@@ -496,10 +474,6 @@ def test_a_monitor_run_from_the_window_and_stopped(app, sim, no_probe, oceanvalc
     assert variable["latest"].startswith("2000-04-15")
     status, page = get(app, "/" + shown["report_href"])
     assert status == 200 and "Summary" in page
-    # it is in the history as soon as there is a report, as a monitor never ends by itself
-    (entry,) = user_cache.history("monitor")
-    assert entry["name"] == "Trial run"
-    assert entry["report"] == str(tmp_path / sim_monitor.FOLDER / sim_monitor.REPORT_LINK)
     # a file the simulation finishes meanwhile is read without being asked
     add_month(str(tmp_path / "sim"), 2000, 5)
     wait_for(lambda: monitor(app)["progress"]["variables"][0]["read"] == 5, timeout=120)
@@ -509,14 +483,6 @@ def test_a_monitor_run_from_the_window_and_stopped(app, sim, no_probe, oceanvalc
     shown = state(app)
     assert shown["run"]["report_exists"] and shown["run"]["report"] == str(tmp_path / sim_monitor.FOLDER / sim_monitor.REPORT_LINK)
     assert os.path.exists(tmp_path / sim_monitor.FOLDER / "cache" / "temperature.csv")
-    # and it is listed under View previous work
-    app.reset()
-    app.choose("help")
-    assert app.choose("previous_work")
-    assert state(app)["previous"]["counts"]["monitor"] == 1
-    assert post(app, "/api/previous_open", {"kind": "monitor"})[1]["ok"]
-    (listed,) = state(app)["previous"]["entries"]
-    assert listed["name"] == "Trial run" and get(app, "/" + listed["href"])[0] == 200
 
 
 # ---- in a browser ----
@@ -525,12 +491,10 @@ def boxes_of(page, selector):
     return page.locator(selector).evaluate_all("tiles => tiles.map((tile) => tile.getBoundingClientRect().toJSON())")
 
 
-def open_page(browser, app, keep_history_question=False):
+def open_page(browser, app):
     page = browser.new_page(viewport={"width": 1280, "height": 1000})
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    if keep_history_question:
-        page.add_init_script("window.__keepHistoryQuestion = true")
     page.goto(f"http://127.0.0.1:{app.port}/?token={app.token}")
     page.wait_for_selector("#view-home:not([hidden])")
     return page, errors
@@ -555,13 +519,17 @@ def test_the_landing_page_has_five_tiles_in_a_browser(browser, app):
     assert page.locator("#view-home .choice").evaluate_all("tiles => tiles.map((tile) => tile.id)")[3:] == ["home-monitor", "home-help"]
     tiles = boxes_of(page, "#view-home .choice")
     assert len(tiles) == 5
-    # three across, then two centred under them, all of one size
-    assert len({round(tile["y"]) for tile in tiles[:3]}) == 1 and len({round(tile["y"]) for tile in tiles[3:]}) == 1
-    assert tiles[3]["y"] > tiles[0]["y"] + tiles[0]["height"]
-    assert len({(round(tile["width"]), round(tile["height"])) for tile in tiles}) == 1
-    assert tiles[0]["x"] < tiles[3]["x"] < tiles[1]["x"] < tiles[4]["x"] < tiles[2]["x"]
-    middle = lambda tile: tile["x"] + tile["width"] / 2  # noqa: E731
-    assert abs((middle(tiles[3]) + middle(tiles[4])) / 2 - middle(tiles[1])) < 2
+    # View simulation output alone on the left, as tall as both rows; the other four two by two on its right
+    # (2026-12-17), all as wide
+    viewer, analyze, validate, watch, help_ = (
+        {name: round(tile[name]) for name in ("x", "y", "width", "height")} for tile in tiles
+    )
+    assert viewer["x"] + viewer["width"] < analyze["x"]
+    assert viewer["y"] == analyze["y"] == validate["y"] < watch["y"] == help_["y"]
+    assert analyze["x"] == watch["x"] < validate["x"] == help_["x"]
+    assert abs(viewer["y"] + viewer["height"] - (watch["y"] + watch["height"])) <= 1
+    assert len({(tile["width"], tile["height"]) for tile in (analyze, validate, watch, help_)}) == 1
+    assert abs(viewer["width"] - analyze["width"]) <= 1
     assert page.inner_text("#home-monitor .choice__title") == "Simulation monitor"
     # a tile grows 5% and lifts under the pointer, as every tile does
     page.hover("#home-monitor")
@@ -571,10 +539,9 @@ def test_the_landing_page_has_five_tiles_in_a_browser(browser, app):
     assert errors == []
 
 
-@pytest.mark.history_question
 def test_monitoring_a_simulation_in_a_browser(browser, app, sim, no_probe, monkeypatch, oceanvalcache, tmp_path):
     monkeypatch.setattr(app_module.Run, "start", lambda run: None)
-    page, errors = open_page(browser, app, keep_history_question=True)
+    page, errors = open_page(browser, app)
     try:
         to_variables_page(page)
         # a row for each variable OceanVal knows, what it filled in bold, each read from its coarsest files
@@ -639,20 +606,11 @@ def test_monitoring_a_simulation_in_a_browser(browser, app, sim, no_probe, monke
         page.wait_for_function("() => !document.querySelector('#mo-missing-msg .is-finding')")
         assert app.monitor_chosen == {"variables": {"Salinity": "vosaline", "Sea surface height": "zos"}, "files": {"Salinity": DAILY}}
         assert page.inner_text("#mo-save") == "Save Python script to run later" and page.inner_text("#mo-run") == "Start monitoring"
-        # the cores are not filled in, and the question of the history is not answered: both are required
+        # the cores are not filled in, and are required
         assert page.input_value("#mo-cores") == "" and page.input_value("#mo-minutes") == "5"
         assert page.is_disabled("#mo-run") and page.is_disabled("#mo-save")
-        question = page.locator("#mo-history-group .history-question")
-        assert "needs-answer" in question.get_attribute("class")
-        assert question.locator(".g-label").inner_text() == "Do you want to add this monitor to your OceanVal history?"
-        assert question.evaluate("row => getComputedStyle(row).borderTopWidth") == "3px"
         page.select_option("#mo-cores", "2")
-        assert page.is_disabled("#mo-run")
-        page.check("#mo-history-yes")
-        assert "needs-answer" not in question.get_attribute("class")
-        # Yes needs a name
-        assert page.is_visible("#mo-work_name") and page.is_disabled("#mo-run")
-        page.fill("#mo-work_name", "Trial run")
+        page.wait_for_function("() => !document.querySelector('#mo-run').disabled")
         assert page.is_enabled("#mo-run") and page.is_enabled("#mo-save")
         # the minutes are checked as they are typed
         page.fill("#mo-minutes", "0")
@@ -666,7 +624,6 @@ def test_monitoring_a_simulation_in_a_browser(browser, app, sim, no_probe, monke
         page.click("#mv-continue")
         page.wait_for_selector("#view-monitor-options:not([hidden])")
         assert page.input_value("#mo-cores") == "2" and page.input_value("#mo-minutes") == "10"
-        assert page.is_checked("#mo-history-yes") and page.input_value("#mo-work_name") == "Trial run"
         page.wait_for_function("() => !document.querySelector('#mo-run').disabled")
         page.click("#mo-run")
 
@@ -678,7 +635,7 @@ def test_monitoring_a_simulation_in_a_browser(browser, app, sim, no_probe, monke
         run = app.run
         assert run.args == ["monitor", str(tmp_path / "monitor.py")]
         arguments = script_arguments(tmp_path / "monitor.py")
-        assert arguments["cores"] == 2 and arguments["interval"] == 600 and arguments["name"] == "Trial run"
+        assert arguments["cores"] == 2 and arguments["interval"] == 600 and "name" not in arguments
         assert arguments["files"] == {"Salinity": DAILY} and "bounds" not in arguments
         app._matchup_news(run, news())
         page.wait_for_selector("#progress-grid.is-monitor:not([hidden]) tbody tr")
@@ -742,45 +699,6 @@ def test_saving_the_monitor_script_in_a_browser(browser, app, sim, no_probe, run
         assert "It keeps going until you stop it with Ctrl+C." in page.inner_text("#script-saved-text")
         assert "watch.py" in page.inner_text("#view-script-saved")
         assert runs == [] and script_arguments(tmp_path / "watch.py")["cores"] == 1
-        assert errors == []
-    finally:
-        page.close()
-
-
-def test_a_monitor_is_listed_under_view_previous_work_in_a_browser(browser, app, oceanvalcache, tmp_path):
-    landing = tmp_path / "run" / sim_monitor.FOLDER / sim_monitor.REPORT / "_build" / "html" / "notebooks" / "000_summary.html"
-    landing.parent.mkdir(parents=True)
-    landing.write_text("<title>Summary</title><p id='summary'>the summary</p>")
-    report = tmp_path / "run" / sim_monitor.FOLDER / sim_monitor.REPORT_LINK
-    os.symlink(os.path.relpath(landing, report.parent), report)
-    assert user_cache.record_history("monitor", "North Sea run", str(report), str(landing)) == (True, "")
-    page, errors = open_page(browser, app)
-    try:
-        page.click("#home-help")
-        page.click("#help-history")
-        page.wait_for_selector("#view-previous-work:not([hidden])")
-        page.mouse.move(0, 0)
-        page.wait_for_timeout(400)
-        # five kinds of work: three across, then two centred under them, the monitors last
-        tiles = boxes_of(page, "#view-previous-work .choice")
-        assert len(tiles) == 5
-        assert len({round(tile["y"]) for tile in tiles[:3]}) == 1 and len({round(tile["y"]) for tile in tiles[3:]}) == 1
-        assert tiles[3]["y"] > tiles[0]["y"] + tiles[0]["height"] and tiles[0]["x"] < tiles[3]["x"] < tiles[1]["x"] < tiles[4]["x"]
-        assert page.inner_text("#history-monitor .choice__title") == "Simulation monitors"
-        assert page.inner_text("#history-count-monitor") == "1 report"
-        page.click("#history-monitor")
-        page.wait_for_selector("#history-rows tr")
-        assert page.inner_text("#history-lede") == "Simulation monitors: choose a name to see its report here."
-        page.click("text=North Sea run")
-        page.wait_for_selector("#view-previous-report:not([hidden])")
-        frame = page.frame_locator("#history-frame")
-        assert frame.locator("#summary").inner_text() == "the summary"
-        # a kind with nothing in it says how a monitor gets there
-        user_cache.remove_history("monitor", user_cache.history("monitor")[0]["id"])
-        page.click("#back-open")
-        page.wait_for_selector("#view-previous-list:not([hidden])")
-        page.wait_for_selector("#history-empty:not([hidden])")
-        assert "When you start one, say you want it added to your history." in page.inner_text("#history-empty")
         assert errors == []
     finally:
         page.close()

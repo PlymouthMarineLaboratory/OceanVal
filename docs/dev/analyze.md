@@ -104,6 +104,9 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   and CDO 2.6 are fine): files xarray wrote have one. Ask for `surface.finite_missing(ds)` (`setmissval,1e20`)
   just before each of those operators (`analysis._pick_level`/`_reduce_column`, `matchall`, `gridded`, `surface`'s probe) - a new `topvalue`/`bottom`/
   `vertical_mean` must do so too (nctoolkit's `open_fvcom` writes a finite fill, 1e20). `TestTheBottomOfANaNFilledFile` checks it.
+  **It breaks CDO 2.4.1's regridding too** (`remapbil`, `remapnn`: nothing at all from a field with missing cells; CDO 2.5 is fine):
+  `sim_unify._regrid` asks for it before `to_latlon`/`regrid` (FVCOM output put on a grid by OceanVal has a NaN missing value),
+  as `sim_fvcom` does; `tests/test_sim_unify.py::TestBox::test_a_missing_value_of_nan_regrids_as_a_finite_one_does` checks it (2026-12-23).
   **A file a month**: when each file holds the times of one month of one year and no month is in two files
   (`time_res.one_month_per_file`, on the shifted times; `row["month_per_file"]` set in `locate_rows`, `month_per_file` in
   `gridded_matchup` from its final `paths`), `monthly_means_of`/`gridded.model_dataset` end the chain with `tmean(align="left")`,
