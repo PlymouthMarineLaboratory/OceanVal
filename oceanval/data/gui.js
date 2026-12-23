@@ -19,7 +19,10 @@ const OceanValGUI = (() => {
 
   // Chrome remembers what was typed under a box's name, and offers it again next time. Every typed box
   // is given a name that is new for each page load, so nothing remembered can match (see forget() below).
-  const LOAD_NAME = `ov-${Math.random().toString(36).slice(2)}-`;
+  // The name holds "search": Safari ignores autocomplete and offers the address book (Contacts AutoFill) in
+  // boxes whose label, id or placeholder holds words such as "address", "name" or "first", but never in a box
+  // it takes for a search box, which "search" in the name makes it.
+  const LOAD_NAME = `ov-search-${Math.random().toString(36).slice(2)}-`;
   let boxCount = 0;
   const unremembered = (box) => {
     if (!(box.getAttribute("name") || "").startsWith(LOAD_NAME)) box.setAttribute("name", `${LOAD_NAME}${boxCount++}`);
@@ -1130,7 +1133,8 @@ const OceanValGUI = (() => {
   // ignores "off" (and "chrome-off") on boxes it takes for address or name fields,
   // such as "first" and "last", but fills nothing for a token it does not know. The simulation directories
   // are remembered by OceanVal itself (.oceanvalcache), not by the browser. Chrome's list of earlier entries is
-  // keyed on the box's name, so each typed box is also renamed at random on every page load (unremembered()).
+  // keyed on the box's name, so each typed box is also renamed at random on every page load (unremembered()),
+  // to a name holding "search", which keeps Safari's address book out of the box.
   const NOT_TYPED = new Set(["hidden", "checkbox", "radio", "range", "button", "submit", "reset", "file", "image", "color"]);
   const typedIn = (node) => node.tagName === "TEXTAREA" || (node.tagName === "INPUT" && !NOT_TYPED.has(node.type));
   function forget(node) {

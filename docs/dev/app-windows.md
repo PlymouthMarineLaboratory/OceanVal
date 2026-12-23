@@ -150,7 +150,10 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   itself (`.oceanvalcache`). Chrome's list of earlier entries is keyed on the box's `name` (a list of old years appeared under
   "Last year", 2026-11-11), so every typed box is also given a name that is new on each page load (`unremembered()` in
   `gui.js`, called from `el()` and `forget()`; it replaces the fixed `name=` of the markup, and radios/checkboxes keep theirs
-  as they group). Never read a typed box by its `name`. `tests/test_no_browser_memory.py` checks both windows.
+  as they group). Never read a typed box by its `name`. That name always starts `ov-search-`: Safari ignores `autocomplete` and
+  offers the address book (Contacts AutoFill) in boxes whose label, id or placeholder holds words such as "address", "name" or
+  "first" (the viewer's "…file path or web address…" box, 2026-12-23), but never in a box it takes for a search box, which
+  "search" in the name makes it. `tests/test_no_browser_memory.py` checks both windows.
 - **A box that must be given is outlined in red while it is empty** (the user's rule, 2026-10-31; the red outline replaced the visible Required
   tags, eeab79f): the tags (`.own-req`, `.year-required`) stay in the markup, hidden by `gui.css`, so `syncRequired` still finds the boxes they ask
   for. `OceanValGUI.syncRequired` (`gui.js`; on input/change/click, DOM mutations and a 300 ms interval, as a script's `.value =` fires no event)

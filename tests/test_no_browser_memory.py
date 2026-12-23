@@ -76,6 +76,9 @@ def test_the_app_window_remembers_nothing(browser, tmp_path):
         page.wait_for_selector("#view-setup:not([hidden])")
         assert page.evaluate(REMEMBERING) == []
         assert page.evaluate(MADE_LATER) == "oceanval-none"
+        names = page.evaluate(NAMES)
+        assert all(name and name.startswith("ov-search-") for name in names["boxes"].values()), names["boxes"]
+        assert names["later"].startswith("ov-search-")
     finally:
         app.close()
 
@@ -133,10 +136,11 @@ def test_typed_boxes_are_renamed_at_random_on_every_page_load(browser):
             page.close()
         first, second = loads
         assert "climatology-start-year" not in first["boxes"].values()
-        assert first["boxes"]["s-clim_start"].startswith("ov-")
+        assert first["boxes"]["s-clim_start"].startswith("ov-search-")
         for loaded in loads:
-            assert all(name and name.startswith("ov-") for name in loaded["boxes"].values()), loaded["boxes"]
-            assert loaded["later"].startswith("ov-")
+            # "search" in the name keeps Safari's address book (Contacts AutoFill) out of the box
+            assert all(name and name.startswith("ov-search-") for name in loaded["boxes"].values()), loaded["boxes"]
+            assert loaded["later"].startswith("ov-search-")
             assert len(set(loaded["boxes"].values())) == len(loaded["boxes"])
         assert first["boxes"]["s-clim_start"] != second["boxes"]["s-clim_start"]
     finally:
