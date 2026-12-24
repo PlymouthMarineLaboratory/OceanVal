@@ -87,6 +87,45 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   (`coordinates`/coords spanning the dim, `positive`/`standard_name`; GETM's `zct_av`, with -1e20 on land) or else from
   the wet cells of its first and last level (z-levels); else bare indices. Only a strided slice of the first time step
   is read. `surface_level` is where the page's level starts. Levels with depths and FVCOM's layers are unchanged.
+- **Times** (2026-12-24, the user's rule: every time CF allows is shown): `cf_times.py` is OceanVal's own reading of units and calendars, used by
+  `viewer_times.py` in place of cftime, which refuses `months since` in most calendars (WOA23), weeks and a file's own calendar, and misreads some
+  time zones. It gives what cftime does wherever cftime reads a time rightly. **A month is the calendar's, as CDO's**, not UDUNITS' twelfth of a year (a time
+  before the date it is counted from can differ from CDO's by up to a day, as CDO rounds towards that date). Both files are loaded by path (`_beside`) and import nothing of OceanVal.
+  - `viewer_times.file_times` gives the file's time axis, with `others` for variables on another one; `viewer_catalogue._streams` makes a file type
+    for each. `about["time_dims"]` can be several (a forecast's runs and lead times: a step is the last of them quickest), and `about["timed"]` says
+    whether a variable changes from step to step, which one with no such dimension does where each file is a time.
+  - Steps with no dates (`has_times` false) have `undated`: what they are (`title`) and their numbers (`values`). They are called by their month,
+    season, run or number, or by their file, stay in the files' order, and are never compared as dates: use `viewer_times.order` and the page's `stepAt`.
+  - `READER` is raised when more is read of a file's times, so that what `~/.oceanvaltimes` has is read again.
+- **Plots of a location** (2026-12-24, the user's design): a click on a map opens `#spot-dialog`, a pop-out with the plots of the cell under the
+  pointer. **The exact cell is read, never a regridded one or the nearest** (the user's rule), and only it. If several plots are possible it asks
+  which; one opens by itself; with none it gives the value; no data is a toast. The ring on the map goes when the pop-out closes (`clearMark`). Five modules, each small and with one job:
+  - `viewer_cells.py`: which cell a point of the map is. One class for each way `viewer_plots` draws (`AxisCells`, `QuadCells`, `RasterCells`,
+    `MeshCells`), each undoing the drawing with no search and no file opened. `draw_map` returns it beside the item (`map_plot` is the old
+    three), and the panel's `Points` keeps those of the last `MAPS_KEPT` maps by number (`"drawn"` in the reply of `/api/viewer/plot`).
+  - `viewer_point.py`: which plots there can be (`PLOTS`, `CellData.look` and `plots`: a click reads one value and one beside it in depth), what has
+    been read of a cell (`CellData`, kept for the last `CELLS_KEPT`, so another plot or depth reads only what it lacks), how far it is
+    (`State`) and the reading (`Job`, one for each page and panel). `Points` is `ViewerSlot.points`; `_viewer_drop` closes it.
+  - `viewer_point_read.py`: the reader, a script run in a process of its own (as `viewer_times`; `CellReading`), **the second exception to
+    rule 4 of CLAUDE.md**. h5py by index, in steps of whole compressed blocks; netCDF4 for netCDF-3, web addresses and compressions h5py
+    lacks. It starts alone and shares the files out to workers only if the rest would take over `POOL_FROM` seconds.
+  - `viewer_point_plots.py`: the figures, `bokeh.plotting` (not plotnine: they are interactive, as the maps are). bokeh is imported by the first
+    one drawn. `NUMBER` is how numbers are written on the axes and in the tooltips.
+  - **It fills in as it is read** (the user's rule): files go in the order of their names, which is that of their times, and
+    `State.drawn` shows each depth only as far as the reading has got without a hole. The page polls `/api/viewer/point/plot`; the first figure is embedded, and later ones
+    only give it their numbers (`refillSpot`: `parts` names the models, `layout` says whether they fit), so it keeps its zoom and does not
+    flicker. `.spot__ring` fills with the share read, and turns while there is nothing to count. Time plots do not wait for the times of
+    every file (`catalogue.steps_known`); the axis then grows. `/api/viewer/point/close` stops a reading, and one nobody asks after for
+    `FORGOTTEN` seconds stops itself.
+  - **Moving about in it** (the user's rules): from plot to plot by round arrows outside the card, ←/→ and "4 of 7" (`renderSpotPlace`), stopping at
+    the ends, as the report's Gallery view does (`report-pipeline.md`); there is no way back to the list. A profile's time has `‹` `›` buttons and
+    no keys, as those are the plots'. The plots of one depth (`AT_ONE_DEPTH`) share a drop-down of the depths with data, which are looked for after the
+    plot is drawn. Both are the pop-out's own (`own_step`, `own_level`; `_viewer_moved`): what there is to plot is judged by the click. A
+    profile is read in the window's process if that is quick (`read_profile`), about 0.1 s a step, and its axis is of all that has been read (`CellData.span`).
+  - Colours, log scale, missing values, sums and Select years follow the map. The heatmaps' limits start as the map's and are then the pop-out's own
+    (`ViewerPanel.spotScales`, by variables, file type and plot): they never change the map.
+  - Depths have the surface on top whichever way the file has them (`about["level_positive"]`, None for levels with no depths, which are
+    only numbered). `Times` keeps the file's calendar: a 30 February is placed as far through its month as it is in the file's.
 - Tests: `tests/test_viewer_*.py` (simulations in `tests/viewer_simulations.py`, fixture `viewer_simulation`), spread over the CI groups.
   `test_viewer_app.py` reaches a panel as `app.viewers[n]` (`_view(app, sim, panel=n)`, `_wait_for(app, view, panel=n)`); `test_viewer_browser.py`
   drives the page by `[data-panel="n"] [data-vw="name"]`.

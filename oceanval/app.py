@@ -6422,6 +6422,8 @@ class _Handler(recipes_gui._Handler):
             "/api/viewer/plot",
             "/api/viewer/limits",
             "/api/viewer/missing",
+            "/api/viewer/point",
+            "/api/viewer/point/plot",
             "/api/pattern_checks/plot",
             "/api/validate/example",
             "/api/regions/map",
@@ -6487,6 +6489,10 @@ class _Handler(recipes_gui._Handler):
             self._reply_json(200, self.app.viewer_limits(query))
         elif url.path == "/api/viewer/missing":
             self._reply_json(200, self.app.viewer_missing_guess(query))
+        elif url.path == "/api/viewer/point":
+            self._reply_json(200, self.app.viewer_point(query))
+        elif url.path == "/api/viewer/point/plot":
+            self._reply_json(200, self.app.viewer_point_plot(query))
         elif url.path == "/api/browse":
             self._reply_json(200, self.app.browse(query.get("path", ""), query.get("files") == "1"))
         elif url.path == "/api/matchups":
@@ -6738,6 +6744,7 @@ class _Handler(recipes_gui._Handler):
             "/api/viewer/add": app.viewer_add,
             "/api/viewer/remove": lambda: app.viewer_remove(payload.get("viewer")),
             "/api/viewer/set_missing": lambda: app.viewer_set_missing(payload.get("viewer"), payload.get("missing")),
+            "/api/viewer/point/close": lambda: app.viewer_point_close(payload.get("viewer"), payload.get("page")),
             "/api/restart_all": app.reset,
             "/api/stop": app.stop,
             "/api/refilter": lambda: app.refilter(

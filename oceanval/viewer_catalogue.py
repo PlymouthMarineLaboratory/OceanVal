@@ -5,7 +5,10 @@ all that is ever read of the data, as the files can be many GB.
 
 The variables are read from the first file of each stream (every file of a
 stream holds the same ones), as analysis.streams does; the times from every
-file (see oceanval.viewer_times). Reading every file's times is the long part
+file (see oceanval.viewer_times). Files whose variables are not all on the same
+time axis are a stream for each of them. Steps that have no dates (the months
+of a climatology, files with no time in them) are in the order of the files,
+and called by what they are. Reading every file's times is the long part
 for output of thousands of files, so scan(wait=False) returns a Catalogue that
 has only the first file of each stream's times (and those kept in the cache),
 and Catalogue.read_times, run in the background, reads the rest in a process
@@ -16,6 +19,7 @@ which is not re-entrant: nothing here takes it while holding it.
 """
 
 import os
+import re
 import threading
 from collections import OrderedDict
 
@@ -137,14 +141,22 @@ def _is_connectivity(ds, name):
     return variable.dtype.kind in "iu" and variable.ndim == 2 and min(variable.shape) in (3, 4)
 
 
-def describe_variables(ds, time_dim):
+def _time_dims(dims, times):
+    """The dimensions of times among dims, those of a variable: times is the name of the one there can be (None: there is
+    none), or a list of the dimensions of each time axis (viewer_times), of which it is on the one of the most of its."""
+    axes = [] if times is None else [[times]] if isinstance(times, str) else times
+    on = [axis for axis in axes if axis and set(axis) <= set(dims)]
+    return max(on, key=lambda axis: (len(axis), axis == [dim for dim in dims if dim in axis]), default=[])
+
+
+def describe_variables(ds, times):
     """{name: about} for each data variable of ds (an open xarray Dataset):
-    its long_name, units, dims, sizes, which dim is time, which is vertical,
-    which are the horizontal ones, and its longitude/latitude names. For
-    FVCOM output (see describe_fvcom), "mesh" says what of the mesh a
-    variable is on."""
+    its long_name, units, dims, sizes, which dims are times (see _time_dims),
+    which is vertical, which are the horizontal ones, and its
+    longitude/latitude names. Those of text are left out. For FVCOM output
+    (see describe_fvcom), "mesh" says what of the mesh a variable is on."""
     if fvcom.looks_like_fvcom(ds):
-        return describe_fvcom(ds, time_dim)
+        return describe_fvcom(ds, times)
     skip = _bounds_names(ds)
     coords = set(ds.coords)
     found = {}
@@ -159,7 +171,7 @@ def describe_variables(ds, time_dim):
     # the longitudes and latitudes of other variables (a mesh's, which are data variables) are not maps of their own
     skip |= {key for pair in places.values() for key in pair if key is not None}
     for name, variable in ds.data_vars.items():
-        if name in skip or name in coords or variable.ndim == 0:
+        if name in skip or name in coords or variable.ndim == 0 or variable.dtype.kind in "SUO":
             continue
         if name.endswith(("_bnds", "_bounds")):
             continue
@@ -167,20 +179,21 @@ def describe_variables(ds, time_dim):
         if lon is None and _is_connectivity(ds, name):
             continue
         dims = list(variable.dims)
-        time = time_dim if time_dim in dims else None
-        rest = [dim for dim in dims if dim != time]
+        time_dims = _time_dims(dims, times)
+        rest = [dim for dim in dims if dim not in time_dims]
         vertical = next((dim for dim in rest if _is_vertical(ds, dim)), None)
         # the last two of the others are the horizontal ones; any before them are taken at their first index
         horizontal = [dim for dim in rest if dim != vertical][-2:]
         # an unstructured grid (ICON's, FESOM's): the cells along one dimension, each with its longitude and latitude
         cells = None
-        if len(horizontal) == 1 and lon is not None and ds[lon].dims == ds[lat].dims == (horizontal[0],):
-            cells = horizontal[0]
+        if lon is not None and ds[lon].dims == ds[lat].dims and len(ds[lon].dims) == 1 and ds[lon].dims[0] in horizontal:
+            cells = ds[lon].dims[0]
+            horizontal = [cells]
         levels = int(variable.sizes[vertical]) if vertical else 1
         labels, surface = None, 0
         if vertical and levels > 1 and not _has_depths(ds, vertical):
             if vertical not in ends:
-                ends[vertical] = _ends(ds, name, vertical, time)
+                ends[vertical] = _ends(ds, name, vertical, next(iter(time_dims), None))
             if ends[vertical]:
                 labels, surface = _labels(levels, ends[vertical])
         found[name] = {
@@ -188,11 +201,13 @@ def describe_variables(ds, time_dim):
             "units": _attr(variable, "units"),
             "dims": dims,
             "shape": [int(variable.sizes[dim]) for dim in dims],
-            "time_dim": time,
+            "time_dims": time_dims,
             "vertical": vertical,
             "levels": levels,
             "level_values": _level_values(ds, vertical) if vertical else None,
             "level_units": _attr(ds[vertical], "units") if vertical and vertical in ds.variables else "",
+            # which way the levels' own depths run, None if they have none (their values are then only numbers)
+            "level_positive": _positive(ds, vertical) if vertical else None,
             # named only when the levels have no depths and which end is the surface could be told
             "level_labels": labels,
             "surface_level": surface,
@@ -204,7 +219,7 @@ def describe_variables(ds, time_dim):
     return found
 
 
-def describe_fvcom(ds, time_dim):
+def describe_fvcom(ds, times):
     """describe_variables for FVCOM output: a variable on the mesh's nodes or
     elements has that as its one horizontal dimension ("mesh": "node" or
     "nele"), and its sigma layers (siglay, siglev) as its vertical, named
@@ -216,7 +231,6 @@ def describe_fvcom(ds, time_dim):
         mesh = fvcom.mesh_location(dims)
         if name in fvcom.MESH_VARIABLES or variable.dtype.kind not in "fc" or mesh is None:
             continue
-        time = time_dim if time_dim in dims else None
         vertical = next((dim for dim in dims if dim in ("siglay", "siglev")), None)
         levels = int(variable.sizes[vertical]) if vertical else 1
         found[name] = {
@@ -224,7 +238,7 @@ def describe_fvcom(ds, time_dim):
             "units": _attr(variable, "units"),
             "dims": dims,
             "shape": [int(variable.sizes[dim]) for dim in dims],
-            "time_dim": time,
+            "time_dims": _time_dims(dims, times),
             "vertical": vertical,
             "levels": levels,
             "level_values": list(range(1, levels + 1)) if vertical else None,
@@ -234,6 +248,7 @@ def describe_fvcom(ds, time_dim):
             ] if vertical else None,
             "surface_level": 0,
             "level_units": "",
+            "level_positive": None,
             "horizontal": [mesh],
             "mesh": mesh,
             "lon": None,
@@ -250,6 +265,21 @@ _ABSURD = 1e10
 
 def _has_depths(ds, dim):
     return dim in ds.variables and ds[dim].ndim == 1
+
+
+def _positive(ds, dim):
+    """Which way the depths of a vertical dimension run: "down" (depths) or
+    "up" (heights, and depths written below 0), or None if it has none."""
+    if not _has_depths(ds, dim):
+        return None
+    positive = _attr(ds[dim], "positive").lower()
+    if positive in ("up", "down"):
+        return positive
+    standard = _attr(ds[dim], "standard_name").lower()
+    values = np.asarray(_level_values(ds, dim), dtype="float64")
+    values = values[np.isfinite(values)]
+    heights = "height" in standard or "altitude" in standard
+    return "up" if heights or (values.size and values.min() < 0 and values.max() <= 0) else "down"
 
 
 def _small_slice(variable, keep, time_dim):
@@ -416,27 +446,36 @@ def _read_times(paths, report, stopped, cores=None, read=None, reading=None):
     return read
 
 
+_STAMP = re.compile(r"(-?\d+)-(\d+)-(\d+) (\d+):(\d+):(\d+)")
+
+
 def resolution(times):
     """How often the output is, from its times (ISO strings): "hourly",
     "3-hourly", "daily", "5-daily", "monthly", "annual", or "" if there is
-    one time or none. Only the dates are compared, so any calendar works."""
-    if len(times) < 2:
+    one time or none. Only times in the same day, month or year are compared,
+    so any calendar works."""
+    stamps = sorted(set(times), key=file_times.order)
+    if len(stamps) < 2:
         return ""
-    stamps = sorted(set(times))
-    days = [(int(t[0:4].lstrip("-") or 0), int(t[5:7]), int(t[8:10])) for t in stamps]
-    per_day = len(stamps) / max(1, len(set(days)))
-    if per_day > 1.5:
-        hours = max(1, round(24 / per_day))
-        return "hourly" if hours == 1 else f"{hours}-hourly"
-    months = {day[:2] for day in days}
-    if len(months) == len(days):
-        years = {day[0] for day in days}
-        return "annual" if len(years) == len(days) and len(days) > 1 else "monthly"
-    gaps = sorted(later[2] - earlier[2] for earlier, later in zip(days, days[1:]) if earlier[:2] == later[:2])
-    if not gaps:
-        return "daily"
-    step = max(1, gaps[len(gaps) // 2])
-    return "daily" if step == 1 else f"{step}-daily"
+    steps = np.diff([[int(part) for part in _STAMP.match(stamp).groups()] for stamp in stamps], axis=0)
+    months = 12 * steps[:, 0] + steps[:, 1]
+    same_month = months == 0
+    same_day = same_month & (steps[:, 2] == 0)
+
+    def usual(gaps):
+        return int(np.sort(gaps)[len(gaps) // 2])
+
+    def every(gap, one, several):
+        return one if gap <= 1 else f"{gap}-{several}"
+
+    if same_day.sum() > len(stamps) / 3:
+        # more than one and a half a day
+        seconds = usual(steps[same_day, 3:] @ (3600, 60, 1))
+        return "sub-hourly" if seconds < 3570 else every(round(seconds / 3600), "hourly", "hourly")
+    if same_month.any():
+        return every(usual(steps[same_month, 2]), "daily", "daily")
+    gap = usual(months)
+    return every(gap, "monthly", "monthly") if gap < 12 else every(round(gap / 12), "annual", "yearly")
 
 
 def is_url(text):
@@ -502,70 +541,120 @@ def scan(simdir, ndown, exclude="", require="", progress=lambda **_: None, stopp
             # the first file's times give the time variable, which the variables are told by
             with LOCK:
                 read[members[0]] = file_times.file_times(members[0])
-        streams.append(_stream(number, pattern, members, read))
+        streams += _streams(pattern, members, read)
         progress(phase="variables", done=number + 1, total=len(groups))
     # the files are named relative to the directory they are in
     root = os.path.dirname(simdir) if is_url(simdir) or os.path.isfile(simdir) else simdir
-    return Catalogue(root, int(ndown or 0), streams, read)
+    return Catalogue(root, int(ndown or 0), [dict(stream, id=number) for number, stream in enumerate(streams)], read)
 
 
-def _stream(number, pattern, members, read):
+def _streams(pattern, members, read):
+    """The streams of the files of a pattern: one for each time axis their variables are on, those on none (a
+    bathymetry) being with the first."""
     first = members[0]
-    time_name = read[first].get("name")
-    variables, time_dim, error, is_fvcom = {}, None, None, False
+    axes = [read[first], *read[first].get("others", ())]
+    variables, error, is_fvcom = {}, None, False
     try:
         with LOCK:
             with open_dataset(first) as ds:
-                if time_name and time_name in ds.variables and ds[time_name].ndim == 1:
-                    time_dim = ds[time_name].dims[0]
-                variables = describe_variables(ds, time_dim)
+                variables = describe_variables(ds, [axis.get("dims") or [] for axis in axes])
+                timed = _timed_by_file(ds, variables, axes[0], len(members))
                 is_fvcom = fvcom.looks_like_fvcom(ds)
+        for name, about in variables.items():
+            # whether it has another value at each step
+            about["timed"] = bool(about["time_dims"]) or name in timed
     except Exception as problem:  # noqa: BLE001 - a stream that cannot be read is reported
         error = f"{os.path.basename(first)} could not be read: {problem}"
-    return {
-        "id": number,
-        "pattern": pattern,
-        "files": members,
-        "variables": variables,
-        "time_name": time_name,
-        "time_dim": time_dim,
-        "error": error,
-        "fvcom": is_fvcom,
-        **_steps_of(members, read),
+    streams = []
+    for axis in axes:
+        dims = axis.get("dims")
+        mine = {
+            name: about for name, about in variables.items()
+            if about["time_dims"] == (dims or []) or (axis is axes[0] and not about["time_dims"])
+        }
+        if mine or axis is axes[0]:
+            streams.append({
+                "pattern": pattern,
+                "files": members,
+                "variables": mine,
+                "time_name": axis["name"],
+                "time_dims": dims,
+                "error": error,
+                "fvcom": is_fvcom,
+                **_steps_of(members, read, dims),
+            })
+    return streams
+
+
+def _timed_by_file(ds, variables, axis, files):
+    """The variables that have the one time of the whole of each file, so that the files are the steps: where none has a
+    dimension of times and the file has one time (axis), those that name it as a coordinate (all of them, if none does);
+    where it has none, all of them if there are several files."""
+    if any(about["time_dims"] for about in variables.values()) or len(axis["index"]) > 1 or axis.get("labels"):
+        return set()
+    if not axis["index"]:
+        return set(variables) if files > 1 else set()
+    named = {
+        name for name in variables
+        if axis["name"] in f"{ds[name].encoding.get('coordinates', '')} {_attr(ds[name], 'coordinates')}".split()
     }
+    return named or set(variables)
 
 
-def _steps_of(members, read):
-    """The times of a stream's files that are in read ({path: times}): every
-    time of the stream in order with the file and index it is at ("steps"),
-    their names ("times"), whether they are dates, how often, the calendar,
-    how many files could not be read, and how many are not in read yet
-    ("pending", which are left out: they are not files with no times)."""
-    steps = []
+def _steps_of(members, read, dims=None):
+    """The steps of a stream's files that are in read ({path: times}), on the
+    time axis along dims: every step of the stream in order, as what it is
+    called (its time, as ISO text) and the file and index it is at ("steps"),
+    what they are called ("times"), whether that is dates ("has_times"), how
+    often they are, the calendar, how many files could not be read (which have
+    no steps), and how many are not in read yet ("pending", which are left out:
+    they are not files with no times). Steps that are not dates are in the order
+    of the files, and "undated" is {"title" (what they are), "values" (their
+    numbers, None if those do not rise)}: a file with no times at all is one,
+    called by its name."""
+    steps, values, titles, dated = [], [], [], True
     calendar = None
     unreadable = pending = 0
     for index, path in enumerate(members):
         if path not in read:
             pending += 1
             continue
-        times = read[path] or {}
-        if times.get("error"):
+        found = file_times.axis(read[path] or {}, dims)
+        if found.get("error"):
             unreadable += 1
-        calendar = calendar or times.get("calendar")
-        if times.get("times"):
-            steps += [(stamp, index, at) for stamp, at in zip(times["times"], times["index"])]
-        else:
-            # no time axis: the file is one step, named by the file
-            steps.append((None, index, 0))
-    if all(stamp is not None for stamp, _, _ in steps):
-        steps.sort(key=lambda step: (step[0], step[1]))
-    stamps = [stamp for stamp, _, _ in steps]
+            continue
+        calendar = calendar or found.get("calendar")
+        if found.get("times"):
+            steps += [(stamp, index, at) for stamp, at in zip(found["times"], found["index"])]
+            continue
+        names, file, title = found.get("labels") or [], os.path.basename(path), found.get("title")
+        if not found.get("dims") or (len(members) > 1 and len(names) == 1 and found.get("numbered")):
+            names, title = [file], "File"
+        elif len(members) > 1:
+            # (the same months, or numbers, are in every file)
+            names = [f"{name}, {file}" for name in names]
+        if names:
+            dated = False
+            steps += [(name, index, at) for at, name in enumerate(names)]
+            values += found.get("values") or [np.nan]
+            titles.append(title)
+    if dated:
+        steps.sort(key=lambda step: (file_times.order(step[0]), step[1]))
+    dated = dated and bool(steps)
+    # (there is always one to look at)
+    steps = steps or [(os.path.basename(members[0]), 0, 0)]
+    rising = len(values) == len(steps) and bool((np.diff(values) > 0).all())
+    # (they are numbered where their own numbers start again in each file)
+    known = len(set(titles)) == 1 and (rising or len(members) == 1 or titles[0] == "File")
     return {
         "calendar": calendar,
         "steps": steps,
-        "times": [stamp if stamp is not None else os.path.basename(members[index]) for stamp, index, _ in steps],
-        "has_times": all(stamp is not None for stamp in stamps) and bool(stamps),
-        "resolution": resolution([stamp for stamp in stamps if stamp is not None]),
+        "times": [name for name, _, _ in steps],
+        "has_times": dated,
+        "undated": None if dated else {
+            "title": titles[0] if known else "Step", "values": [float(value) for value in values] if rising else None,
+        },
+        "resolution": resolution([name for name, _, _ in steps]) if dated else "",
         "unreadable": unreadable,
         "pending": pending,
     }
@@ -602,7 +691,8 @@ class Catalogue:
         Stopped, as stop_times and close do)."""
         if self.times_complete:
             return
-        paths = [path for stream in self.streams for path in stream["files"]]
+        # (a file can be in more than one stream)
+        paths = self.files()
         self._reading = file_times.Reading(cores or default_cores())
         if self._stop.is_set():
             self._reading.cancel()
@@ -616,7 +706,7 @@ class Catalogue:
         streams = []
         for stream in self.streams:
             made = dict(stream)
-            made.update(_steps_of(stream["files"], read))
+            made.update(_steps_of(stream["files"], read, stream["time_dims"]))
             streams.append(made)
         self._read = read
         self.streams = streams
@@ -624,12 +714,17 @@ class Catalogue:
 
     # ---- what the viewer is told ----
 
+    def files(self):
+        """Every file, once."""
+        return list(dict.fromkeys(path for stream in self.streams for path in stream["files"]))
+
     def summary(self):
         """What the viewer page shows: each stream and each variable name
         that can be mapped, with the streams it can be mapped in (as
         analysis_app's picker merges them)."""
         streams = []
         variables = {}
+        patterns = set()
         for stream in self.streams:
             times = stream["times"]
             streams.append({
@@ -644,13 +739,15 @@ class Catalogue:
                 "has_times": stream["has_times"],
                 "calendar": stream["calendar"],
                 "resolution": stream["resolution"],
-                "unreadable": stream["unreadable"],
+                # (of the files of two streams, told once)
+                "unreadable": 0 if stream["pattern"] in patterns else stream["unreadable"],
                 "pending": stream["pending"],
                 # the file (its number in the stream) each step is in, to say how many files some of the steps are in
                 "step_files": [index for _, index, _ in stream["steps"]],
                 "error": stream["error"],
                 "fvcom": stream.get("fvcom", False),
             })
+            patterns.add(stream["pattern"])
             for name, about in stream["variables"].items():
                 if not mappable(about):
                     continue
@@ -661,7 +758,7 @@ class Catalogue:
                     "stream": stream["id"],
                     "dims": about["dims"],
                     "shape": about["shape"],
-                    "time": about["time_dim"] is not None,
+                    "time": about["timed"],
                     "vertical": about["vertical"],
                     "levels": about["levels"],
                     "level_values": about["level_values"],
@@ -674,7 +771,7 @@ class Catalogue:
         return {
             "simdir": self.simdir,
             "ndown": self.ndown,
-            "files": sum(len(stream["files"]) for stream in self.streams),
+            "files": len(self.files()),
             "times_complete": self.times_complete,
             "streams": streams,
             "variables": dict(sorted(variables.items(), key=lambda item: item[0].lower())),
@@ -694,6 +791,13 @@ class Catalogue:
             return self.streams[int(stream)]["variables"][name]
         except (IndexError, KeyError, ValueError):
             raise KeyError(f"{name} is not in that file type") from None
+
+    def steps_known(self, stream, more):
+        """What is known of a stream's steps (see _steps_of): those of the
+        files read so far, and those in more ({path: times}), which something
+        else read of files whose times are still to come."""
+        stream = self.streams[int(stream)]
+        return _steps_of(stream["files"], {**self._read, **more}, stream["time_dims"])
 
     # ---- reading ----
 
@@ -776,10 +880,8 @@ class Catalogue:
         sum. How many cells were set missing is in attrs["n_missing"]."""
         names = [names] if isinstance(names, str) else list(names)
         about = self.combined(stream, names)
-        record, path, at, when = self._step(stream, step)
+        _, path, at, when = self._step(stream, step)
         select = {}
-        if about["time_dim"]:
-            select[about["time_dim"]] = at
         if about["vertical"]:
             select[about["vertical"]] = min(max(int(level), 0), about["levels"] - 1)
         total = None
@@ -787,7 +889,10 @@ class Catalogue:
         for name in names:
             with LOCK:
                 ds = self._dataset(path)
-                data = ds[name].isel(select)
+                # the files of a file type are told by their names, so one can lack what the first has
+                if name not in ds.variables or 0 in ds[name].shape:
+                    raise ValueError(f"{os.path.basename(path)} has no values of {name}.")
+                data = ds[name].isel({**select, **_step_at(ds, about["time_dims"], at)})
                 # anything else that is not horizontal is taken at its first index
                 extra = {dim: 0 for dim in data.dims if dim not in about["horizontal"]}
                 data = data.isel(extra).load()
@@ -799,7 +904,21 @@ class Catalogue:
             n_missing += int(mask.sum())
             total = data if total is None else total + data
         total.attrs = {"n_missing": n_missing}
-        return total, (when if about["time_dim"] else None)
+        return total, (when if about["timed"] else None)
+
+    def position(self, stream, names, cell):
+        """The longitude and latitude the file has for one cell of the grid ({dimension: index}) of the variables
+        names, or (None, None) if it has none."""
+        about = self.combined(stream, names)
+        found = []
+        with LOCK:
+            variables = self._dataset(self.streams[int(stream)]["files"][0]).variables
+            for key in (about["lon"], about["lat"]):
+                if key is None or key not in variables:
+                    return None, None
+                variable = variables[key]
+                found.append(float(variable.isel({dim: cell.get(dim, 0) for dim in variable.dims}).values))
+        return tuple(found)
 
     def limits(self, stream, names, level=0, missing=(), samples=12, first=0, last=None):
         """The range of the variable names (or their sum) over the run (or
@@ -832,6 +951,14 @@ class Catalogue:
         return low, high, symmetric
 
 
+def _step_at(ds, dims, step):
+    """{dimension: index} of a step along dimensions of times: its number, where there is one of them, and where there are
+    several, that of all their steps, those of the last of them being next to each other."""
+    if not dims:
+        return {}
+    return {dim: int(at) for dim, at in zip(dims, np.unravel_index(step, [ds.sizes[dim] for dim in dims]))}
+
+
 def _bound(value, dtype):
     """value as the data's own type, so that 1e20 matches a float32 1e20
     (which is not the float64 1e20), and a value too big for the type is
@@ -860,5 +987,8 @@ def missing_mask(data, ranges):
 def mappable(about):
     """Whether a variable can be drawn as a map: it has two horizontal
     dimensions, is on an FVCOM mesh, or on an unstructured grid of cells
-    with longitudes and latitudes (see oceanval.viewer_grid)."""
+    with longitudes and latitudes (see oceanval.viewer_grid), and none of
+    its dimensions but time (which other files can have) is empty."""
+    if any(size == 0 for dim, size in zip(about["dims"], about["shape"]) if dim not in about["time_dims"]):
+        return False
     return len(about["horizontal"]) >= 2 or bool(about.get("mesh")) or bool(about.get("cells"))

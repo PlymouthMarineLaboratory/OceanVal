@@ -72,7 +72,7 @@
   <div class="container">
     <div class="breadcrumb"><a href="index.html">Home</a> / Visualization</div>
     <h1>Viewing simulations</h1>
-    <p class="lead">Map any variable in a simulation's output, at the time, depth and years you choose.</p>
+    <p class="lead">Map any variable in a simulation's output, at the time, depth and years you choose, and click a location to plot it.</p>
   </div>
 </div>
 
@@ -83,11 +83,12 @@
       <li><a href="#setup">Choosing the simulation</a></li>
       <li><a href="#viewer">The viewer</a></li>
       <li><a href="#map">The map</a></li>
+      <li><a href="#location">Plots of a location</a></li>
     </ul>
   </aside>
 
   <div class="docs-content">
-    <p><strong>View simulation output</strong> lets you look at what a simulation&rsquo;s netCDF files hold, and map any variable in them at the time, depth and years you choose. Run <code>oceanval</code> in a terminal and choose <strong>View simulation output</strong>. You can look at up to four simulations side by side, each in a panel of its own. Nothing is written but a record of the files&rsquo; times, and only the map on show is ever read from the files: one time step at one depth of one file, so output of many GB stays quick to look at.</p>
+    <p><strong>View simulation output</strong> lets you look at what a simulation&rsquo;s netCDF files hold, and map any variable in them at the time, depth and years you choose. Run <code>oceanval</code> in a terminal and choose <strong>View simulation output</strong>. You can look at up to four simulations side by side, each in a panel of its own. Nothing is written but a record of the files&rsquo; times, and only what is on show is ever read from the files (for a map, one time step at one depth of one file; for a location you click, its grid cell alone), so output of many GB stays quick to look at.</p>
 
     <div class="code-card hero-video-card">
       <div class="code-card__bar">
@@ -127,8 +128,26 @@
       <li><strong>Colours</strong>: the colour map, fixed limits or an automatic scale, a logarithmic scale, coastlines and the missing value.</li>
     </ul>
 
+    <p>Times are read in every form the CF conventions allow, and in any calendar. Output with no dates, such as a climatology numbered by month, can be stepped through too.</p>
+
     <h2 id="map">The map</h2>
     <p>On the right is the map, which you can zoom, pan, hover over to read values, and save as a PNG. It keeps the area&rsquo;s true proportions, has no axis labels, numbers or ticks, and is fitted again when the window is resized. Regular and curvilinear grids, regional models, unstructured grids (such as ICON and FESOM) and FVCOM meshes are all drawn.</p>
+
+    <h2 id="location">Plots of a location</h2>
+    <p>Click the map to plot what is at that location, in a pop-out. The grid cell under the pointer is read from the files as it is, with nothing regridded and nothing taken from the cells beside it, and it is ringed on the map while the pop-out is open. The pop-out offers the plots the output has the data for:</p>
+    <ul>
+      <li><strong>Time series</strong>: every value through time at one depth.</li>
+      <li><strong>Seasonal cycle</strong>: the average of each month at that depth, with the range of the years shaded.</li>
+      <li><strong>Month by year</strong>: a heatmap of every month of every year at that depth.</li>
+      <li><strong>Depth profile</strong>: the value at each depth at one time.</li>
+      <li><strong>Mean depth profile</strong>: the average at each depth, with the lowest and highest shaded.</li>
+      <li><strong>Time series at several depths</strong>: up to eight of them, which you add and remove beside the plot.</li>
+      <li><strong>Depth and time</strong>: a heatmap of every depth through time.</li>
+    </ul>
+    <p>If only one of them is possible it opens straight away, and if the location has a single value the pop-out gives it. The round arrows either side of a plot, or the left and right arrow keys, go to the plots before and after it.</p>
+    <p>The first three plots start at the depth shown on the map, and their <strong>Depth</strong> drop-down has every depth with data there. The depth profile starts at the time shown on the map, and the <strong>&lsaquo;</strong> and <strong>&rsaquo;</strong> buttons beside its date go to the times before and after it. Neither moves the map. A click where there is no data, such as on land, only says so. The plots are of the years you chose, and follow the map&rsquo;s variables, missing values, colours and logarithmic scale. The two heatmaps have a <strong>Scale</strong> of their own in the pop-out, to fix the limits of the colours, which never changes the map&rsquo;s.</p>
+    <p>Where the output is in many files they are read in the order of their names, so the first should be the earliest. The plot is drawn from what has been read so far, with a circle beside it that fills up as the rest comes in, and closing the pop-out stops the reading.</p>
+
     <p>The full description of every control is in <a href="app.html#viewer">The OceanVal app</a>. To look at a simulation&rsquo;s climatologies and time series, see <a href="analyzing.html">Analyzing simulations</a>.</p>
   </div>
 </div>

@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from oceanval import viewer_grid
+from oceanval import viewer_cells, viewer_grid
 
 # a quadmesh of more cells than this is thinned out to it, as a browser draws each cell
 MAX_QUADS = 250_000
@@ -149,15 +149,37 @@ def frame_aspect(x_range, y_range, axes):
     return yspan / xspan
 
 
-def _render(plot, axes=None):
+# the name of the layer of a map that the page marks a cell in (see _marked), and of its source
+MARK = "vw-mark"
+
+
+def _marked(figure):
+    """An empty layer on top of a map, in which the page rings the cell that
+    was clicked: a white ring under a dark one, seen on any colour."""
+    from bokeh.models import ColumnDataSource, HoverTool
+
+    # the tooltips are of the map alone
+    for tool in figure.select(type=HoverTool):
+        if tool.renderers == "auto":
+            tool.renderers = [renderer for renderer in figure.renderers if hasattr(renderer, "data_source")]
+    source = ColumnDataSource({"x": [], "y": []}, name=MARK)
+    for colour, width in (("#ffffff", 5), ("#0b2530", 2)):
+        figure.scatter(
+            "x", "y", source=source, size=15, fill_color=None, line_color=colour, line_width=width, level="overlay",
+        )
+
+
+def _render(plot, axes=None, mark=False):
     """The figure as a json_item, with "aspect": its frame's height / width
     (frame_aspect), which the page sizes the frame by, or None to fill the
-    space."""
+    space. With mark, it has the layer the page marks a cell in (_marked)."""
     import holoviews as hv
     from bokeh.embed import json_item
     from bokeh.models import BoxZoomTool
 
     figure = hv.render(plot, backend="bokeh")
+    if mark:
+        _marked(figure)
     figure.sizing_mode = "stretch_both"
     figure.toolbar.logo = None
     aspect = None
@@ -294,8 +316,9 @@ def needs_raster(lons, lats, values):
 
 def cells_image(data, lon, lat):
     """data (a slice with coordinates lon and lat) drawn on a regular
-    longitude-latitude grid, as (DataArray on lat, lon, note), when it needs
-    it (needs_raster) and its cells can be placed; else None."""
+    longitude-latitude grid, as (DataArray on lat, lon, note, its
+    viewer_cells), when it needs it (needs_raster) and its cells can be
+    placed; else None."""
     lons, lats = np.asarray(data[lon].values), np.asarray(data[lat].values)
     if lons.ndim == 2 and data[lat].dims != data.dims:
         data = data.transpose(*data[lat].dims)
@@ -319,7 +342,7 @@ def cells_image(data, lon, lat):
         f"The {kind}'s {shape} cells are drawn on a regular {raster.step:.3g}° longitude-latitude grid, "
         "each point taking the value of the cell it is in."
     )
-    return image, note
+    return image, note, viewer_cells.RasterCells(data.dims, raster, values)
 
 
 def _grid_coastline(data, x, y, kind):
@@ -350,30 +373,53 @@ def _ordinal(number):
     return f"{number}" + {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")
 
 
-def map_plot(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coast=False, mesh=None):
-    """The map of a 2-D slice (see viewer_catalogue.Catalogue.field), as (json_item, with
-    its frame's "aspect" (see _render), notes, the colour scale's limits). A slice of a variable on an FVCOM mesh is
-    drawn as an image of the mesh (mesh_image), and needs its mesh."""
-    import hvplot.xarray  # noqa: F401 - registers .hvplot
+def _one_wide(data, lon, lat):
+    """A slice one cell wide (a section, or a single cell) with 2-D longitudes
+    and latitudes, as HoloViews can draw it: its one row first, and, where
+    either coordinate is the same all along it, on 1-D ones."""
+    data = data.transpose(*sorted(data.dims, key=data.sizes.get))
+    short, long = data.dims
+    lons, lats = (data[key].transpose(short, long).values[0] for key in (lon, lat))
+    if np.ptp(lons) == 0:
+        places = {lon: (short, lons[:1]), lat: (long, lats)}
+    elif np.ptp(lats) == 0:
+        places = {lon: (long, lons), lat: (short, lats[:1])}
+    else:
+        return data
+    return data.drop_vars([lon, lat]).assign_coords(places)
 
+
+def _lay_out(data, about, name, mesh=None):
+    """How a 2-D slice is drawn (see draw_map): (the values drawn, with the
+    coordinates they are drawn at, the names of its x and y, "image" or
+    "quadmesh", whether x and y are positions, its viewer_cells, the about of
+    what is drawn, notes)."""
     notes = []
+    cells = None
     if about.get("mesh"):
+        cells = viewer_cells.MeshCells(about["mesh"], mesh.raster())
         data, about, note = mesh_image(data, about, mesh)
         notes.append(note)
-    data = data.squeeze(drop=True).astype("float64")
+    # a grid can be one cell wide (a zonal mean, a section, a model of one water column)
+    extra = [dim for dim in data.dims if data.sizes[dim] == 1 and dim not in about["horizontal"]]
+    data = data.squeeze(extra, drop=True).astype("float64")
     data.name = name
     lon, lat = about.get("lon"), about.get("lat")
     if lon not in data.coords or lat not in data.coords:
         lon = lat = None
     drawn = cells_image(data, lon, lat) if lon is not None else None
     if drawn is not None:
-        data, note = drawn
+        data, note, cells = drawn
         notes.append(note)
         lon, lat = "lon", "lat"
     elif about.get("cells"):
         raise ValueError("The grid's longitudes and latitudes cannot place its cells, so it cannot be drawn.")
     y_dim, x_dim = about["horizontal"][-2:] if drawn is None else ("lat", "lon")
     kind = "image"
+    placed = True
+    one_wide = 1 in data.shape
+    if one_wide and lon is not None and data[lon].ndim == data[lat].ndim == 2:
+        data = _one_wide(data, lon, lat)
     if lon is not None:
         lons, lats = np.asarray(data[lon].values), np.asarray(data[lat].values)
         if lons.ndim == 1 and lats.ndim == 1:
@@ -395,13 +441,42 @@ def map_plot(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coas
         data = data.transpose(y_dim, x_dim)
         x, y = x_dim, y_dim
         kind = "image"
-    if kind == "quadmesh":
-        data, stride = _thin(data, MAX_QUADS)
-    else:
-        data, stride = _thin(data, MAX_PIXELS)
+        placed = False
+    if one_wide:
+        # HoloViews cannot tell how wide the one cell of an image is, and makes that of a mesh 1 wide
+        kind = "quadmesh"
+    data, stride = _thin(data, MAX_QUADS if kind == "quadmesh" else MAX_PIXELS)
     if stride > 1:
         notes.append(f"Every {_ordinal(stride)} cell is shown, as the grid is large.")
+    if cells is None and data[x].ndim == 1:
+        cells = viewer_cells.AxisCells(data.dims, data[y].values, data[x].values, kind == "image", stride, placed)
+    elif cells is None:
+        across, up = (data[axis].transpose(*data.dims).values for axis in (x, y))
+        cells = viewer_cells.QuadCells(data.dims, across, up, stride)
+    if data[x].ndim == data[y].ndim == 1:
+        # HoloViews takes 1-D coordinates only from dimensions of their own names
+        data = data.swap_dims({data[axis].dims[0]: axis for axis in (x, y) if data[axis].dims[0] != axis})
+    return data, x, y, kind, placed, cells, about, notes
 
+
+def cells_of(data, about, name, mesh=None):
+    """The viewer_cells of a map (see draw_map), which is not drawn."""
+    return _lay_out(data, about, name, mesh)[5]
+
+
+def map_plot(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coast=False, mesh=None):
+    """The map of a 2-D slice (see draw_map), as (json_item, notes, the colour scale's limits)."""
+    return draw_map(data, about, name, cmap, vmin, vmax, log, coast, mesh)[:3]
+
+
+def draw_map(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coast=False, mesh=None, mark=False):
+    """The map of a 2-D slice (see viewer_catalogue.Catalogue.field), as (json_item, with
+    its frame's "aspect" (see _render), notes, the colour scale's limits, which cell of the grid is where on it (see
+    viewer_cells)). A slice of a variable on an FVCOM mesh is drawn as an image of the mesh (mesh_image), and needs its
+    mesh. mark: with the layer the page marks a cell in (_marked)."""
+    import hvplot.xarray  # noqa: F401 - registers .hvplot
+
+    data, x, y, kind, placed, cells, about, notes = _lay_out(data, about, name, mesh)
     (low, high), symmetric = colour_limits(data.values, vmin, vmax, log)
     if log and high <= 0:
         log = False
@@ -430,12 +505,13 @@ def map_plot(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coas
         # shared coastline, once one map has been drawn, refuses many of the maps after it
         if coast and on_mesh:
             line, coast_notes = mesh_coastline(mesh, x, y)
-        elif coast and lon is not None:
+        elif coast and placed:
             line, coast_notes = _grid_coastline(data, x, y, kind)
         else:
             line, coast_notes = None, []
         if line is not None:
             plot = (plot * line).opts(responsive=True)
         notes += coast_notes
-    axes = None if lon is None else "metres" if cartesian else "lonlat"
-    return _render(plot, axes), notes, [float(low), float(high)]
+    # a strip one cell wide fills the space there is: in proportion, it would be a line
+    axes = None if not placed or 1 in data.shape else "metres" if cartesian else "lonlat"
+    return _render(plot, axes, mark), notes, [float(low), float(high)], cells

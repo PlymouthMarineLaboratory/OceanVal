@@ -1094,6 +1094,85 @@
   .vw-empty[hidden] { display: none; }
   .vw-empty strong { display: block; color: var(--ink); font: 600 18px/1.3 var(--font-head); margin-bottom: 6px; }
   .vw-error { margin: 8px 0 0; color: var(--ink); font-weight: 600; font-size: 13px; }
+  .vw-hint { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; text-align: center; }
+
+  /* ---- the plots of one cell of a map, in a pop-out (see openSpot and oceanval.viewer_point) ---- */
+  /* as wide as its tiles need, or, for a plot, as large as the window leaves room for */
+  .picker__card.spot { max-width: 440px; max-height: calc(100vh - 48px); outline: none; }
+  .picker__card.spot[data-view="choices"] { max-width: calc(var(--columns) * 236px + 44px); }
+  .picker__card.spot[data-view="plot"] { max-width: 1140px; height: min(780px, calc(100vh - 48px)); }
+  .spot[data-view] > [data-in] { display: none; }
+  .spot[data-view="choices"] > [data-in="choices"] { display: grid; }
+  .spot[data-view="plot"] > [data-in="plot"] { display: flex; }
+  .spot[data-view="value"] > [data-in="value"] { display: block; }
+  /* one of several plots: a round arrow in the margin either side of the card, as the report's Gallery view has (.ov-dialog__nav) */
+  #spot-dialog:has(.spot[data-view="plot"]) { grid-template-columns: auto minmax(0, 1140px) auto; justify-content: center; align-items: center; column-gap: 14px; }
+  .picker__card.spot { grid-row: 1; }
+  .picker__card.spot[data-view="plot"] { grid-column: 2; }
+  .spot__nav { grid-row: 1; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: var(--bg); color: var(--ink); cursor: pointer; box-shadow: var(--shadow-md); transition: transform 0.15s, background 0.15s, color 0.15s; }
+  .spot__nav svg { width: 26px; height: 26px; }
+  .spot__nav:hover:not(:disabled) { background: var(--teal-600); color: #fff; transform: scale(1.05); }
+  .spot__nav:disabled { opacity: 0.35; cursor: default; box-shadow: none; }
+  .spot__nav:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  .spot__nav[hidden], .spot__time[hidden], .spot__level[hidden] { display: none; }
+  .spot__count { flex: none; align-self: flex-start; color: var(--muted); font-size: 13px; font-weight: 700; line-height: 24px; white-space: nowrap; }
+  .spot .picker__head { flex-wrap: nowrap; }
+  .spot__time { display: flex; align-items: center; gap: 8px; }
+  .spot__time span { min-width: 84px; color: var(--ink); font: 13px/1.4 var(--font-mono); text-align: center; }
+  .spot__level { display: flex; align-items: center; gap: 10px; }
+  .spot__level .g-label { margin: 0; }
+  .spot__level .s-select { width: auto; min-width: 130px; max-width: 220px; }
+  .spot__ask { margin: 0; padding: 4px 22px 12px; color: var(--muted); font-size: 14px; }
+  .spot:not([data-view="choices"]) .spot__ask { display: none; }
+  /* (room round the tiles for the 5% they grow by) */
+  .spot__choices { grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 14px; overflow-y: auto; padding: 6px 22px 12px; }
+  .spot__choices .choice { gap: 6px; aspect-ratio: auto; padding: 18px 16px 16px; box-shadow: var(--shadow-sm); }
+  .spot__choices .choice:hover { box-shadow: var(--shadow-md); }
+  .spot__choices .choice__icon { margin-bottom: 2px; }
+  .spot__choices .choice__icon svg { width: 24px; height: 24px; }
+  .spot__choices .choice__title { font-size: 16px; }
+  .spot__choices .choice__text { font-size: 13px; }
+  .choice__icon[data-icon="spot-series"] { color: var(--icon-blue); }
+  .choice__icon[data-icon="spot-seasonal"] { color: var(--icon-gold); }
+  .choice__icon[data-icon="spot-monthyear"] { color: var(--icon-orange); }
+  .choice__icon[data-icon="spot-profile"] { color: var(--icon-cyan); }
+  .choice__icon[data-icon="spot-meanprofile"] { color: var(--icon-violet); }
+  .choice__icon[data-icon="spot-depths"] { color: var(--icon-pink); }
+  .choice__icon[data-icon="spot-section"] { color: var(--icon-green); }
+  .spot__value { padding: 2px 22px 8px; color: var(--muted); font-size: 14px; }
+  .spot__value strong { display: block; margin-bottom: 8px; color: var(--ink); font: 600 30px/1.2 var(--font-head); letter-spacing: -0.4px; }
+  .spot__value p { margin: 0; }
+  .spot__plot { flex: 1; flex-direction: column; gap: 10px; min-height: 0; padding: 0 22px; }
+  .spot__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; min-height: 40px; }
+  .spot__what { flex: 1 1 200px; }
+  .spot__what h3 { margin: 0; color: var(--ink); font: 600 15px/1.3 var(--font-head); }
+  .spot__what p { margin: 1px 0 0; color: var(--muted); font-size: 13px; }
+  .spot__reading { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .spot__scale { display: flex; align-items: center; gap: 12px; }
+  .spot__scale .vw-minmax { grid-template-columns: 158px 158px; }
+  .spot__reading[hidden], .spot__scale[hidden], .spot__depths[hidden], .spot__wait[hidden], .spot__empty[hidden] { display: none; }
+  .spot__row { flex: 1; display: flex; gap: 14px; min-height: 0; }
+  .spot__depths { flex: none; display: flex; flex-direction: column; width: 168px; min-height: 0; }
+  .spot__depths .vw-list { flex: 1; max-height: none; margin: 0; }
+  .spot__stage { position: relative; flex: 1; min-width: 0; min-height: 260px; }
+  .spot__stage .vw-fig { display: block; }
+  .spot__stage .vw-fig > div { width: 100%; height: 100%; }
+  .spot__wait { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; color: var(--muted); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .spot__empty { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; color: var(--muted); font-size: 14px; font-weight: 600; }
+  .spot__note { margin: 0; color: var(--muted); font-size: 12.5px; }
+  /* how much of a plot's data has been read: a ring that fills up, or turns while there is nothing to count yet */
+  @property --share { syntax: "<number>"; inherits: false; initial-value: 0; }
+  .spot__ring { --thick: 3px; position: relative; flex: none; display: grid; place-items: center; width: 20px; height: 20px; }
+  .spot__ring::before {
+    --share: var(--read, 0);
+    content: ""; position: absolute; inset: 0; border-radius: 50%;
+    background: conic-gradient(var(--teal-600) calc(var(--share) * 1%), var(--teal-200) 0);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--thick) - 1px), black calc(100% - var(--thick)));
+    mask: radial-gradient(farthest-side, transparent calc(100% - var(--thick) - 1px), black calc(100% - var(--thick)));
+    transition: --share 0.25s linear;
+  }
+  .spot__ring.is-turning::before { background: conic-gradient(from 0deg, transparent 0 12%, var(--teal-600)); animation: spin 1s linear infinite; }
+  .spot__ring.is-large { --thick: 8px; width: 104px; height: 104px; color: var(--teal-900); font: 600 21px/1 var(--font-head); }
 
   /* ---- Compare simulations (see oceanval.sim_compare_app) ---- */
   .sc-sim { padding: 18px 0 8px; border-top: 1px solid var(--line); }
@@ -1947,6 +2026,7 @@
         <div class="vw-busy" data-vw="plot-busy" hidden><div class="vw-busy__box"><span class="identify__spinner" aria-hidden="true"></span>Reading the data</div></div>
         </div>
         <p class="vw-error" data-vw="plot-error" role="alert" hidden></p>
+        <p class="vw-hint" data-vw="hint" hidden>Click the map for plots of that location</p>
         </section>
       </div>
     </article>
@@ -3408,6 +3488,63 @@
   </div>
 </div>
 
+<!-- the plots of one cell of a map of View simulation output: which there can be, or the one chosen (see openSpot) -->
+<div class="picker" id="spot-dialog" hidden>
+  <button type="button" class="spot__nav" id="spot-prev" aria-label="Previous plot" title="Previous (&larr;)" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <div class="picker__card spot" id="spot-card" role="dialog" aria-modal="true" aria-labelledby="spot-title" aria-describedby="spot-where" tabindex="-1">
+    <div class="picker__head">
+      <div>
+        <h2 id="spot-title"></h2>
+        <p class="example-where" id="spot-where"></p>
+      </div>
+      <span class="spot__count" id="spot-count" hidden></span>
+    </div>
+    <p class="spot__ask">Which plot do you want?</p>
+    <div class="spot__choices" id="spot-choices" data-in="choices"></div>
+    <div class="spot__value" id="spot-value" data-in="value"></div>
+    <div class="spot__plot" data-in="plot">
+      <div class="spot__bar">
+        <div class="spot__what">
+          <h3 id="spot-kind"></h3>
+          <p id="spot-text"></p>
+        </div>
+        <div class="spot__reading" id="spot-reading" hidden><span class="spot__ring" id="spot-ring" aria-hidden="true"></span><span id="spot-read" role="status"></span></div>
+        <div class="spot__time" id="spot-time" role="group" aria-label="Time" hidden>
+          <button type="button" class="vw-icon-btn" id="spot-earlier" aria-label="Previous time" title="Previous time">&#8249;</button>
+          <span id="spot-when" role="status"></span>
+          <button type="button" class="vw-icon-btn" id="spot-later" aria-label="Next time" title="Next time">&#8250;</button>
+        </div>
+        <label class="spot__level" id="spot-level-box" hidden><span class="g-label">Depth</span><select class="s-select" id="spot-level"></select></label>
+        <div class="spot__scale" id="spot-scale" hidden>
+          <div class="vw-scale-row"><span class="g-label">Scale</span><div class="vw-seg" role="group" aria-label="Scale"><button type="button" id="spot-fixed" aria-pressed="false">Fixed</button><button type="button" id="spot-auto" aria-pressed="true">Automatic</button></div></div>
+          <div class="vw-minmax" id="spot-minmax" hidden>
+            <input class="s-input is-num" id="spot-vmin" aria-label="Minimum" inputmode="decimal" placeholder="Minimum" autocomplete="oceanval-none">
+            <input class="s-input is-num" id="spot-vmax" aria-label="Maximum" inputmode="decimal" placeholder="Maximum" autocomplete="oceanval-none">
+          </div>
+        </div>
+      </div>
+      <div class="spot__row">
+        <div class="spot__depths" id="spot-depths" hidden>
+          <span class="g-label" id="spot-depths-label">Depths</span>
+          <ul class="vw-list" id="spot-levels" role="listbox" aria-labelledby="spot-depths-label" aria-multiselectable="true"></ul>
+        </div>
+        <div class="spot__stage">
+          <div class="vw-fig" id="spot-fig"></div>
+          <div class="vw-fig is-back" id="spot-fig-b"></div>
+          <div class="spot__wait" id="spot-wait"><span class="spot__ring is-large" id="spot-ring-large" role="progressbar" aria-label="How much has been read" aria-valuemin="0" aria-valuemax="100"></span><span id="spot-wait-text"></span></div>
+          <p class="spot__empty" id="spot-empty" role="status" hidden></p>
+        </div>
+      </div>
+      <p class="spot__note" id="spot-note" hidden></p>
+      <p class="vw-error" id="spot-error" role="alert" hidden></p>
+    </div>
+    <div class="picker__foot">
+      <button type="button" class="btn btn--primary" id="spot-close">Close</button>
+    </div>
+  </div>
+  <button type="button" class="spot__nav" id="spot-next" aria-label="Next plot" title="Next (&rarr;)" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+</div>
+
 <!-- a figure in a pop-out: an example of one of the report's figures (a tile's picture button), or the map of the regions (Map it) -->
 <div class="picker" id="figure-dialog" hidden>
   <div class="picker__card figure-card" role="dialog" aria-modal="true" aria-labelledby="figure-title">
@@ -3983,7 +4120,8 @@
   // info" box is the setup page's form, moved into the box of the panel asked: one box is open at a time, and what
   // is typed in it and not applied is kept as a draft for that panel. Apply reads the variables of each file type,
   // and the panel shows its map while the times of its files are read in the background. Only the map shown is ever
-  // read: the panel asks for it (api/viewer/plot) as a Bokeh json_item.
+  // read: the panel asks for it (api/viewer/plot) as a Bokeh json_item. A click on it opens the plots of the cell
+  // there (openSpot), for which that cell alone is read.
 
   // BokehJS, served by the window from the bokeh installed, is loaded only once the viewer is opened
   let bokehLoading = null;
@@ -4016,6 +4154,17 @@
   const SIDE_MOST = 0.55;
   const SIDE_STEP = 16;
   const yearOf = (stamp) => parseInt(stamp, 10);
+  // the first and last step of a file type, in words: their dates (without the time of day), or what they are called
+  const endsOf = ({ has_times: dated, steps, first, last }) => (
+    dated ? `${first.split(" ")[0]} to ${last.split(" ")[0]}` : steps > 1 ? `${first} to ${last}` : "");
+  // The step of a file type at a time, or the first after it (the last if none is): by their years and then their text,
+  // as the text of a year before 0 or after 9999 is not in order. A step with no date is the one called the same.
+  const stepAt = (stream, time) => {
+    const year = yearOf(time);
+    if (!stream.has_times || Number.isNaN(year)) return Math.max(0, stream.times.indexOf(time));
+    const at = stream.times.findIndex((one) => yearOf(one) > year || (yearOf(one) === year && one >= time));
+    return at < 0 ? stream.times.length - 1 : at;
+  };
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   // how a panel's variables, file type, time and colours start
   const freshPick = (speed = "normal") => ({
@@ -4058,6 +4207,11 @@
       this.$("plot-b").id = this.figIds["plot-b"];
       this.front = "plot";
       this.drawn = null;
+      // the cell ringed on the map ({key, x, y}: the variables and file type it is of, and where), the number of the
+      // last click, and the colour limits set in the pop-out for the plots of cells (see spotScale)
+      this.mark = null;
+      this.clickNumber = 0;
+      this.spotScales = new Map();
       this.figures = { plot: [], "plot-b": [] };
       // each figure's frame height / width (viewer_plots._render), or null to fill the box
       this.aspects = { plot: null, "plot-b": null };
@@ -4353,7 +4507,9 @@
     // what was shown is let go of: its reading, its map and its animation
     reset() {
       this.stopPlay();
+      this.leaveSpot();
       this.disposeFigures();
+      this.spotScales.clear();
       this.catalogue = null;
       this.shown = null;
       this.timesNumber = null;
@@ -4365,6 +4521,7 @@
 
     dispose() {
       this.stopPlay();
+      this.leaveSpot();
       this.disposeFigures();
       this.resizer.disconnect();
       this.root.remove();
@@ -4473,9 +4630,7 @@
       this.scale = null;
       this.forgetFrames();
       if (now) {
-        const times = this.streamOf(now.stream).times;
-        const at = shown ? times.findIndex((time) => time >= shown) : 0;
-        const step = at < 0 ? times.length - 1 : at;
+        const step = shown ? stepAt(this.streamOf(now.stream), shown) : 0;
         const moved = step !== this.pick.step;
         this.pick.step = step;
         this.renderSide();
@@ -4483,6 +4638,7 @@
       }
       this.renderYears();
       this.toastUnreadable();
+      if (spot.panel === this) askSpotAgain();
     }
 
     matching() {
@@ -4604,8 +4760,7 @@
         if (!before || before.stream !== now.stream) {
           // the time as near the one shown as the new file type has
           const shown = before ? this.streamOf(before.stream).times[this.pick.step] : null;
-          const times = this.streamOf(now.stream).times;
-          this.pick.step = shown ? Math.max(0, times.findIndex((time) => time >= shown)) : 0;
+          this.pick.step = shown ? stepAt(this.streamOf(now.stream), shown) : 0;
         }
         const span = this.windowOf(this.streamOf(now.stream));
         this.pick.step = Math.min(Math.max(span.lo, this.pick.step), span.hi);
@@ -4661,7 +4816,7 @@
             input.addEventListener("change", () => { const before = this.inStream(); this.pick.stream = id; this.afterStream(before); });
             return el("label", { class: "ptr-mode" }, input, el("span", {},
               el("code", { text: stream.pattern }),
-              el("small", { text: [plural(stream.files, "file"), stream.resolution, stream.has_times ? `${stream.first.slice(0, 10)} to ${stream.last.slice(0, 10)}` : ""].filter(Boolean).join(" · ") }),
+              el("small", { text: [plural(stream.files, "file"), stream.resolution, endsOf(stream)].filter(Boolean).join(" · ") }),
             ));
           }),
         );
@@ -4741,7 +4896,7 @@
 
     // arrow keys move the time of the panel last used, while its time is shown
     arrowKey(event) {
-      if (state.view !== "viewer" || this.$("c-time").hidden || this.$("controls").hidden) return;
+      if (state.view !== "viewer" || spot.panel || this.$("c-time").hidden || this.$("controls").hidden) return;
       const target = event.target;
       if (target.matches && target.matches("input:not([type=range]), select, textarea")) return;
       if (event.key === "ArrowRight") { event.preventDefault(); this.setStep(this.pick.step + 1); }
@@ -4909,6 +5064,8 @@
         .catch(() => ({ ok: false, error: "OceanVal is no longer running." }))
         .then((reply) => {
           this.fetching -= 1;
+          // what the map is of, for a click on it
+          reply.params = params;
           // forgotten meanwhile: the files or their times have changed
           if (this.frames.get(key) !== promise) return reply;
           if (reply.ok) this.ready.add(key); else this.frames.delete(key);
@@ -5045,7 +5202,7 @@
       const now = this.inStream();
       if (!now) return;
       this.lastClim = reply.clim || null;
-      await this.draw(reply.item);
+      await this.draw(reply);
       this.pick.step = step;
       this.updateTime(now);
     }
@@ -5110,7 +5267,7 @@
         this.$("plot-error").hidden = true;
         this.lastClim = reply.clim || null;
         this.tellWarning(reply.warning);
-        await this.draw(reply.item);
+        await this.draw(reply);
         if (number !== this.plotNumber) return;
         this.$("plot-empty").hidden = true;
         const now = this.inStream();
@@ -5162,6 +5319,10 @@
       this.release("plot-b");
       this.front = "plot";
       this.drawn = null;
+      this.mark = null;
+      // a click still being answered is of a map that has gone
+      this.clickNumber += 1;
+      this.$("hint").hidden = true;
       this.$("plot").classList.remove("is-back");
       this.$("plot-b").classList.add("is-back");
     }
@@ -5172,7 +5333,9 @@
       return Boolean(box && box.isConnected && document.getElementById(this.figIds[key]) === box);
     }
 
-    async draw(item) {
+    // a map that has come (the reply of api/viewer/plot)
+    async draw(reply) {
+      const item = reply.item;
       if (!(await ensureBokeh())) {
         this.$("plot").replaceChildren(el("p", { class: "vw-error", text: "Bokeh could not be loaded, so nothing can be drawn." }));
         return;
@@ -5219,6 +5382,10 @@
           range.have_updated_interactively = true;
         }
       }
+      if (next && next.model && next.model.on_event) {
+        next.model.on_event("tap", (event) => this.clicked(next.model, event.x, event.y, reply, key));
+        this.showMark(next.model, key);
+      }
       this.figures[back] = views;
       this.$(back).classList.remove("is-back");
       if (!first) {
@@ -5227,8 +5394,471 @@
       }
       this.front = back;
       this.drawn = key;
+      this.$("hint").hidden = false;
+    }
+
+    // ---- a click on the map ----
+    // the ring round the cell whose pop-out is open, on a map of the variables and file type it was clicked on (else none)
+    showMark(model, key) {
+      const source = model.document && model.document.get_model_by_name("vw-mark");
+      if (!source) return;
+      const there = this.mark && this.mark.key === key;
+      source.data = { x: there ? [this.mark.x] : [], y: there ? [this.mark.y] : [] };
+    }
+
+    clearMark() {
+      this.mark = null;
+      for (const view of Object.values(this.figures).flat()) this.showMark(view.model, null);
+    }
+
+    // The map clicked, where on it, and what it is of (its reply, and its key: see draw). What there is to plot there is
+    // asked of the server, and the pop-out opened with it.
+    async clicked(model, x, y, reply, key) {
+      const inside = (at, range) => at >= Math.min(range.start, range.end) && at <= Math.max(range.start, range.end);
+      if (!this.catalogue || spot.panel || !inside(x, model.x_range) || !inside(y, model.y_range)) return;
+      this.stopPlay();
+      const { stream: id, vars, step, level } = reply.params;
+      const stream = this.streamOf(Number(id));
+      const span = this.windowOf(stream);
+      const cut = span.lo > 0 || span.hi < stream.steps - 1;
+      const asked = {
+        viewer: this.number, stream: id, vars, step, level, when: reply.when || "", x, y, drawn: reply.drawn,
+        first: cut ? span.lo : "", last: cut ? span.hi : "", cmap: this.pick.cmap, log: this.pick.log ? "1" : "",
+      };
+      const number = ++this.clickNumber;
+      const late = setTimeout(() => { this.$("plot-busy").hidden = false; }, 200);
+      const found = await askServer("api/viewer/point", asked);
+      clearTimeout(late);
+      if (number !== this.clickNumber) return;
+      this.$("plot-busy").hidden = true;
+      this.mark = found.ok && found.found ? { key, x: found.mark[0], y: found.mark[1] } : null;
+      this.showMark(model, key);
+      if (!this.mark) { toast(found.ok ? found.text : found.error); return; }
+      openSpot(this, asked, found);
+    }
+
+    // the pop-out goes with what it is of
+    leaveSpot() {
+      this.clickNumber += 1;
+      if (spot.panel === this) closeSpot();
     }
   }
+
+  // ---- the plots of one cell of a map (see oceanval.viewer_point) ----
+  // If the cell can have several, the pop-out asks which; if one, it is that one; if none, it says the value there is.
+  // A plot is asked for (api/viewer/point/plot) again and again until all of it has been read, with how far that has
+  // got: the first figure that comes is drawn, and the numbers of the later ones are put in it.
+  const SPOT_ICONS = {
+    series: '<path d="M4 4v16h16"/><path d="m7.5 14.5 3.5-4 3 3 5-6"/>',
+    seasonal: '<path d="M3 12c2.5-7 5.5-7 9 0s6.5 7 9 0"/>',
+    monthyear: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/>',
+    profile: '<path d="M4 20V4h16"/><path d="M17 7.5c0 4.5-8 4-8 8.5V20"/>',
+    meanprofile: '<path d="M4 20V4h16"/><path d="M13.5 7.5c0 4-6 4.5-6 8.5v4M19.5 7.5c0 4.5-6 4.5-6 8.5v4"/>',
+    depths: '<path d="M4 4v16h16"/><path d="M7.5 8.5c3.5-3 6 2 12-1M7.5 12.5c3.5-3 6 2 12-1M7.5 16.5c3.5-3 6 2 12-1"/>',
+    section: '<path d="M4 4v16h16"/><path d="M8 7h4M15 7h5M8 11.5h7M18 11.5h2M8 16h3M14 16h6"/>',
+  };
+  // the most depths of a plot of several: the colours there are for them (viewer_point.DEPTHS_MOST)
+  const SPOT_DEPTHS = 8;
+  // a click outside the pop-out so soon after it opened, in ms, is the second of a double click on the map
+  const SPOT_DOUBLE = 400;
+  const spot = {
+    // the panel whose map was clicked (null: the pop-out is closed), what was asked of the server, and its answer
+    panel: null, asked: null, found: null, opened: 0,
+    // the plot shown (null: none), and the number of the asking for it: one that is no longer the last is given up
+    kind: null, run: 0,
+    // the two figure boxes, as a panel has: what is drawn in each, the one in front, and the layout of the figure there
+    views: { "spot-fig": [], "spot-fig-b": [] }, front: "spot-fig", layout: null,
+    // the depths picked for a plot of several (null: those it starts with), and the number of each one's colour
+    depths: null, colours: {},
+    // the limits of the colours of the figure shown (null: it has none), and the wait for the typing of others to end
+    clim: null, scaleTimer: null,
+    // the time a profile, and the depth a plot of one, have been moved to since the click (null: the map's), the depths
+    // there are to move to, the depth of the figure shown, and the wait for quick presses to end
+    step: null, level: null, levels: [], drawnLevel: null, stepTimer: null, stepped: 0,
+  };
+  // the plots of one depth, which have a drop-down of the others (viewer_point.AT_ONE_DEPTH)
+  const SPOT_ONE_DEPTH = ["series", "seasonal", "monthyear"];
+
+  async function askServer(path, params) {
+    try {
+      return await (await fetch(`${path}?${query(params)}`, { cache: "no-store" })).json();
+    } catch (error) {
+      return { ok: false, error: "OceanVal is no longer running." };
+    }
+  }
+
+  function openSpot(panel, asked, found) {
+    Object.assign(spot, { panel, asked, found, opened: performance.now(), depths: null, colours: {}, step: null, level: null, levels: [] });
+    $("spot-title").textContent = found.units ? `${found.title} (${found.units})` : found.title;
+    $("spot-where").textContent = found.place;
+    $("spot-dialog").hidden = false;
+    BEHIND.forEach((node) => { node.inert = true; });
+    if (found.plots.length === 1) showSpotPlot(found.plots[0].kind);
+    else showSpotChoices();
+  }
+
+  function closeSpot() {
+    if (!spot.panel) return;
+    stopSpot();
+    spot.panel.clearMark();
+    $("spot-dialog").hidden = true;
+    BEHIND.forEach((node) => { node.inert = false; });
+    Object.assign(spot, { panel: null, asked: null, found: null });
+  }
+
+  // the plot shown is let go of
+  function clearSpot() {
+    clearTimeout(spot.scaleTimer);
+    clearTimeout(spot.stepTimer);
+    spot.run += 1;
+    clearFigures();
+  }
+
+  function clearFigures() {
+    for (const box of Object.keys(spot.views)) releaseSpot(box);
+    spot.layout = null;
+  }
+
+  // and what is still being read of it with it
+  function stopSpot() {
+    clearSpot();
+    if (spot.kind !== null) post("api/viewer/point/close", { viewer: spot.panel.number, page: pageId });
+    spot.kind = null;
+  }
+
+  // the plots there can be, to choose from; or the value, if there is only that
+  function showSpotChoices() {
+    stopSpot();
+    const { plots, value } = spot.found;
+    renderSpotPlace();
+    $("spot-card").dataset.view = plots.length ? "choices" : "value";
+    $("spot-card").style.setProperty("--columns", plots.length > 4 ? Math.ceil(plots.length / 2) : plots.length || 1);
+    $("spot-value").replaceChildren(el("strong", { text: value || "" }), el("p", { text: "This is the only value there, so there is nothing to plot." }));
+    $("spot-choices").replaceChildren(...plots.map((plot) => {
+      const picture = el("span", { class: "choice__icon", "data-icon": `spot-${plot.kind}`, "aria-hidden": "true" });
+      picture.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${SPOT_ICONS[plot.kind]}</svg>`;
+      return el("button", { type: "button", class: "choice", "data-kind": plot.kind, onclick: () => showSpotPlot(plot.kind) },
+        picture, el("span", { class: "choice__title", text: plot.title }), el("span", { class: "choice__text", text: plot.text }));
+    }));
+    focusSpot();
+    askSpotAgain();
+  }
+
+  // the keyboard stays with the pop-out (for Escape) when the button pressed has gone from it
+  function focusSpot() {
+    $("spot-card").focus({ preventScroll: true });
+  }
+
+  // once the times of every file are in there can be other plots than there were before, and other times to move to
+  async function askSpotAgain() {
+    const { panel, asked, found } = spot;
+    if (spot.kind !== null) renderSpotTime();
+    if (!found.pending || panel.streamOf(Number(asked.stream)).pending > 0) return;
+    const reply = await askServer("api/viewer/point", asked);
+    if (spot.found !== found || !reply.ok || !reply.found) return;
+    // (the one shown is not taken away)
+    if (spot.kind !== null && !reply.plots.some((plot) => plot.kind === spot.kind)) return;
+    spot.found = reply;
+    if (spot.kind !== null) renderSpotPlace();
+    else if (reply.plots.length === 1) showSpotPlot(reply.plots[0].kind);
+    else showSpotChoices();
+  }
+
+  // where the plot shown is among those there are ("3 of 7"), and the arrows to the ones beside it, which stop at the ends
+  function renderSpotPlace() {
+    const { plots } = spot.found, at = plots.findIndex((plot) => plot.kind === spot.kind);
+    for (const id of ["spot-prev", "spot-next", "spot-count"]) $(id).hidden = at < 0 || plots.length < 2;
+    $("spot-count").textContent = `${at + 1} of ${plots.length}`;
+    $("spot-prev").disabled = at === 0;
+    $("spot-next").disabled = at === plots.length - 1;
+    keepSpotFocus();
+  }
+
+  function nextSpotPlot(by) {
+    const { plots } = spot.found, to = plots[plots.findIndex((plot) => plot.kind === spot.kind) + by];
+    if (spot.kind !== null && to) showSpotPlot(to.kind);
+  }
+
+  // a button that is greyed as it is pressed, or goes, would leave the keyboard outside the pop-out
+  function keepSpotFocus() {
+    const on = document.activeElement;
+    if (!on || on === document.body || on.disabled || !on.offsetParent) focusSpot();
+  }
+
+  // ---- the time of a profile, and the depth of a plot of one ----
+  // The pop-out's own: they start as the map's, and never move it
+  function spotStep() {
+    const { step, when } = spot.asked, stream = spot.panel.streamOf(Number(spot.asked.stream));
+    // (its number changes as the times of more files are read)
+    return spot.step !== null ? spot.step : !when || stream.times[step] === when ? Number(step) : stepAt(stream, when);
+  }
+
+  function renderSpotTime() {
+    const stream = spot.panel.streamOf(Number(spot.asked.stream)), span = spot.panel.windowOf(stream), step = spotStep();
+    const when = spot.step === null ? spot.asked.when : stream.times[step];
+    $("spot-time").hidden = spot.kind !== "profile" || !when;
+    // (the seconds of a date say nothing where they are 0)
+    $("spot-when").textContent = stream.has_times ? when.replace(/:00$/, "") : when;
+    for (const id of ["spot-earlier", "spot-later"]) $(id).hidden = stream.steps < 2;
+    $("spot-earlier").disabled = stream.pending > 0 || step <= span.lo;
+    $("spot-later").disabled = stream.pending > 0 || step >= span.hi;
+    keepSpotFocus();
+  }
+
+  function moveSpotTime(by) {
+    const now = performance.now(), quick = now - spot.stepped < 200;
+    spot.step = spotStep() + by;
+    spot.stepped = now;
+    renderSpotTime();
+    // (of times passed quickly only the last is asked for)
+    clearTimeout(spot.stepTimer);
+    if (quick) spot.stepTimer = setTimeout(followSpot, 150);
+    else followSpot();
+  }
+
+  function renderSpotLevel() {
+    const chosen = spot.level === null ? Number(spot.asked.level) : spot.level;
+    $("spot-level-box").hidden = !SPOT_ONE_DEPTH.includes(spot.kind) || spot.levels.length < 2;
+    const box = $("spot-level");
+    if (box.options.length !== spot.levels.length || spot.levels.some(({ level }, at) => box.options[at].value !== String(level))) {
+      box.replaceChildren(...spot.levels.map(({ level, text }) => el("option", { value: String(level), text })));
+    }
+    box.value = String(chosen);
+  }
+
+  function showSpotPlot(kind) {
+    const plot = spot.found.plots.find((one) => one.kind === kind);
+    clearSpot();
+    spot.kind = kind;
+    spot.clim = null;
+    $("spot-kind").textContent = plot.title;
+    $("spot-text").textContent = plot.text;
+    renderSpotTime();
+    renderSpotLevel();
+    $("spot-depths").hidden = kind !== "depths";
+    $("spot-levels").replaceChildren();
+    $("spot-scale").hidden = !spot.found.colours.includes(kind);
+    renderSpotScale();
+    $("spot-card").dataset.view = "plot";
+    renderSpotPlace();
+    followSpot();
+  }
+
+  // asks for the plot until all of it is in, each time once what came before has been drawn, and as long again after
+  // it as twice what drawing it took: a large plot must not keep the window busy with drawing it
+  async function followSpot() {
+    const run = ++spot.run;
+    const own = {
+      own_step: spot.step === null ? "" : spot.step, own_level: spot.level === null ? "" : spot.level,
+      own_when: spot.step === null ? "" : spot.panel.streamOf(Number(spot.asked.stream)).times[spot.step],
+    };
+    const drawn = () => spot.views[spot.front].length > 0;
+    for (const id of ["spot-note", "spot-error", "spot-empty"]) $(id).hidden = true;
+    showSpotReading({ total: 0 }, drawn());
+    let seen = "";
+    while (run === spot.run) {
+      const reply = await askServer("api/viewer/point/plot", {
+        ...spot.asked, page: pageId, cell: JSON.stringify(spot.found.cell), kind: spot.kind, seen, ...own, ...spotLimits(),
+        depths: spot.depths ? spot.depths.join(",") : "", colours: JSON.stringify(spot.colours),
+      });
+      if (run !== spot.run) return;
+      if (reply.depths && spot.kind === "depths") renderSpotDepths(reply);
+      else if (reply.depths) { spot.levels = reply.depths; renderSpotLevel(); }
+      const began = performance.now();
+      let error = reply.error;
+      if (reply.item) {
+        try { await drawSpot(reply, run); } catch (problem) { error = `The plot could not be drawn: ${problem.message}`; }
+        if (run !== spot.run) return;
+        spot.clim = reply.clim;
+        renderSpotScale();
+      }
+      const over = !reply.ok || reply.complete;
+      if (over && !reply.item) {
+        // (what is shown is of the time or depth before)
+        clearFigures();
+        $("spot-empty").textContent = spot.kind === "profile" ? "There is no data at this time." : "There are no values to plot.";
+        $("spot-empty").hidden = Boolean(error);
+      }
+      showSpotReading(over ? null : reply, drawn());
+      $("spot-error").textContent = error || "";
+      $("spot-error").hidden = !error;
+      $("spot-note").textContent = (reply.notes || []).join(" ");
+      $("spot-note").hidden = !$("spot-note").textContent;
+      if (over) return;
+      seen = reply.seen;
+      await sleep(Math.min(Math.max(50, 2 * (performance.now() - began + 1000 * (reply.took || 0))), 2000));
+    }
+  }
+
+  // how much has been read (null: all there is to read): in the middle of the figure's space until there is a figure,
+  // then beside the plot's name
+  function showSpotReading(reply, drawn) {
+    $("spot-wait").hidden = !reply || drawn;
+    $("spot-reading").hidden = !reply || !drawn;
+    if (!reply) return;
+    const counted = reply.total > 0;
+    const share = counted ? Math.floor(100 * reply.share) : 0;
+    for (const id of ["spot-ring", "spot-ring-large"]) {
+      $(id).classList.toggle("is-turning", !counted);
+      $(id).style.setProperty("--read", share);
+    }
+    $("spot-ring-large").textContent = counted ? `${share}%` : "";
+    if (counted) $("spot-ring-large").setAttribute("aria-valuenow", String(share));
+    else $("spot-ring-large").removeAttribute("aria-valuenow");
+    const text = counted
+      ? `${reply.done.toLocaleString()} of ${reply.total.toLocaleString()} ${reply.unit}${reply.total === 1 ? "" : "s"} read` : "Reading the data";
+    $("spot-wait-text").textContent = $("spot-read").textContent = text;
+  }
+
+  function releaseSpot(box) {
+    for (const view of spot.views[box]) { try { view.remove(); } catch (error) { /* already gone */ } }
+    spot.views[box] = [];
+    $(box).replaceChildren();
+  }
+
+  // The figure of a reply: its numbers are put in the one shown if that has the same layout, which keeps it as the user
+  // has moved it and does not flicker; else it is drawn in the box behind, and then shown.
+  async function drawSpot(reply, run) {
+    if (!(await ensureBokeh())) throw new Error("Bokeh could not be loaded.");
+    const old = spot.views[spot.front][0];
+    if (old && spot.layout === reply.layout) { refillSpot(old.model.document, reply); return; }
+    const back = old ? (spot.front === "spot-fig" ? "spot-fig-b" : "spot-fig") : spot.front;
+    releaseSpot(back);
+    $(back).classList.add("is-back");
+    const made = await Bokeh.embed.embed_item(reply.item, $(back));
+    const views = Array.from(made.roots || made);
+    for (let waited = 0; run === spot.run && waited < 1500 && !views[0].has_finished(); waited += 16) await sleep(16);
+    // closed, or another asked for, while it was drawn
+    if (run !== spot.run) { for (const view of views) view.remove(); return; }
+    // (another depth has other values, but the same times)
+    const kept = !old ? [] : spot.drawnLevel === spot.level ? ["x_range", "y_range"] : ["x_range"];
+    spot.drawnLevel = spot.level;
+    for (const axis of kept) {
+      const from = old.model[axis], to = views[0].model[axis];
+      if (!from.have_updated_interactively) continue;
+      to.setv({ start: from.start, end: from.end });
+      to.have_updated_interactively = true;
+    }
+    spot.views[back] = views;
+    $(back).classList.remove("is-back");
+    if (old) { $(spot.front).classList.add("is-back"); releaseSpot(spot.front); }
+    spot.front = back;
+    spot.layout = reply.layout;
+  }
+
+  function refillSpot(shown, reply) {
+    // (BokehJS does not name its Document class: it is that of the figure shown)
+    const made = shown.constructor.from_json(reply.item.doc);
+    for (const name of reply.parts) {
+      const from = made.get_model_by_name(name), to = shown.get_model_by_name(name);
+      if ("data" in from) to.data = from.data;
+      else if ("low" in from) to.setv({ low: from.low, high: from.high });
+      else {
+        // an axis the user has moved stays there, and the reset tool goes to the new ends
+        const { start, end } = from;
+        to.setv({ reset_start: start, reset_end: end, ...(to.have_updated_interactively ? {} : { start, end }) });
+      }
+    }
+  }
+
+  // ---- the depths of a plot of several ----
+  // each keeps its colour for as long as it is shown, and one added takes the first that is free
+  function renderSpotDepths({ depths, chosen }) {
+    const colours = Object.fromEntries(Object.entries(spot.colours).filter(([level]) => chosen.includes(Number(level))));
+    for (const level of chosen) {
+      if (level in colours) continue;
+      const taken = new Set(Object.values(colours));
+      colours[level] = Array.from({ length: SPOT_DEPTHS }, (_, slot) => slot).find((slot) => !taken.has(slot));
+    }
+    spot.colours = colours;
+    const pick = (levels) => { spot.depths = levels; renderSpotDepths({ depths, chosen: levels }); followSpot(); };
+    const list = $("spot-levels"), kept = list.scrollTop;
+    list.replaceChildren(...depths.map(({ level, text }) => {
+      const picked = chosen.includes(level);
+      const why = picked ? (chosen.length < 2 ? "A plot has one depth at least." : "")
+        : chosen.length >= SPOT_DEPTHS ? `A plot has ${SPOT_DEPTHS} depths at most.` : "";
+      const change = () => { if (!why) pick(picked ? chosen.filter((other) => other !== level) : [...chosen, level]); };
+      return el("li", {
+        role: "option", "aria-selected": String(picked), title: why || null,
+        class: `${picked ? "is-chosen" : ""}${why && !picked ? " is-incompatible" : ""}`, onclick: change,
+      },
+        el("button", { type: "button", class: "vw-pm", text: picked ? "-" : "+", disabled: Boolean(why), "aria-label": `${picked ? "Remove" : "Add"} ${text}` }),
+        el("span", { class: "vw-list__name", text }));
+    }));
+    list.scrollTop = kept;
+  }
+
+  // ---- the limits of the colours of a heatmap ----
+  // The pop-out's own, which the panel keeps for each plot of its variables: they start as the map's, and never change it
+  const spotScaleKey = () => JSON.stringify([spot.asked.vars, spot.asked.stream, spot.kind]);
+
+  function spotScale() {
+    const { fixed, vmin, vmax } = spot.panel.pick;
+    return spot.panel.spotScales.get(spotScaleKey()) || { fixed, vmin, vmax };
+  }
+
+  // which of the two boxes have what cannot be a limit: no number, or a minimum that is not below the maximum
+  function spotBad({ fixed, vmin, vmax }) {
+    if (!fixed) return [false, false];
+    const crossed = vmin !== "" && vmax !== "" && Number(vmin) >= Number(vmax);
+    return [vmin, vmax].map((text) => crossed || (text !== "" && !Number.isFinite(Number(text))));
+  }
+
+  // the limits in use ("": automatic)
+  function spotLimits() {
+    const scale = spotScale();
+    return scale.fixed && !spotBad(scale).includes(true) ? { vmin: scale.vmin, vmax: scale.vmax } : { vmin: "", vmax: "" };
+  }
+
+  function renderSpotScale() {
+    const scale = spotScale(), bad = spotBad(scale);
+    $("spot-fixed").setAttribute("aria-pressed", String(scale.fixed));
+    $("spot-auto").setAttribute("aria-pressed", String(!scale.fixed));
+    $("spot-minmax").hidden = !scale.fixed;
+    [["spot-vmin", "Minimum", scale.vmin], ["spot-vmax", "Maximum", scale.vmax]].forEach(([id, name, value], end) => {
+      const box = $(id);
+      if (document.activeElement !== box) box.value = value;
+      box.classList.toggle("is-invalid", bad[end]);
+      // a blank box says what the limit is without one
+      box.placeholder = spot.clim ? `${name} (${+spot.clim[end].toPrecision(4)})` : name;
+    });
+  }
+
+  // what is wrong waits in its box for the user to put right, and the plot stays as it was
+  function setSpotScale(change, delay = 0) {
+    const before = JSON.stringify(spotLimits());
+    spot.panel.spotScales.set(spotScaleKey(), { ...spotScale(), ...change });
+    renderSpotScale();
+    clearTimeout(spot.scaleTimer);
+    if (!spotBad(spotScale()).includes(true) && JSON.stringify(spotLimits()) !== before) spot.scaleTimer = setTimeout(followSpot, delay);
+  }
+
+  $("spot-fixed").addEventListener("click", () => setSpotScale({ fixed: true }));
+  $("spot-auto").addEventListener("click", () => setSpotScale({ fixed: false }));
+  for (const id of ["spot-vmin", "spot-vmax"]) {
+    $(id).addEventListener("input", () => setSpotScale({ vmin: $("spot-vmin").value.trim(), vmax: $("spot-vmax").value.trim() }, 500));
+  }
+  $("spot-prev").addEventListener("click", () => nextSpotPlot(-1));
+  $("spot-next").addEventListener("click", () => nextSpotPlot(1));
+  $("spot-earlier").addEventListener("click", () => moveSpotTime(-1));
+  $("spot-later").addEventListener("click", () => moveSpotTime(1));
+  $("spot-level").addEventListener("change", () => { spot.level = Number($("spot-level").value); followSpot(); });
+  $("spot-close").addEventListener("click", closeSpot);
+  $("spot-dialog").addEventListener("click", (event) => {
+    if (event.target === $("spot-dialog") && performance.now() - spot.opened > SPOT_DOUBLE) closeSpot();
+  });
+  $("spot-dialog").addEventListener("keydown", (event) => {
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.target.matches("input, select") || spot.kind === null) return;
+      event.preventDefault();
+      nextSpotPlot(event.key === "ArrowLeft" ? -1 : 1);
+      return;
+    }
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeSpot();
+  });
 
   // the panels, from the state: one for each simulation, in order, the add button after them
   function renderViewers() {
