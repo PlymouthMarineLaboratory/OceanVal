@@ -2286,6 +2286,12 @@
     behind: () => [document.querySelector(".masthead"), document.querySelector("main"), document.querySelector(".bar")],
     // only in the app, whose steps it goes back through
     back: Boolean(app),
+    // light or dark, kept for every window: in the app by its settings, on its own by this window's server
+    appearance: {
+      save: (value) => (app
+        ? post("../api/settings", { settings: { appearance: value } })
+        : post("appearance", { appearance: value })),
+    },
     // only in the app, whose first page it goes back to
     restart: app ? {
       running: () => false,

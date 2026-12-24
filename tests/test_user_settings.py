@@ -8,7 +8,7 @@ from oceanval import user_recipes, user_settings
 from test_user_recipes import gridded
 
 # the data store settings, as they are without a data store
-NO_STORE = {"data_store": "", "data_store_use": "always"}
+NO_STORE = {"data_store": "", "data_store_use": "always", "appearance": "light"}
 
 
 def test_the_settings_are_in_the_home_oceanvalrc(oceanvalrc):
@@ -24,8 +24,9 @@ def test_settings_saved_are_loaded(oceanvalrc):
     assert user_settings.save({"data_store_use": "fallback"}) == {
         "data_store": "",
         "data_store_use": "fallback",
+        "appearance": "light",
     }
-    assert user_settings.load() == {"data_store": "", "data_store_use": "fallback"}
+    assert user_settings.load() == {"data_store": "", "data_store_use": "fallback", "appearance": "light"}
     data = json.loads(oceanvalrc.read_text())
     assert data["settings"] == {"data_store_use": "fallback"}
     assert data["version"] == user_recipes.VERSION
@@ -34,7 +35,7 @@ def test_settings_saved_are_loaded(oceanvalrc):
 def test_one_setting_can_be_saved_on_its_own(oceanvalrc):
     oceanvalrc.write_text(json.dumps({"settings": {"data_store_use": "fallback", "other": 1}}))
     user_settings.save({"data_store": ""})
-    assert user_settings.load() == {"data_store": "", "data_store_use": "fallback"}
+    assert user_settings.load() == {"data_store": "", "data_store_use": "fallback", "appearance": "light"}
     assert json.loads(oceanvalrc.read_text())["settings"] == {"data_store_use": "fallback", "other": 1, "data_store": ""}
 
 
@@ -102,7 +103,7 @@ def test_settings_that_cannot_be_read_are_left_at_their_defaults(oceanvalrc, con
 
 def test_only_the_settings_that_cannot_be_used_are_left_at_their_defaults(oceanvalrc):
     oceanvalrc.write_text(json.dumps({"settings": {"data_store_use": "fallback", "data_store": 3}}))
-    assert user_settings.load() == {"data_store": "", "data_store_use": "fallback"}
+    assert user_settings.load() == {"data_store": "", "data_store_use": "fallback", "appearance": "light"}
 
 
 def test_a_colour_theme_left_in_the_file_is_ignored(oceanvalrc):

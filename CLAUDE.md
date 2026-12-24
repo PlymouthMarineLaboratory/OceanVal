@@ -37,6 +37,20 @@ In the OceanVal app's windows (`gui.css`), **text is a near-black that reads wel
 rule, 2026-12-24): `--ink` is `#1d1d1f`, and even the quieter text (`--muted`, `--muted-light`: ledes, help lines, captions,
 table headers, placeholders) stays dark. Never colour text a light or blue grey on the light background.
 
+## Light and dark
+
+The OceanVal app's windows have a **light/dark button at the top right of the header** (the user's choice, 2026-12-24): a grey
+pill (`.btn--ghost`, `#appearance-toggle`, made by `OceanValGUI.mountChrome`'s `appearance` in `gui.js`) reading **Dark** (a
+moon) while light and **Light** (a sun) while dark. **Light is the default.** The choice is the setting `"appearance"`
+(`user_settings`, kept in the home `.oceanvalrc`, not browser storage; not called `"theme"`, which the old, removed colour
+themes left in some files and is ignored), **remembered from one session to the next**; `recipes_gui.render_page` sets
+`data-theme="dark"` on `<html>` before the page is drawn, and other open app tabs follow it in `render`. The dark colours are
+candidate 03, soft charcoal (`candidates/`), in the `html[data-theme="dark"]` block of `gui.css`: **every colour token in
+`:root` needs a dark value there** (`tests/test_appearance.py` checks), and text on a filled colour uses `--on-accent`,
+`--on-btn-ink` or `--toast-ink`, never `#fff`. Boxes inside boxes (the viewer's panels and pop-outs) are told apart in dark
+by a step lighter per layer (`--layer-2/3/4`, rules scoped to `html[data-theme="dark"]`); light mode is left as it is there.
+In dark, a hovered tile's (`.choice`) outline is twice as thick (2px: a 1px ring outside its 1px border, 2026-12-24).
+
 ## Buttons: black and grey pills
 
 In the OceanVal app's windows (`gui.css`), **every `.btn` is a pill** (`border-radius: 999px`, the user's choice, 2026-12-18,

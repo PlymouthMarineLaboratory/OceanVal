@@ -138,6 +138,15 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   generation counters, which `reset` bumps: **a new thread that sets `view` after waiting must check them**. **Start again**
   (the button on `finished`/`script_saved`) is the same: it posts `/api/restart_all` and reloads, so nothing of the run just
   finished is kept (the user's rule, 2026-10-25; there is no separate `restart()`).
+- **Light or dark** (the user's choice, 2026-12-24; the rule is in CLAUDE.md): `mountChrome({appearance: {save}})` puts the
+  grey pill `#appearance-toggle` in the header before `.meta` (`mountAppearance` in `gui.js`; `setAppearance` flips
+  `data-theme` and the label). It changes the page at once and then saves; a save that fails puts the page back and says so in
+  a toast. The app saves with `POST api/settings {"settings": {"appearance": ...}}` (the `create_recipes` page hosted by the
+  app with `../api/settings`); the standalone `create_recipes()` window, which has no settings of its own, with `POST
+  /appearance` on its own server (`recipes_gui._Handler`). The app page's `render` takes the appearance from
+  `state.user_settings.values`, so every open tab follows, but not while its own save is in flight (`savingAppearance`), so
+  an older state cannot flip it back. Pages are drawn dark from the start by `recipes_gui.render_page`, which reads the
+  setting, so a new session opens as the last one was left.
 - **Preferences and About are pages of Tools & checks** (the user's design, 2026-11-05: the gear and the **i** are gone from the header, in the standalone `create_recipes()` window too, whose `/settings`/`/data_store_check` handlers and
   `user_settings`/`datasets` state went with them; `OceanValGUI.mountChrome` is only Back and Restart). They are Tools & checks' third and fourth tiles (`#help-preferences`, `#help-about`; Tools & checks has four tiles, **two by two**: bank, data store / Preferences, About, the layout `#view-help .choices.is-four` has in `oceanval_app.html`; View previous work, the fifth, was taken out with the history of work on 2026-12-23), views `preferences` and `about` (`App.choose`, valid only from `help`; Back → `help`; sections `#view-preferences`, `#view-about`, filled by `fillPreferences`/`fillAbout` in `enterView`). **Preferences**:
   Apply saves (`POST api/settings`, a toast, the page stays) and Back leaves unsaved changes; the data store check is `api/data_store_check`. **There is no demo** (removed on the user's request, 2026-11-06: the Validate page's Try a demo tile, its views, `/api/demo_*`, `check_output(demo_dir=)`, `out_dir_is_demo` and its tests): `user_settings.RETIRED` names `show_demo`, which `load()` ignores and `save()` takes out of the file; never bring a demo or its setting back without asking. **About** shows the version as `oceanval.__version__`, which is the

@@ -115,6 +115,11 @@ your home directory (or the file ``OCEANVALRC`` names), and read each time the
 window opens. **About OceanVal**, the tile beside it, shows the version of OceanVal, links to the website and
 GitHub, and the built-in datasets.
 
+The button at the top right switches the window between **light** and **dark** colours: it reads **Dark** while
+the window is light, and **Light** while it is dark. The window is light unless you choose dark. Your choice is kept
+under ``"settings"`` in the same ``.oceanvalrc`` (as ``"appearance"``), so every OceanVal window opens in it, the next
+session too, and any other OceanVal tab that is open changes with it.
+
 The circular arrow at the top left (**Restart**), beside the **Back** arrow, goes back to the first page from any step. It asks first,
 as everything you entered in the window is then discarded (a run in progress is stopped), so that you start
 from a clean slate. Your Preferences, your own recipes in ``.oceanvalrc`` and the simulations OceanVal remembers are kept.

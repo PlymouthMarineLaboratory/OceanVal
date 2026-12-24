@@ -9144,7 +9144,7 @@ def test_the_compare_simulations_lists_are_the_bank_in_every_row(browser, tmp_pa
 
 
 # the data store settings, as they are without a data store
-NO_STORE = {"data_store": "", "data_store_use": "always"}
+NO_STORE = {"data_store": "", "data_store_use": "always", "appearance": "light"}
 
 
 def _tools_page(app):

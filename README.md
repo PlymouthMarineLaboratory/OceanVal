@@ -84,3 +84,5 @@ oceanval
 
 ```
 
+The window opens light; the button at its top right switches it to dark (and back). OceanVal remembers the choice, so the next session opens the same way.
+

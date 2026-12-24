@@ -3,11 +3,15 @@
 They sit beside your recipes, under ``"settings"``::
 
     {"version": 1, "recipes": {...},
-     "settings": {"data_store": "/data/me", "data_store_use": "always"}}
+     "settings": {"data_store": "/data/me", "data_store_use": "always",
+                  "appearance": "dark"}}
 
 ``data_store`` is the folder the data store is kept in (see
 oceanval.data_store), "" for none, and ``data_store_use`` how matchup uses it.
 Unlike the others, they are not only the window's: every matchup uses them.
+``appearance`` is the window's colours, light or dark (the button at the top
+right of the window); light unless dark is chosen. It is not called "theme":
+the window once had colour themes, and a "theme" left in a file is ignored.
 
 The file is the one for everywhere (see oceanval.user_recipes.global_path), so
 the settings follow you to whichever directory OceanVal runs in. Saving them
@@ -31,7 +35,10 @@ DATA_STORE_USES = {
     "fallback": "Only use the data store when download fails",
 }
 
-DEFAULTS = {"data_store": "", "data_store_use": "always"}
+# the window's colours, light (the default) or dark
+APPEARANCES = ("light", "dark")
+
+DEFAULTS = {"data_store": "", "data_store_use": "always", "appearance": "light"}
 
 # settings there are no more of: ignored where found, and taken out of the file
 # when the settings are next saved ("show_demo" went with the demo, 2026-11-06)
@@ -52,6 +59,8 @@ def _valid(name, value):
         return isinstance(value, str) and (value == "" or os.path.isabs(value))
     if name == "data_store_use":
         return value in DATA_STORE_USES
+    if name == "appearance":
+        return value in APPEARANCES
     return False
 
 

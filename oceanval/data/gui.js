@@ -120,6 +120,7 @@ const OceanValGUI = (() => {
   // left beside the wordmark. Preferences and About are pages of the app's Tools & checks, not buttons here.
   // Every page calls mountChrome once:
   //   behind         the parts of the page that cannot be reached while the Restart panel is open
+  //   appearance     { save }: the light/dark button at the top right (mountAppearance below)
   const COG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
   const RESTART = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>';
   const BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m11 6-6 6 6 6"/></svg>';
@@ -133,7 +134,7 @@ const OceanValGUI = (() => {
   //
   // back: true, for a page that goes back a step: the arrow to the left of Restart, greyed out until the page gives it
   // something to do with setBack({handler, title}) (and again with null where there is nothing to go back to)
-  function mountChrome({ behind, restart = null, back = false }) {
+  function mountChrome({ behind, restart = null, back = false, appearance = null }) {
     const brand = document.querySelector(".brand");
     brand.append(...[
       back ? el("button", { type: "button", class: "info-open back-open", id: "back-open", "aria-label": "Back", title: "Back", disabled: true,
@@ -143,11 +144,60 @@ const OceanValGUI = (() => {
         "aria-controls": "restart-confirm", "aria-label": "Restart", title: "Restart" },
         el("span", { class: "restart-open__icon", "aria-hidden": "true", html: RESTART })) : null,
     ].filter(Boolean));
+    if (appearance) mountAppearance(appearance);
     keepMastheadHeight();
 
     const hideBehind = (hidden) => { behind().forEach((node) => { node.inert = hidden; }); };
 
     if (restart) mountRestart({ restart, hideBehind });
+  }
+
+  // ---- light or dark (the user's choice, 2026-12-24) ----
+  // A grey pill at the top right of the header: a moon and "Dark" while the page is light, a sun and "Light" while it is
+  // dark. Dark is data-theme="dark" on <html> (gui.css has its colours), which recipes_gui.render_page sets before the page
+  // is drawn when the setting (user_settings "appearance") says dark; light, the default, has no data-theme.
+  // save(value) keeps the choice for every window, returning the server's reply; a page whose choice could not be kept goes
+  // back to what it was.
+  function isDark() { return document.documentElement.dataset.theme === "dark"; }
+
+  function showAppearance() {
+    const button = $("appearance-toggle");
+    if (!button) return;
+    const dark = isDark();
+    button.textContent = dark ? "Light" : "Dark";
+    button.title = dark ? "Use light colours" : "Use dark colours";
+    button.setAttribute("aria-pressed", dark ? "true" : "false");
+  }
+
+  // shows the page light or dark: by the button, and by a page told the choice made in another window
+  function setAppearance(value) {
+    if (value === "dark") document.documentElement.dataset.theme = "dark";
+    else delete document.documentElement.dataset.theme;
+    showAppearance();
+  }
+
+  function mountAppearance({ save }) {
+    const masthead = document.querySelector(".masthead .wrap");
+    let busy = false;
+    const button = el("button", {
+      type: "button", class: "btn btn--ghost appearance-toggle", id: "appearance-toggle",
+      onclick: async () => {
+        if (busy) return;
+        busy = true;
+        const was = isDark() ? "dark" : "light";
+        const next = was === "dark" ? "light" : "dark";
+        setAppearance(next);
+        let reply = null;
+        try { reply = await save(next); } catch (error) { reply = null; }
+        busy = false;
+        if (!reply || !reply.ok) {
+          setAppearance(was);
+          toast((reply && reply.error) || "The colours could not be kept for next time.");
+        }
+      },
+    });
+    masthead.insertBefore(button, masthead.querySelector(".meta"));
+    showAppearance();
   }
 
   // the button's pop-up: starting again from the first page throws away what
@@ -1371,7 +1421,7 @@ const OceanValGUI = (() => {
   const buildWordFilters = () => document.querySelectorAll(".word-filters[data-skip]").forEach((host) => { if (!host.dataset.built) { host.dataset.built = "1"; wordFilters(host); } });
 
   return {
-    ICONS, COG, PML_LOGO, $, el, icon, shorten, plural, toast, pageId, heartbeat, tellVisibility, mountChrome, setBack, variableBox, nameBox, searchMatcher,
+    ICONS, COG, PML_LOGO, $, el, icon, shorten, plural, toast, pageId, heartbeat, tellVisibility, mountChrome, setAppearance, setBack, variableBox, nameBox, searchMatcher,
     expression, nameAt,
     withChoices, choicesOpen, closeChoices, syncRequired, wordList, wordFilters, buildWordFilters,
   };

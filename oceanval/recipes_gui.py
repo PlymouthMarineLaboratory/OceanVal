@@ -53,6 +53,7 @@ from oceanval.create_recipes import (
 )
 from oceanval import (
     en4, model_expr, model_types, netcdf_lock, own_data, regions, stratification, thinning, time_res, user_recipes,
+    user_settings,
     variable_identify,
 )
 
@@ -828,6 +829,9 @@ def render_page(template, state):
         return f"data:{kind};base64,{encoded}"
 
     html = read(template)
+    # dark, if chosen (the button at the top right): set before anything is drawn, so a dark page never shows light
+    if user_settings.load()["appearance"] == "dark":
+        html = html.replace('<html lang="en">', '<html lang="en" data-theme="dark">', 1)
     return (
         html
         .replace("/*__OCEANVAL_GUI_CSS__*/", read("gui.css"))
@@ -946,6 +950,14 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 # only now, so the reply is sent before create_recipes returns
                 if reply["ok"]:
                     self.page.finish()
+        elif path == "/appearance":
+            # the button at the top right: light or dark, kept for every window (see oceanval.user_settings)
+            try:
+                saved = user_settings.save({"appearance": payload.get("appearance")})
+            except (OSError, ValueError) as error:
+                self._reply_json(400, {"ok": False, "error": f"{error}"})
+            else:
+                self._reply_json(200, {"ok": True, "settings": dict(saved)})
         elif path == "/cancel":
             self.page.cancel(payload)
             try:

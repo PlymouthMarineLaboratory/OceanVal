@@ -105,6 +105,107 @@
   --empty-row: #fffcfa;
   --empty-line: #e9b39c;
   --empty-bg: #fffaf6;
+  /* what sits on a filled colour: a tick or text on the accent (a ticked box, a chosen tile), the main pill's text, the toast's */
+  --on-accent: #ffffff;
+  --on-btn-ink: #ffffff;
+  --toast-ink: #ffffff;
+  /* the run's console, a terminal-like panel */
+  --console-bg: #0b2530;
+  --console-ink: #d6e9ec;
+  /* the light/dark button's icons: a moon (go dark) and a sun (go light) */
+  --ico-moon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M9.8 7.6A4.4 4.4 0 0 1 4.4 2.2a4.4 4.4 0 1 0 5.4 5.4z'/%3E%3C/svg%3E");
+  --ico-sun: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Ccircle cx='6' cy='6' r='2.4'/%3E%3Cpath d='M6 .6v1.6M6 9.8v1.6M.6 6h1.6M9.8 6h1.6M2.2 2.2l1.1 1.1M8.7 8.7l1.1 1.1M2.2 9.8l1.1-1.1M8.7 3.3l1.1-1.1' stroke='black' stroke-width='1.3' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+/* DARK (the user's choice, 2026-12-24: candidate 03, "soft charcoal", of candidates/): the light/dark button at the top
+   right sets data-theme="dark" on <html>, and these take the place of the light tokens. Light is the default. Text stays
+   easy to read (light on charcoal, the quieter text too), a required box is still bold red, ticks still green, and the main
+   pill is the strongest fill (light grey here, with dark text). A colour added to :root needs its dark value here too. */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #ececee;
+  --ink-soft: #ececee;
+  --muted: #c9c9cd;
+  --muted-light: #b6b6bc;
+  --teal-50: #213436;
+  --teal-100: #24393b;
+  --teal-200: #2f7076;
+  --teal-400: #38c3cc;
+  --teal-500: #38c3cc;
+  --teal-600: #38c3cc;
+  --teal-700: #6fd6dd;
+  --teal-900: #a9e9ed;
+  --icon-blue: #4c8dff;
+  --icon-cyan: #3cc8e6;
+  --icon-green: #34c77b;
+  --icon-gold: #f5c04a;
+  --icon-orange: #ff9a4a;
+  --icon-red: #ff6b5f;
+  --icon-pink: #f36fb0;
+  --icon-violet: #a07cf5;
+  --icon-indigo: #7f8cff;
+  --coral: #ff8a65;
+  --coral-dark: #ffab91;
+  --red: #ff6b5f;
+  --amber: #f5c04a;
+  --line: #3a3a3e;
+  --line-soft: #333337;
+  --line-strong: #4b4b51;
+  --bg: #2a2a2d;
+  --bg-alt: #1e1e20;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.6);
+  --focus: 0 0 0 3px rgba(56, 195, 204, 0.4);
+  --masthead-bg: #2a2a2d;
+  --masthead-rule: #3a3a3e;
+  --masthead-line: rgba(255, 255, 255, 0.18);
+  --masthead-line-strong: rgba(255, 255, 255, 0.36);
+  --masthead-fill: rgba(255, 255, 255, 0.06);
+  --masthead-fill-strong: rgba(255, 255, 255, 0.12);
+  --masthead-soft: rgba(255, 255, 255, 0.82);
+  --brand-accent-soft: rgba(56, 195, 204, 0.25);
+  --on-brand-accent: #1e1e20;
+  --accent-soft: rgba(56, 195, 204, 0.16);
+  --land: #4b4b51;
+  --tick-line: #6c6c74;
+  --dashed-line: #56565d;
+  --bar-bg: rgba(42, 42, 45, 0.94);
+  --btn-ink: #ececee;
+  --btn-ink-hover: #ffffff;
+  --btn-grey: #3d3d41;
+  --btn-grey-hover: #4a4a4f;
+  --btn-red: #ff6b5f;
+  --row-grey: #333337;
+  --overlay: rgba(30, 30, 32, 0.82);
+  --backdrop: rgba(0, 0, 0, 0.6);
+  --toast-bg: #ececee;
+  --red-bg: #3a2524;
+  --red-line: #6b3631;
+  --red-field-line: #8a4239;
+  --coral-bg: #3a2b23;
+  --coral-line: #5e3f31;
+  --warn-bg: #3a2b23;
+  --amber-bg: #3a3221;
+  --surface-soft: #2e2e31;
+  --row-hover: #323236;
+  --chip-hover: #323236;
+  --empty-row: #302b27;
+  --empty-line: #8a5b45;
+  --empty-bg: #302b27;
+  --on-accent: #1e1e20;
+  --on-btn-ink: #1e1e20;
+  --toast-ink: #1d1d1f;
+  --console-bg: #161618;
+  --console-ink: #dcdce0;
+  /* boxes in boxes (the viewer's panels and pop-outs): each layer a step lighter, as a dark page cannot use shadows to
+     tell them apart (the user's request, 2026-12-24); light mode keeps its white boxes and lines */
+  --layer-2: #333337;
+  --layer-3: #3c3c41;
+  --layer-4: #47474c;
+  --layer-line: #505057;
+  --layer-btn-grey: #55555c;
+  --layer-btn-grey-hover: #616168;
 }
 
 * { box-sizing: border-box; }
@@ -232,7 +333,7 @@ main.wrap { flex: 1; padding-top: 28px; padding-bottom: 32px; }
   content: "";
   width: 10px;
   height: 10px;
-  background: #fff;
+  background: var(--on-accent);
   clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
   transform: scale(0);
   transition: transform 0.12s ease-in-out;
@@ -341,7 +442,7 @@ input.tick { cursor: pointer; }
 .btn--primary {
   min-width: 132px;
   background: var(--btn-ink);
-  color: #fff;
+  color: var(--on-btn-ink);
 }
 .btn--primary:hover { background: var(--btn-ink-hover); }
 .btn--ghost { background: var(--btn-grey); color: var(--btn-ink); }
@@ -367,6 +468,10 @@ input.tick { cursor: pointer; }
 }
 .btn--primary::before { -webkit-mask-image: var(--ico-play); mask-image: var(--ico-play); width: 10px; height: 10px; }
 .btn--danger::before { -webkit-mask-image: var(--ico-cross); mask-image: var(--ico-cross); }
+/* the light/dark button at the top right of the header (gui.js mountAppearance): a moon to go dark, a sun to go light */
+.appearance-toggle { flex: none; }
+.appearance-toggle::before { -webkit-mask-image: var(--ico-moon); mask-image: var(--ico-moon); width: 12px; height: 12px; }
+html[data-theme="dark"] .appearance-toggle::before { -webkit-mask-image: var(--ico-sun); mask-image: var(--ico-sun); }
 .btn--text::before, .btn:has(> svg)::before, .btn:has(> .icon)::before { display: none; }
 /* a button that only says something is done (In bank) is read, not pressed: a tick and plain text */
 .btn.is-status, .btn.is-status:disabled, .btn.is-status:hover { height: auto; min-width: 0; padding: 0; background: none; color: var(--ink); opacity: 1; cursor: default; transform: none; }
@@ -434,7 +539,7 @@ input.tick { cursor: pointer; }
   padding: 12px 16px;
   border-radius: 10px;
   background: var(--toast-bg);
-  color: #fff;
+  color: var(--toast-ink);
   box-shadow: var(--shadow-lg);
   font-size: 14px;
   transform: translateX(-50%);
@@ -703,7 +808,7 @@ tr.is-picked .vars__pm, li.is-chosen .vw-pm { border-color: var(--teal-600); bac
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--on-accent);
   transform: scale(0);
   transition: transform 0.12s ease-in-out;
 }
