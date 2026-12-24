@@ -448,3 +448,29 @@ def test_the_button_copies_the_code(browser, served, tmp_path):
         assert errors == []
     finally:
         context.close()
+
+
+def _series_csv(tmp_path, series):
+    import pandas as pd
+
+    rows = [(kind, name, 1993, month, float(month + i)) for i, (kind, name) in enumerate(series) for month in range(1, 13)]
+    path = tmp_path / "series.csv"
+    pd.DataFrame(rows, columns=["kind", "name", "year", "month", "value"]).to_csv(path, index=False)
+    return str(path)
+
+
+def test_the_domain_alone_is_not_labelled(tmp_path):
+    """With no regions the domain is the only line: no legend and no label, the caption says it is the full domain.
+    With regions, each line is named in a legend."""
+    for series, labelled in (([("domain", "Full Domain")], False), ([("domain", "Full Domain"), ("region", "North")], True)):
+        path = _series_csv(tmp_path, series)
+        code = ap._series_code(path, ap.NOT_STATIONS + ap.CYCLE, "cycle", "part.month.values", "y", ap.CYCLE_AXIS)
+        assert ("ax.legend" in code) is labelled
+        assert ("label=name" in code) is labelled
+        exec(code, {})
+        plt.close("all")
+
+
+def test_the_community_shares_title_their_panels_only_when_there_are_several():
+    code = ap.community_series_code("shares.csv", ["a", "b"], {"a": "red", "b": "blue"}, "seasonal")
+    assert "if len(series) > 1:" in code and "ax.set_title(name" in code

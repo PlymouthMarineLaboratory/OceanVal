@@ -1030,8 +1030,10 @@ def _series_code(path, prepare, table, x, ylabel, axis_lines, hollow=False):
             "    # years that are the mean of fewer than 12 months, as open circles",
             "    hollow = ~part.complete.values.astype(bool) & (part.months.values > 0)",
         ]
+    # the domain alone is one line with nothing to tell it from: it has no label and no legend
+    alone = panels is None and len(lines) == 1
     marks = [
-        "ax.plot(x, y, label=name, color=colour, linewidth=width)",
+        "ax.plot(x, y, color=colour, linewidth=width)" if alone else "ax.plot(x, y, label=name, color=colour, linewidth=width)",
     ]
     if hollow:
         marks += [
@@ -1049,7 +1051,7 @@ def _series_code(path, prepare, table, x, ylabel, axis_lines, hollow=False):
             "\n".join("    " + line for line in marks),
             axis_lines,
             LINE_STYLE,
-            _call("ax.legend", {"frameon": False, "fontsize": 8, "ncol": 2 if len(lines) > 4 else 1, "loc": "best"}),
+            *([] if alone else [_call("ax.legend", {"frameon": False, "fontsize": 8, "ncol": 2 if len(lines) > 4 else 1, "loc": "best"})]),
         ]
     else:
         nrow = int(np.ceil(len(panels) / 3))
@@ -2026,7 +2028,9 @@ def community_series_code(path, names, colours, kind, title=None):
         "    part = frame[(frame.kind == kind) & (frame.name == name)]",
         f"    ax.stackplot(part[{_py(x)}], [part[type_name] for type_name in type_names], labels=type_names,",
         f"                 {STACK_STYLE})",
-        "    ax.set_title(name, fontsize=11)",
+        "    if len(series) > 1:",
+        "        # the domain alone needs no title",
+        "        ax.set_title(name, fontsize=11)",
         "    ax.set_ylim(0, 100)",
         "\n".join("    " + line for line in axis.split("\n")),
         f"    ax.set_xlim(part[{_py(x)}].min(), part[{_py(x)}].max())",

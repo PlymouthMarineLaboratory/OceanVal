@@ -309,7 +309,7 @@ ANALYSIS_PAGE = """<!doctype html><html><head><title>t</title>{head}</head>
 </main></body></html>"""
 
 
-def test_an_analysis_gallery_is_grouped_by_the_options_picked(browser, tmp_path):
+def test_an_analysis_gallery_does_not_show_the_options_picked(browser, tmp_path):
     (tmp_path / "analysis.html").write_text(
         ANALYSIS_PAGE.format(head=report_gallery.style() + report_gallery.script(), pixel=PIXEL)
     )
@@ -319,21 +319,17 @@ def test_an_analysis_gallery_is_grouped_by_the_options_picked(browser, tmp_path)
     try:
         page.goto(f"file://{tmp_path / 'analysis.html'}")
         assert page.is_visible("#ov-gallery")
-        # each option is a group named as the window names it, even with one figure; a section that is not an
-        # option is grouped as a validation report's is, so its one figure is a plain tile
-        groups = page.locator(".ov-group")
-        assert groups.locator(".ov-group__title").all_text_contents() == ["Long-term time series", "Map climatologies"]
-        assert groups.nth(0).locator(".ov-tile__title").all_text_contents() == ["Surface: domain mean"]
-        assert groups.nth(1).locator(".ov-tile__title").all_text_contents() == ["Surface: annual mean", "Surface: monthly means"]
-        assert page.locator("#ov-gallery > .ov-tile .ov-tile__label").all_text_contents() == ["Figure 4"]
-        # each group in a colour of its own
-        assert groups.nth(0).evaluate("g => getComputedStyle(g).borderLeftColor") != groups.nth(1).evaluate(
-            "g => getComputedStyle(g).borderLeftColor"
-        )
-        # the pop-out names the option the figure is from
-        groups.nth(1).locator(".ov-tile").nth(1).click()
+        # the options picked (Long-term time series, Map climatologies) are not shown: their figures are plain tiles,
+        # each named by its own title; a section that is not an option is grouped as a validation report's is
+        assert page.locator(".ov-group").count() == 0
+        assert page.locator("#ov-gallery > .ov-tile .ov-tile__title").all_text_contents() == [
+            "Surface: domain mean", "Surface: annual mean", "Surface: monthly means", "Shares through the year",
+        ]
+        assert "Map climatologies" not in page.inner_text("#ov-gallery")
+        # nor does the pop-out name the option the figure is from
+        page.locator("#ov-gallery > .ov-tile").nth(2).click()
         assert page.text_content("#ov-dialog-title") == "Figure 3: Surface: monthly means"
-        assert page.text_content(".ov-dialog__section") == "Map climatologies"
+        assert page.is_hidden(".ov-dialog__section")
         page.keyboard.press("Escape")
         # Report view is the page as it is, its headings as they were written
         page.locator(".ov-view-switch button").nth(0).click()

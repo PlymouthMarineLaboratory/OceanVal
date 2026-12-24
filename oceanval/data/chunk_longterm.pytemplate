@@ -39,7 +39,7 @@ for layer, saved in lt["layers"].items():
     )
     display(md(
         f"**Figure {i_figure}**: {series_what(lt, saved)} {where} {name} ({layer_units}), {years}"
-        + (" over the model's domain and each of its regions." if lt["regions"] else " over the model's domain.")
+        + (" over the full domain and each region." if lt["regions"] else " over the full domain.")
         + open_circles + gaps,
         gallery=ap.gallery_title(layer, "domain and regional means" if lt["regions"] else "domain mean"),
     ))

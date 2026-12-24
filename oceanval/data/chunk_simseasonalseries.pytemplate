@@ -28,9 +28,9 @@ for layer, saved in sea["layers"].items():
     drawn = sp.seasonal_cycle_regions(results_dir, variable, layer)
     sp.show(drawn, figure_code, f"Figure {i_figure} on the {name} page")
     display(md(
-        f"**Figure {i_figure}**: The mean seasonal cycle of {where} {name} ({layer_units}): the mean of each month of the year over {years}"
-        + (", over the full domain and each of its regions" if sea["regions"] else ", over the full domain")
-        + ", a line for each simulation.",
+        f"**Figure {i_figure}**: Mean seasonal cycle of {where} {name} ({layer_units}) "
+        + ("over the full domain and each region" if sea["regions"] else "over the full domain")
+        + f", {years}, a line for each simulation.",
         gallery=ap.gallery_title(layer, "domain and regional means" if sea["regions"] else "domain mean"),
     ))
     i_figure += 1

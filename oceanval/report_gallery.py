@@ -18,10 +18,11 @@ md(..., gallery=...) (oceanval.tidiers) puts after the caption, or else by the
 caption's first sentence. A section with two or more figures and tables is a
 group: its heading, the section's question, comes once before its tiles, and
 the group is coloured (a colour of GROUP_COLOURS each, in turn). A section's
-only figure is a plain tile, except in an analysis: there each section is an
-option the user picked, its h2 carrying an empty <span class="ov-gallery-group"
-data-title="Map climatologies"> (md(..., group=...)), and the group is named by
-it and made even for one figure, so each figure says which option it is. In the
+only figure is a plain tile. In an analysis each section is an option the user
+picked, its h2 carrying an empty <span class="ov-gallery-group"
+data-title="Map climatologies"> (md(..., group=...)); the marker keeps the
+option's name out of the gallery: its figures are plain tiles, with no group
+heading (the user's rule), each named by its own short title. In the
 pop-out, an arrow either side of the card (or the left and right keys) moves to
 the previous or next figure or table in the order of the tiles, stopping, the
 arrow greyed, at the first and the last; "7 of 15" beside the × says where it
@@ -237,8 +238,10 @@ _SCRIPT = r"""
       current = index;
       heading.textContent = item.label + (item.title ? ": " + item.title : "");
       // the section's question, as context
-      sectionLine.textContent = item.heading;
-      sectionLine.hidden = !item.heading;
+      // an analysis's option (Map climatologies...) is not shown: the figure's own title says what it is
+      var sectionName = item.option ? "" : item.heading;
+      sectionLine.textContent = sectionName;
+      sectionLine.hidden = !sectionName;
       count.textContent = (index + 1) + " of " + found.length;
       prev.disabled = index === 0;
       next.disabled = index === found.length - 1;
@@ -301,13 +304,13 @@ _SCRIPT = r"""
       return tile;
     }
     // a section with two or more is a group, its question once before its tiles, in a colour of its own;
-    // an analysis's option is a group even with one, so its figures always say which option they are
+    // an analysis's option (Map climatologies...) is not: its tiles stand alone, named by their own titles
     var groups = 0;
     for (var start = 0; start < found.length;) {
       var end = start;
       while (end < found.length && found[end].section === found[start].section) end++;
       var run = found.slice(start, end);
-      if ((run.length > 1 || run[0].option) && run[0].heading) {
+      if (run.length > 1 && !run[0].option && run[0].heading) {
         var group = el("div", { class: "ov-group ov-group--" + (groups++ % GROUP_COUNT), role: "group", "aria-label": run[0].heading }, [
           el("h3", { class: "ov-group__title", text: run[0].heading }),
           el("div", { class: "ov-group__tiles" }, run.map(tileOf)),

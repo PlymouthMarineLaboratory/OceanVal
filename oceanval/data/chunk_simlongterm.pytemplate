@@ -31,7 +31,7 @@ for layer, saved in lt["layers"].items():
     sp.show(drawn, figure_code, f"Figure {i_figure} on the {name} page")
     display(md(
         f"**Figure {i_figure}**: {sr.series_what(lt, saved)} {where} {name} ({layer_units}), {years}"
-        + (", over the model's domain and each of its regions" if lt["regions"] else ", over the model's domain")
+        + (", over the full domain and each region" if lt["regions"] else ", over the full domain")
         + ", a line for each simulation."
         + sr.incomplete_text(entry, "long_term", layer),
         gallery=ap.gallery_title(layer, "domain and regional means" if lt["regions"] else "domain mean"),
