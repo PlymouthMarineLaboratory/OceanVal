@@ -31,6 +31,12 @@ button (`.btn`, all variants) grows 5% and lifts 2px on hover** (`transform: tra
 off. A new tile or button class that is not built on `.btn`/`.choice` must follow the same rule. The variable rows of the gridded and point data selection tables (`#rows-gridded tr`, `#rows-point tr`) grow only 1% (lift 2px) (2026-11-13); their dataset chips do not grow, so nothing is scaled twice. Icon-only controls (info, gear,
 pills, row remove ×) are not covered.
 
+## Text is near-black
+
+In the OceanVal app's windows (`gui.css`), **text is a near-black that reads well on the light grey background** (the user's
+rule, 2026-12-24): `--ink` is `#1d1d1f`, and even the quieter text (`--muted`, `--muted-light`: ledes, help lines, captions,
+table headers, placeholders) stays dark. Never colour text a light or blue grey on the light background.
+
 ## Buttons: black and grey pills
 
 In the OceanVal app's windows (`gui.css`), **every `.btn` is a pill** (`border-radius: 999px`, the user's choice, 2026-12-18,

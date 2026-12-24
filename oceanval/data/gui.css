@@ -5,10 +5,11 @@
 
 /* OceanVal design tokens, as on PlymouthMarineLaboratory.github.io/OceanVal */
 :root {
-  --ink: #0b2530;
-  --ink-soft: #123044;
-  --muted: #56717d;
-  --muted-light: #7c94a0;
+  /* text is a near-black that reads well on the light greys (the user's rule, 2026-12-24): even the quieter text (--muted) is dark, not grey */
+  --ink: #1d1d1f;
+  --ink-soft: #1d1d1f;
+  --muted: #2c2c2e;
+  --muted-light: #48484a;
   --teal-50: #eafbfb;
   --teal-100: #d7f0f0;
   --teal-200: #a9dede;
@@ -69,7 +70,7 @@
   --masthead-line-strong: rgba(0, 0, 0, 0.32);
   --masthead-fill: rgba(0, 0, 0, 0.04);
   --masthead-fill-strong: rgba(0, 0, 0, 0.08);
-  --masthead-soft: rgba(0, 0, 0, 0.55);
+  --masthead-soft: rgba(0, 0, 0, 0.82);
   --brand-accent: var(--teal-600);
   --brand-accent-soft: rgba(8, 127, 140, 0.18);
   --on-brand-accent: #08222a;
