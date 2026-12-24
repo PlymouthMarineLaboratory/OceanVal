@@ -42,6 +42,7 @@ from oceanval.fvcom import fvcom_times, is_fvcom
 from oceanval import fvcom as fvcom_mod
 from oceanval import data_store as obs_store
 from oceanval import cdo_watch
+from oceanval import viewer_times
 from oceanval import extent
 from oceanval import grid_cells
 from oceanval import glodap
@@ -131,7 +132,14 @@ def _vertical_coordinates(ff, var):
     coordinates are read but not the variable's values, whatever the length
     of the run.
     """
-    with xr.open_dataset(ff) as ds:
+    # times are not decoded: xarray refuses some that CF allows (months since 1965 in WOA23)
+    with xr.open_dataset(ff, decode_times=False) as ds:
+        for name in ds[var].coords:
+            attrs = ds.coords[name].attrs
+            if " since " in str(attrs.get("units", "")):
+                # times, which metpy would read as units of their own (pint cannot)
+                attrs.pop("units")
+                attrs["axis"] = "T"
         horizontal = [_axis_name(ds[var], axis) for axis in ["longitude", "latitude", "time"]]
         coords = [x for x in list(ds[var].coords) if x not in horizontal]
         return [x for x in coords if "time" not in x.lower()]
@@ -148,7 +156,7 @@ def _header_levels(ff, variable):
         coords = _vertical_coordinates(ff, variable)
         if len(coords) != 1:
             return None
-        with xr.open_dataset(ff) as ds:
+        with xr.open_dataset(ff, decode_times=False) as ds:
             z = ds[coords[0]]
             if z.ndim != 1:
                 return None
@@ -1593,17 +1601,7 @@ def _file_times(path):
     """The year, month and day of each time in one file."""
     if session_info.get("fvcom", False):
         return fvcom_times(path)
-    ds = nc.open_data(path, checks=False)
-    ds_times = ds.times
-    try:
-        months = [x.month for x in ds_times]
-        days = [x.day for x in ds_times]
-        years = [x.year for x in ds_times]
-    except:
-        years = [int(str(x).split("T")[0].split("-")[0]) for x in ds.times]
-        months = [int(str(x).split("T")[0].split("-")[1]) for x in ds.times]
-        days = [int(str(x).split("T")[0].split("-")[2]) for x in ds.times]
-    return pd.DataFrame({"month": months, "day": days, "year": years})
+    return _read_times(path, False, None)
 
 
 # index_times reads files in this process until this many have been read, or
@@ -1620,31 +1618,33 @@ _PARALLEL_FROM = 5.0
 # same time (xarray and netCDF4 share a lock), and they are started afresh
 # rather than forked, as forked workers have deadlocked on netCDF files.
 _TIMES_WORKER = r"""
+import importlib.util
 import json
 import sys
 
-import xarray as xr
+# oceanval/viewer_times.py, by its path (argv[1]): it imports nothing of OceanVal
+spec = importlib.util.spec_from_file_location("viewer_times", sys.argv[1])
+viewer_times = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(viewer_times)
 
 
-def times_of(path, time_name, fvcom):
+def times_of(path, fvcom):
     if fvcom:
+        import xarray as xr
+
         # as oceanval.fvcom.fvcom_times
         with xr.open_dataset(path, drop_variables=["siglay", "siglev"], decode_times=False) as ds:
             time = xr.decode_cf(ds[["time"]]).time.dt
-            return [time.year.values.astype(int).tolist(),
-                    time.month.values.astype(int).tolist(),
-                    time.day.values.astype(int).tolist()]
-    with xr.open_dataset(path) as ds:
-        time = ds[time_name].dt
-        return [time.year.values.astype(int).tolist(),
-                time.month.values.astype(int).tolist(),
-                time.day.values.astype(int).tolist()]
+            return {"times": [time.year.values.astype(int).tolist(),
+                              time.month.values.astype(int).tolist(),
+                              time.day.values.astype(int).tolist()]}
+    return {"read": viewer_times.file_times(path)}
 
 
 for line in sys.stdin:
     request = json.loads(line)
     try:
-        reply = {"times": times_of(request["path"], request["time_name"], request["fvcom"])}
+        reply = times_of(request["path"], request["fvcom"])
     except Exception as error:
         reply = {"error": f"{type(error).__name__}: {error}"}
     sys.stdout.write("@@" + json.dumps(reply) + "\n")
@@ -1662,37 +1662,52 @@ def _index_workers(workers=None):
     return file_workers.workers()
 
 
-def _read_times(ff, fvcom, time_name):
-    """The year, month and day of each time in one model output file."""
+def _viewer_times(read, time_name):
+    """The year, month and day of each time in what viewer_times.file_times
+    read of a file, along the dimension time_name (the file's main time axis
+    if None or not one of its), or None if it has no dates for every step in
+    order: then the times are read by nctoolkit. The viewer's reading knows
+    every form of time CF allows (oceanval.cf_times), where xarray and cftime
+    refuse some (months since 1965 in the World Ocean Atlas)."""
+    if not read or read.get("error"):
+        return None
+    one = viewer_times.axis(read, [time_name]) if time_name else read
+    times = one.get("times") or []
+    # a missing time leaves its step out, and matchup selects steps by position
+    if not times or one.get("index") != list(range(len(times))):
+        return None
+    year, month, day = viewer_times.parts(times)[:, :3].T
+    return pd.DataFrame({"year": year.astype(int), "month": month.astype(int), "day": day.astype(int)})
+
+
+def _read_times(ff, fvcom, time_name, read=None):
+    """The year, month and day of each time in one model output file, read as
+    the viewer reads them (read: viewer_times.file_times(ff), if already
+    read), or by nctoolkit where that gives no dates."""
     if fvcom:
         return fvcom_times(ff)
+    found = _viewer_times(viewer_times.file_times(ff) if read is None else read, time_name)
+    if found is not None:
+        return found
+    ds = nc.open_data(ff, checks=False)
+    ds_times = ds.times
     try:
-        with xr.open_dataset(ff) as ds:
-            time = ds[time_name].dt
-            return pd.DataFrame(
-                {
-                    "year": time.year.values.astype(int),
-                    "month": time.month.values.astype(int),
-                    "day": time.day.values.astype(int),
-                }
-            )
-    except Exception:
-        ds = nc.open_data(ff, checks=False)
-        ds_times = ds.times
-        return pd.DataFrame(
-            {
-                "year": [int(x.year) for x in ds_times],
-                "month": [int(x.month) for x in ds_times],
-                "day": [int(x.day) for x in ds_times],
-            }
-        )
+        years = [int(x.year) for x in ds_times]
+        months = [int(x.month) for x in ds_times]
+        days = [int(x.day) for x in ds_times]
+    except AttributeError:
+        years = [int(str(x).split("T")[0].split("-")[0]) for x in ds_times]
+        months = [int(str(x).split("T")[0].split("-")[1]) for x in ds_times]
+        days = [int(str(x).split("T")[0].split("-")[2]) for x in ds_times]
+    return pd.DataFrame({"year": years, "month": months, "day": days})
 
 
 def _read_times_in_workers(paths, fvcom, time_name, count, done):
     """Read the times of paths in count worker processes (see
-    _TIMES_WORKER), calling done(path, DataFrame) for each as it is read, from
-    the thread of its worker. Files a worker could not read, or that were left
-    when it stopped, are not passed to done."""
+    _TIMES_WORKER), calling done(path, DataFrame, read) for each as it is
+    read, from the thread of its worker (read: what viewer_times.file_times
+    read of it, or None for FVCOM). Files a worker could not read, or that
+    were left when it stopped, are not passed to done."""
     jobs = queue.Queue()
     for ff in paths:
         jobs.put(ff)
@@ -1705,7 +1720,7 @@ def _read_times_in_workers(paths, fvcom, time_name, count, done):
                 except queue.Empty:
                     return
                 process.stdin.write(
-                    json.dumps({"path": ff, "time_name": time_name, "fvcom": fvcom}) + "\n"
+                    json.dumps({"path": ff, "fvcom": fvcom}) + "\n"
                 )
                 process.stdin.flush()
                 reply = None
@@ -1718,7 +1733,12 @@ def _read_times_in_workers(paths, fvcom, time_name, count, done):
                     return
                 if "times" in reply:
                     year, month, day = reply["times"]
-                    done(ff, pd.DataFrame({"year": year, "month": month, "day": day}))
+                    done(ff, pd.DataFrame({"year": year, "month": month, "day": day}), None)
+                elif "read" in reply:
+                    # what has no dates is read by nctoolkit, which is no worker's
+                    found = _viewer_times(reply["read"], time_name)
+                    if found is not None:
+                        done(ff, found, reply["read"])
         except (OSError, ValueError):
             return
 
@@ -1729,7 +1749,7 @@ def _read_times_in_workers(paths, fvcom, time_name, count, done):
             try:
                 processes.append(
                     subprocess.Popen(
-                        [sys.executable, "-c", _TIMES_WORKER],
+                        [sys.executable, "-c", _TIMES_WORKER, viewer_times.__file__],
                         stdin=subprocess.PIPE,
                         stdout=subprocess.PIPE,
                         stderr=subprocess.DEVNULL,
@@ -1769,6 +1789,10 @@ def index_times(paths, fvcom=False, times=None, progress=None, workers=None):
 
     Many files are read in worker processes, as many as the cores this
     process may use, or workers if given (0 or 1 reads them all here).
+
+    The times are read as the viewer reads them (viewer_times), and kept in
+    its cache (~/.oceanvaltimes): a file the viewer has shown, or matchup has
+    read before and that has not changed since, is not read again.
     """
     times = dict() if times is None else times
     todo = [ff for ff in dict.fromkeys(paths) if ff not in times]
@@ -1777,50 +1801,71 @@ def index_times(paths, fvcom=False, times=None, progress=None, workers=None):
 
     time_name = None
     if not fvcom:
-        try:
-            with xr.open_dataset(todo[0]) as ds:
-                time_name = [x for x in list(ds.dims) if "time" in x][0]
-        except:
-            with xr.open_dataset(todo[0], decode_times=False) as ds:
-                time_name = [x for x in list(ds.dims) if "time" in x][0]
+        # times are not decoded: only the name of their dimension is wanted
+        with xr.open_dataset(todo[0], decode_times=False) as ds:
+            time_name = [x for x in list(ds.dims) if "time" in x][0]
 
     total = len(todo)
     found = dict()
+    # what viewer_times read of each file, for its cache
+    reads = dict()
     lock = threading.Lock()
     bar = tqdm(total=total, disable=progress is not None)
 
-    def done(ff, df):
+    def done(ff, df, read=None):
         with lock:
             found[ff] = df
+            if read is not None:
+                reads[os.path.abspath(ff)] = read
             bar.update(1)
             if progress is not None:
                 progress(len(found), total)
 
+    def read_here(ff):
+        if fvcom:
+            done(ff, _read_times(ff, fvcom, time_name))
+            return
+        read = viewer_times.file_times(ff)
+        done(ff, _read_times(ff, fvcom, time_name, read), read)
+
     try:
+        if not fvcom:
+            # the cache is by absolute path, as the viewer keeps it
+            absolute = {os.path.abspath(ff): ff for ff in todo}
+            for path, read in viewer_times.load_cache(list(absolute)).items():
+                df = _viewer_times(read, time_name)
+                if df is not None:
+                    done(absolute[path], df)
+            todo_left = [ff for ff in todo if ff not in found]
+        else:
+            todo_left = todo
         count = _index_workers(workers)
         head_files, head_seconds = _INDEX_HEAD
         started = time.monotonic()
         position = 0
         parallel = False
-        while position < total:
-            done(todo[position], _read_times(todo[position], fvcom, time_name))
+        while position < len(todo_left):
+            read_here(todo_left[position])
             position += 1
             elapsed = time.monotonic() - started
-            if count > 1 and position < total and (position >= head_files or elapsed >= head_seconds):
+            left = len(todo_left) - position
+            if count > 1 and left > 0 and (position >= head_files or elapsed >= head_seconds):
                 # at the rate seen, is the rest worth sharing out?
-                if elapsed / position * (total - position) >= _PARALLEL_FROM:
+                if elapsed / position * left >= _PARALLEL_FROM:
                     parallel = True
                 break
-        rest = todo[position:]
+        rest = todo_left[position:]
         if parallel:
             _read_times_in_workers(rest, fvcom, time_name, min(count, len(rest)), done)
         # all of them, if not shared out, and otherwise what a worker could
-        # not read, which is read as it always was
+        # not read, or had no dates for, which is read here
         for ff in rest:
             if ff not in found:
-                done(ff, _read_times(ff, fvcom, time_name))
+                read_here(ff)
     finally:
         bar.close()
+        if reads:
+            viewer_times.save_cache(reads)
 
     for ff in todo:
         times[ff] = found[ff]

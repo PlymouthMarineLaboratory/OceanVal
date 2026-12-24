@@ -97,6 +97,8 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   - Steps with no dates (`has_times` false) have `undated`: what they are (`title`) and their numbers (`values`). They are called by their month,
     season, run or number, or by their file, stay in the files' order, and are never compared as dates: use `viewer_times.order` and the page's `stepAt`.
   - `READER` is raised when more is read of a file's times, so that what `~/.oceanvaltimes` has is read again.
+  - Matchup reads model times with `file_times` too, and shares `~/.oceanvaltimes` (`matchall.index_times`, see
+    matching-and-recipes.md, "The model's times"): a change to what `file_times` gives changes validation's dates.
 - **Plots of a location** (2026-12-24, the user's design): a click on a map opens `#spot-dialog`, a pop-out with the plots of the cell under the
   pointer. **The exact cell is read, never a regridded one or the nearest** (the user's rule), and only it. If several plots are possible it asks
   which; one opens by itself; with none it gives the value; no data is a toast. The ring on the map goes when the pop-out closes (`clearMark`). Five modules, each small and with one job:

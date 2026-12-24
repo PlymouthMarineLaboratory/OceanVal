@@ -71,9 +71,10 @@ class TestIndexTimes:
         files = example_files("2003/01", "2003/02")
         known = {files[0]: monthly(2003, [1])}
         opened = []
-        open_dataset = xr.open_dataset
+        # the times are read as the viewer reads them
+        file_times = matchall.viewer_times.file_times
         monkeypatch.setattr(
-            matchall.xr, "open_dataset", lambda path, **kwargs: opened.append(path) or open_dataset(path, **kwargs)
+            matchall.viewer_times, "file_times", lambda path: opened.append(path) or file_times(path)
         )
 
         restart = str(tmp_path / "x_restart_2003.nc")

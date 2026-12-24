@@ -299,6 +299,23 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   (`coverageInfo`, from `create_recipes._COVERAGE` → the catalogue's `coverage`: years covered, a note and a link). Ticking Vertical (`buildOptions`' change handler) with `#s-thickness` blank calls `askThickness`: a `.picker` pop-out with its own `#thickness-ask-input` (`variableBox` over `thicknessChoices()`, z_level first, one pick). Save sets the top box and fires its `input`, so the `FIELDS` listener stores it as usual; Cancel, Escape or a click outside leave Vertical ticked and the box empty. `thicknessProblem` is the check Save and `settingErrors` share.
 
 
+### The model's times (read as the viewer reads them)
+
+- **Every model time is read by `viewer_times.file_times`/`cf_times`** (2026-12-24, the user's choice), not xarray or cftime,
+  which refuse forms CF allows: WOA23 used as model output dates its months in `months since 1965-01-01` (standard calendar),
+  which xarray cannot decode. `matchall._read_times` (used by `index_times`, `_file_times`/`get_time_res` and so Analyze's
+  `stream_time_res`) turns the viewer's ISO dates into year/month/day (`_viewer_times`, along the dimension `index_times` found);
+  nctoolkit is the last resort, for a file with no dates or a missing time (matchup picks steps by their place in the file,
+  `time_index = cumcount`, and the viewer leaves such a step out). `_TIMES_WORKER` loads `viewer_times.py` by path, so its
+  workers import no xarray; a worker only reads, and its file is turned into dates in the parent.
+- **`index_times` shares the viewer's cache, `~/.oceanvaltimes`** (`OCEANVALTIMES`): a file the viewer has shown, or matchup has
+  read before, unchanged since (size, mtime, `READER`), is not read again, and what is read is saved. It is keyed by absolute path.
+- **The other readers on the way**: `_vertical_coordinates`/`_header_levels` (so `is_z_up`) open with `decode_times=False` and
+  give metpy no time units (pint cannot parse `months since …`: a coordinate with ` since ` in its units is marked `axis="T"`
+  instead); `time_stamps._read` decodes by `viewer_times.decode` into `cftime.datetime`s (cftime only where that gives nothing);
+  `output_years._years` by `cf_times.decode` (`RULE` 3, so years kept by the old rule are read again).
+- **Tests**: `tests/test_model_times.py` (every form, workers, the cache, WOA23 as a simulation matched up without CDO).
+
 ### Files still being written (`unfinished.py`)
 
 - **The file a running simulation is still writing is left out** (the user's request and decisions, 2026-12-11), so a run

@@ -19,9 +19,10 @@ import re
 import warnings
 
 import cftime
+import numpy as np
 import xarray as xr
 
-from oceanval import model_expr, netcdf_lock
+from oceanval import model_expr, netcdf_lock, viewer_times
 
 # what matchup suggests for times that look like ends
 SUGGESTED = -1
@@ -76,6 +77,21 @@ def calendar(path):
     return "standard"
 
 
+def _dates(values, attrs, cal):
+    """values decoded as dates of calendar cal (cftime's), read as the viewer
+    reads them (oceanval.cf_times knows every form CF allows, where cftime
+    refuses some: months since 1965 in the World Ocean Atlas), or by cftime
+    where that gives none for every value."""
+    values = np.asarray(values)
+    found = viewer_times.decode("time", values, attrs)
+    if found["times"] and len(found["times"]) == values.size:
+        return [
+            cftime.datetime(*(int(x) for x in row), calendar=cal)
+            for row in viewer_times.parts(found["times"])
+        ]
+    return list(cftime.num2date(values.ravel(), attrs["units"], calendar=cal))
+
+
 def _read(path, variable):
     """What one file says about the times of variable: its cell_methods, the
     decoded times and, if the file has them, their upper bounds. None if the
@@ -94,13 +110,13 @@ def _read(path, variable):
             if units is None:
                 return None
             cal = _calendar_name(time.attrs.get("calendar"))
-            times = list(cftime.num2date(time.values, units, calendar=cal))
+            times = _dates(time.values, time.attrs, cal)
             upper = None
             bounds = time.attrs.get("bounds") or time.attrs.get("climatology")
             if bounds and bounds in ds.variables:
                 values = ds[bounds].values
                 if values.ndim == 2 and values.shape[0] == len(times):
-                    upper = list(cftime.num2date(values.max(axis=1), units, calendar=cal))
+                    upper = _dates(values.max(axis=1), time.attrs, cal)
             return {
                 "cell_methods": str(ds[variable].attrs.get("cell_methods", "")),
                 "times": times,

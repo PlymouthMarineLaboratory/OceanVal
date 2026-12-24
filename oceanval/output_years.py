@@ -24,6 +24,7 @@ a request as JSON on stdin and answers with a RESULT_MARKER line on stdout.
 """
 
 import contextlib
+import importlib.util
 import json
 import os
 import random
@@ -48,7 +49,7 @@ SPOT_CHECKS = 30
 MAIN_SHARE = 0.1
 # changed whenever what is found for the same files changes, so that years
 # kept in .oceanvalcache by an earlier rule are not used (see signature)
-RULE = 2
+RULE = 3
 # more streams than this and names are not grouping the files (they hold
 # no numbers, say), so all the files are taken as one stream
 MAX_STREAMS = 200
@@ -57,6 +58,20 @@ PARALLEL_FROM = 20
 RESULT_MARKER = "@@output_years@@"
 # netCDF's default fill value for doubles: never a time
 _NC_FILL = 9.0e36
+
+
+def _beside(name):
+    """The module name.py beside this file, by its path: this file is also run
+    as a script, which does not know the package (as viewer_times does)."""
+    spec = importlib.util.spec_from_file_location(name, os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# what the numbers of a time variable mean, as the viewer reads them: every form CF allows, where cftime refuses some
+# (months since 1965 in the World Ocean Atlas)
+cf_times = _beside("cf_times")
 
 
 def _text(value):
@@ -96,6 +111,14 @@ def _years(values, attrs):
         values = values + float(np.asarray(attrs["add_offset"]).ravel()[0])
     if values.size == 0:
         return None
+    dates = cf_times.decode(
+        np.array([values.min(), values.max()]),
+        _text(attrs["units"]),
+        _text(attrs.get("calendar", "")).strip(),
+        *(attrs.get(key) for key in ("month_lengths", "leap_year", "leap_month")),
+    )
+    if dates is not None:
+        return [int(re.match(r"-?\d+", date)[0]) for date in dates]
     first, last = cftime.num2date(
         [values.min(), values.max()],
         _text(attrs["units"]),
@@ -108,6 +131,7 @@ def _years(values, attrs):
 _ATTRIBUTES = (
     "units", "calendar", "axis", "standard_name", "CLASS",
     "_FillValue", "missing_value", "scale_factor", "add_offset",
+    "month_lengths", "leap_year", "leap_month",
 )
 
 
