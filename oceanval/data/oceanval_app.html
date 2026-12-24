@@ -3685,8 +3685,9 @@
   document.querySelectorAll("[data-icon]").forEach((node) => { node.innerHTML = PICTURES[node.dataset.icon]; });
 
   const ACTION_TITLES = {
-    matchup_validate: "Matching up and validating",
-    matchup: "Matching up",
+    // the progress box says what is being done
+    matchup_validate: "",
+    matchup: "",
     validate: "Building the report",
     compare: "Comparing the validations",
     analyze: "Analysing the simulation",
@@ -3831,12 +3832,7 @@
         if (state.question && state.question.details && state.question.details.kind === "time_shift") {
           return "Are the model's times at the end of each mean?";
         }
-        // while the files are checked, which is what the page is for then (while they are
-        // found, the box in the middle of the page says so)
-        if (state.action === "matchup_validate" && !run.identifying && state.question
-          && state.question.details && state.question.details.kind === "matchups") {
-          return "";
-        }
+        // while the files are found, the box in the middle of the page says so
         if (run.identifying && !state.question) return "";
         return ACTION_TITLES[state.action];
       case "script_saved": return savedScriptWords().title;

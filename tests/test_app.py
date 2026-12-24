@@ -5637,8 +5637,8 @@ def test_the_window_in_a_browser(browser, tmp_path, monkeypatch):
 
 def test_the_files_are_found_in_a_box_with_no_title(browser, tmp_path):
     """While the files are found a matchup and validate run is a box in the
-    middle of the page, and is titled for the matchups once they are asked
-    about, not "Matching up and validating"."""
+    middle of the page, and it has no title then or once the matchups are
+    asked about."""
     go = tmp_path / "go"
     script = tmp_path / "matchup.py"
     script.write_text(
@@ -5709,6 +5709,8 @@ def test_a_server_that_is_down_is_said_to_be_at_the_bottom_of_the_page(browser, 
         page = browser.new_page()
         page.goto(url)
         page.wait_for_selector("#server-trouble:not([hidden])", timeout=60000)
+        # a matchup run has no title: the progress box says what is being done
+        assert page.is_hidden("#title")
         text = page.inner_text("#server-trouble")
         assert "NOAA's data server is not available right now" in text
         assert "www.ncei.noaa.gov answered “503 Service Unavailable”" in text
@@ -7356,6 +7358,8 @@ def test_the_matchups_grid_in_a_browser(browser, tmp_path):
             "Temperature", "NSBC", "Nitrate", "ICES point data (surface)", "Chlorophyll", "OCCCI",
         ]
         assert page.text_content("#progress-title") == "Getting ready to match up"
+        # the progress box says what is being done, so the page has no title
+        assert page.is_hidden("#title")
         # nothing done yet: empty
         assert cell(1, "matchup").get_attribute("data-state") == "waiting"
         assert cell(1, "matchup").text_content() == ""
