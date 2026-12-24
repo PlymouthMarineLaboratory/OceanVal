@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from oceanval import grid_align, sim_unify
+from oceanval import grid_align, sim_unify, surface
 from viewer_simulations import fvcom_file
 
 
@@ -147,13 +147,18 @@ class TestUnified:
             def to_latlon(self, **options):
                 asked.append(options["method"])
 
+            def cdo_command(self, command):
+                asked.append(command)
+
             def run(self):
                 pass
 
         sim_unify._regrid(Dataset(), {"method": "baseline", "is_baseline": False, "folder": "f"}, "k", "surface")
         sim_unify._regrid(Dataset(), {"method": "box", "lon": [0, 1], "lat": [0, 1], "res": 1}, "k", "surface")
         sim_unify._regrid(Dataset(), {"method": "baseline", "is_baseline": False, "folder": "f", "regrid": "nn"}, "k", "surface")
-        assert asked == ["bil", "bil", "nn"]
+        # each field is given a finite missing value before it is regridded (CDO 2.4.1 regrids nothing with a NaN one)
+        missing = f"setmissval,{surface.FINITE_MISSING}"
+        assert asked == [missing, "bil", missing, "bil", missing, "nn"]
 
 
 class TestFVCOM:
