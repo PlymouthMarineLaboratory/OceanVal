@@ -73,11 +73,13 @@ PARALLEL_FROM = 40
 _NC_FILL = 9.0e36
 _NC_FILLS = {"i2": -32767, "i4": -2147483647, "u4": 4294967295, "i8": -9223372036854775806, "u8": 18446744073709551614}
 
-# the attributes of a variable that say how to read its times
-_ATTRIBUTES = (
-    "units", "calendar", "axis", "standard_name", "long_name", "bounds", "climatology", "CLASS", "month_lengths", "leap_year",
-    "leap_month", "_FillValue", "missing_value", "scale_factor", "add_offset",
+# the attributes of a variable that say what its numbers mean as times (decode), and with them those that say whether it is
+# the file's time axis
+DECODED_BY = (
+    "units", "calendar", "month_lengths", "leap_year", "leap_month", "_FillValue", "missing_value", "scale_factor", "add_offset",
 )
+_ATTRIBUTES = (*DECODED_BY, "axis", "standard_name", "long_name", "bounds", "climatology", "CLASS")
+_STAMP = re.compile(r"(-?\d+)-(\d+)-(\d+)[ T](\d+):(\d+):(\d+)")
 # the names a dimension of times has when nothing else says that it is one
 _TIME_NAME = re.compile(
     r"t|time.*|.*_time|date|dates|years?|months?|weeks?|days?|hours?|seasons?|dayofyear|record|run|reftime|step|lead.*|forecast.*"
@@ -116,6 +118,11 @@ def order(stamp):
     9999 are not in the order of their texts."""
     year = re.match(r"-?\d+", stamp)[0]
     return int(year), stamp[len(year):]
+
+
+def parts(stamps):
+    """The year, month, day, hour, minute and second (whole) of each of the ISO texts of dates: a row of an array each."""
+    return np.array([[int(part) for part in _STAMP.match(stamp).groups()] for stamp in stamps], dtype="int64")
 
 
 def _score(name, attrs, dimensions):
@@ -180,7 +187,7 @@ def _is_time(name, attrs):
 
 def _read_h5py(path):
     """The time axis of a netCDF-4 file, if its times are dates along one dimension, as nearly all are. Else None: what
-    they are takes the dimensions of every variable, which netCDF4 tells (_read_netcdf4)."""
+    they are takes the dimensions of every variable, which netCDF4 tells (_Variables)."""
     with h5py.File(path, "r") as handle:
         dated, times = [], set()
         for name, item in handle.items():

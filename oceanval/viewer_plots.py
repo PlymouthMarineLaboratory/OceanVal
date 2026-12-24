@@ -18,6 +18,7 @@ when the first map is drawn, not with this module, which the window imports.
 """
 
 import warnings
+from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -289,7 +290,7 @@ def mesh_image(data, about, mesh):
     image = raster.image(np.asarray(data.values).ravel(), about["mesh"])
     y, x = ("y", "x") if mesh.cartesian else ("lat", "lon")
     drawn = xr.DataArray(image, dims=(y, x), coords={y: raster.y_axis, x: raster.x_axis}, name=data.name)
-    about = dict(about, horizontal=[y, x], lon=x, lat=y, cartesian=mesh.cartesian)
+    about = dict(about, horizontal=[y, x], lon=x, lat=y)
     where = "nodes, shaded across each triangle" if about["mesh"] == "node" else "elements, each filling its triangle"
     note = (
         f"FVCOM's mesh of {mesh.nodes:,} nodes and {mesh.elements:,} triangles, the values on its {where}, "
@@ -389,11 +390,20 @@ def _one_wide(data, lon, lat):
     return data.drop_vars([lon, lat]).assign_coords(places)
 
 
+class _Layout(NamedTuple):
+    """How a 2-D slice is drawn: the values drawn, with the coordinates they are drawn at, the names of its x and y,
+    "image" or "quadmesh", its viewer_cells, and notes."""
+
+    data: xr.DataArray
+    x: str
+    y: str
+    kind: str
+    cells: object
+    notes: list
+
+
 def _lay_out(data, about, name, mesh=None):
-    """How a 2-D slice is drawn (see draw_map): (the values drawn, with the
-    coordinates they are drawn at, the names of its x and y, "image" or
-    "quadmesh", whether x and y are positions, its viewer_cells, the about of
-    what is drawn, notes)."""
+    """The _Layout of a 2-D slice (see draw_map)."""
     notes = []
     cells = None
     if about.get("mesh"):
@@ -415,8 +425,7 @@ def _lay_out(data, about, name, mesh=None):
     elif about.get("cells"):
         raise ValueError("The grid's longitudes and latitudes cannot place its cells, so it cannot be drawn.")
     y_dim, x_dim = about["horizontal"][-2:] if drawn is None else ("lat", "lon")
-    kind = "image"
-    placed = True
+    kind, axes = "image", "lonlat"
     one_wide = 1 in data.shape
     if one_wide and lon is not None and data[lon].ndim == data[lat].ndim == 2:
         data = _one_wide(data, lon, lat)
@@ -440,8 +449,7 @@ def _lay_out(data, about, name, mesh=None):
         data = data.assign_coords({dim: np.arange(data.sizes[dim]) for dim in data.dims})
         data = data.transpose(y_dim, x_dim)
         x, y = x_dim, y_dim
-        kind = "image"
-        placed = False
+        kind, axes = "image", None
     if one_wide:
         # HoloViews cannot tell how wide the one cell of an image is, and makes that of a mesh 1 wide
         kind = "quadmesh"
@@ -449,24 +457,24 @@ def _lay_out(data, about, name, mesh=None):
     if stride > 1:
         notes.append(f"Every {_ordinal(stride)} cell is shown, as the grid is large.")
     if cells is None and data[x].ndim == 1:
-        cells = viewer_cells.AxisCells(data.dims, data[y].values, data[x].values, kind == "image", stride, placed)
+        cells = viewer_cells.AxisCells(data.dims, data[y].values, data[x].values, kind == "image", stride, axes)
     elif cells is None:
         across, up = (data[axis].transpose(*data.dims).values for axis in (x, y))
         cells = viewer_cells.QuadCells(data.dims, across, up, stride)
     if data[x].ndim == data[y].ndim == 1:
         # HoloViews takes 1-D coordinates only from dimensions of their own names
         data = data.swap_dims({data[axis].dims[0]: axis for axis in (x, y) if data[axis].dims[0] != axis})
-    return data, x, y, kind, placed, cells, about, notes
+    return _Layout(data, x, y, kind, cells, notes)
 
 
 def cells_of(data, about, name, mesh=None):
     """The viewer_cells of a map (see draw_map), which is not drawn."""
-    return _lay_out(data, about, name, mesh)[5]
+    return _lay_out(data, about, name, mesh).cells
 
 
-def map_plot(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coast=False, mesh=None):
-    """The map of a 2-D slice (see draw_map), as (json_item, notes, the colour scale's limits)."""
-    return draw_map(data, about, name, cmap, vmin, vmax, log, coast, mesh)[:3]
+def map_plot(data, about, name, **options):
+    """The map of a 2-D slice (see draw_map, whose options they are), as (json_item, notes, the colour scale's limits)."""
+    return draw_map(data, about, name, **options)[:3]
 
 
 def draw_map(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coast=False, mesh=None, mark=False):
@@ -476,7 +484,7 @@ def draw_map(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coas
     mesh. mark: with the layer the page marks a cell in (_marked)."""
     import hvplot.xarray  # noqa: F401 - registers .hvplot
 
-    data, x, y, kind, placed, cells, about, notes = _lay_out(data, about, name, mesh)
+    data, x, y, kind, cells, notes = _lay_out(data, about, name, mesh)
     (low, high), symmetric = colour_limits(data.values, vmin, vmax, log)
     if log and high <= 0:
         log = False
@@ -493,8 +501,6 @@ def draw_map(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coas
         # the axes are clean: no labels, numbers or ticks (hover still gives the position)
         xaxis=None, yaxis=None,
     )
-    cartesian = about.get("cartesian", False)
-    on_mesh = bool(about.get("mesh"))
     # no grid mapping for hvplot to find (through rioxarray) a crs in and project the map by: its axes are as they are
     data = _without_grid_mapping(data)
     with warnings.catch_warnings():
@@ -503,9 +509,9 @@ def draw_map(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coas
         plot = draw(**options)
         # every coastline is drawn over the map in its own axes (coastline_overlay), never by geoviews, whose
         # shared coastline, once one map has been drawn, refuses many of the maps after it
-        if coast and on_mesh:
+        if coast and about.get("mesh"):
             line, coast_notes = mesh_coastline(mesh, x, y)
-        elif coast and placed:
+        elif coast and cells.axes:
             line, coast_notes = _grid_coastline(data, x, y, kind)
         else:
             line, coast_notes = None, []
@@ -513,5 +519,4 @@ def draw_map(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coas
             plot = (plot * line).opts(responsive=True)
         notes += coast_notes
     # a strip one cell wide fills the space there is: in proportion, it would be a line
-    axes = None if not placed or 1 in data.shape else "metres" if cartesian else "lonlat"
-    return _render(plot, axes, mark), notes, [float(low), float(high)], cells
+    return _render(plot, None if 1 in data.shape else cells.axes, mark), notes, [float(low), float(high)], cells

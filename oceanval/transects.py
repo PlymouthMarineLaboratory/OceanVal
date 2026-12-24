@@ -190,22 +190,22 @@ def direction(transect):
     return "east-west"
 
 
-def _degrees(value):
-    return f"{abs(value):.2f}".rstrip("0").rstrip(".")
+def _degrees(value, places=2):
+    return f"{abs(value):.{places}f}".rstrip("0").rstrip(".")
 
 
-def format_lon(lon):
+def format_lon(lon, places=2):
     """A longitude as the report writes it: 30°W, 0°, 10.5°E."""
     lon = ((float(lon) + 180) % 360) - 180
-    text = _degrees(lon)
+    text = _degrees(lon, places)
     if text in ("0", "180"):
         return f"{text}°"
     return f"{text}°{'E' if lon > 0 else 'W'}"
 
 
-def format_lat(lat):
+def format_lat(lat, places=2):
     """A latitude as the report writes it: 10°S, 0°, 65°N."""
-    text = _degrees(lat)
+    text = _degrees(lat, places)
     if text == "0":
         return "0°"
     return f"{text}°{'N' if lat > 0 else 'S'}"

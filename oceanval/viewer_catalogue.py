@@ -19,7 +19,6 @@ which is not re-entrant: nothing here takes it while holding it.
 """
 
 import os
-import re
 import threading
 from collections import OrderedDict
 
@@ -162,6 +161,8 @@ def describe_variables(ds, times):
     found = {}
     # vertical dim -> which end is the surface, for levels with no depths (the variables on one dim share it)
     ends = {}
+    # vertical dim -> which way its depths run (see _positive)
+    ways = {}
     # dimensions -> the variables on them, which every variable on them shares (see _lonlat)
     spanning = {}
     places = {
@@ -196,6 +197,8 @@ def describe_variables(ds, times):
                 ends[vertical] = _ends(ds, name, vertical, next(iter(time_dims), None))
             if ends[vertical]:
                 labels, surface = _labels(levels, ends[vertical])
+        if vertical and vertical not in ways:
+            ways[vertical] = _positive(ds, vertical)
         found[name] = {
             "long_name": _attr(variable, "long_name") or _attr(variable, "standard_name"),
             "units": _attr(variable, "units"),
@@ -207,7 +210,7 @@ def describe_variables(ds, times):
             "level_values": _level_values(ds, vertical) if vertical else None,
             "level_units": _attr(ds[vertical], "units") if vertical and vertical in ds.variables else "",
             # which way the levels' own depths run, None if they have none (their values are then only numbers)
-            "level_positive": _positive(ds, vertical) if vertical else None,
+            "level_positive": ways[vertical] if vertical else None,
             # named only when the levels have no depths and which end is the surface could be told
             "level_labels": labels,
             "surface_level": surface,
@@ -446,9 +449,6 @@ def _read_times(paths, report, stopped, cores=None, read=None, reading=None):
     return read
 
 
-_STAMP = re.compile(r"(-?\d+)-(\d+)-(\d+) (\d+):(\d+):(\d+)")
-
-
 def resolution(times):
     """How often the output is, from its times (ISO strings): "hourly",
     "3-hourly", "daily", "5-daily", "monthly", "annual", or "" if there is
@@ -457,7 +457,7 @@ def resolution(times):
     stamps = sorted(set(times), key=file_times.order)
     if len(stamps) < 2:
         return ""
-    steps = np.diff([[int(part) for part in _STAMP.match(stamp).groups()] for stamp in stamps], axis=0)
+    steps = np.diff(file_times.parts(stamps), axis=0)
     months = 12 * steps[:, 0] + steps[:, 1]
     same_month = months == 0
     same_day = same_month & (steps[:, 2] == 0)
@@ -581,7 +581,7 @@ def _streams(pattern, members, read):
                 "time_dims": dims,
                 "error": error,
                 "fvcom": is_fvcom,
-                **_steps_of(members, read, dims),
+                **_timeline(members, read, dims),
             })
     return streams
 
@@ -605,8 +605,8 @@ def _steps_of(members, read, dims=None):
     """The steps of a stream's files that are in read ({path: times}), on the
     time axis along dims: every step of the stream in order, as what it is
     called (its time, as ISO text) and the file and index it is at ("steps"),
-    what they are called ("times"), whether that is dates ("has_times"), how
-    often they are, the calendar, how many files could not be read (which have
+    what they are called ("times"), whether that is dates ("has_times"), the
+    calendar, how many files could not be read (which have
     no steps), and how many are not in read yet ("pending", which are left out:
     they are not files with no times). Steps that are not dates are in the order
     of the files, and "undated" is {"title" (what they are), "values" (their
@@ -639,7 +639,9 @@ def _steps_of(members, read, dims=None):
             values += found.get("values") or [np.nan]
             titles.append(title)
     if dated:
-        steps.sort(key=lambda step: (file_times.order(step[0]), step[1]))
+        # (texts of dates in years of four digits are in the order of their times as they are, which is quicker)
+        plain = all(name[4] == "-" and name[0] != "-" for name, _, _ in steps)
+        steps.sort(key=None if plain else lambda step: (file_times.order(step[0]), step[1]))
     dated = dated and bool(steps)
     # (there is always one to look at)
     steps = steps or [(os.path.basename(members[0]), 0, 0)]
@@ -654,10 +656,15 @@ def _steps_of(members, read, dims=None):
         "undated": None if dated else {
             "title": titles[0] if known else "Step", "values": [float(value) for value in values] if rising else None,
         },
-        "resolution": resolution([name for name, _, _ in steps]) if dated else "",
         "unreadable": unreadable,
         "pending": pending,
     }
+
+
+def _timeline(members, read, dims):
+    """The steps of a stream (_steps_of), with how often they are ("resolution")."""
+    made = _steps_of(members, read, dims)
+    return {**made, "resolution": resolution(made["times"]) if made["has_times"] else ""}
 
 
 class Catalogue:
@@ -706,7 +713,7 @@ class Catalogue:
         streams = []
         for stream in self.streams:
             made = dict(stream)
-            made.update(_steps_of(stream["files"], read, stream["time_dims"]))
+            made.update(_timeline(stream["files"], read, stream["time_dims"]))
             streams.append(made)
         self._read = read
         self.streams = streams

@@ -4,11 +4,11 @@ json_items.
 A figure is drawn from what has been read of its plot so far, and drawn again as
 more is. The page keeps the first of them, and gives it the numbers of the
 later ones, so that it does not flicker and stays as the user has zoomed it:
-"parts" names the models they are in, and "layout" is the same for as long as
+"parts" names the models they are in (those called "pt-"), and "layout" is the same for as long as
 they fit the figure there is. The axes start as long as the plot will be.
 
-Colours follow the map: its colour map, its limits when they are fixed, and its
-logarithmic scale. Levels with depths of their own are at them, the surface on
+Colours follow the map: its colour map and its logarithmic scale. The limits of a
+heatmap's are the pop-out's own, which start as the map's. Levels with depths of their own are at them, the surface on
 top whichever way the file has them; others are only numbered. Where the output
 has nothing, a line is broken and a heatmap blank.
 
@@ -25,6 +25,7 @@ import numpy as np
 from oceanval.viewer_cells import _breaks
 from oceanval.viewer_plots import colour_limits
 from oceanval.viewer_point import depth_text, from_surface
+from oceanval.viewer_times import cf_times
 
 FONT = "Inter, Segoe UI, Helvetica Neue, Roboto, Arial, sans-serif"
 INK, MUTED, RULE, GRID = "#123044", "#56717d", "#c5d7da", "#ecf3f4"
@@ -36,11 +37,11 @@ BLANK = "#d9dde0"
 DEPTH_COLOURS = ("#1c6ff0", "#d93b8c", "#b98600", "#c0392b", "#0899ba", "#dd6a0c", "#17a05a", "#7c4ddb")
 # the units of levels that are pressures, not depths
 PRESSURE = ("pa", "hpa", "kpa", "mb", "mbar", "millibar", "millibars", "bar", "dbar", "decibar", "decibars")
-# a step that is called by a number
-_NUMBERED = re.compile(r"(Step )?-?[\d.]")
+# a step that is called by a number, alone or with its units or its file after it
+_NUMBERED = re.compile(r"(Step )?-?[\d.]+([ ,].*)?")
 # the most letters the names of steps can have together to be written along an axis
 TICKS_MOST = 110
-MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+MONTHS = tuple(name[:3] for name in cf_times.MONTHS)
 DAY = 86_400_000.0
 # with up to this many times each has a dot; with more, only those with none beside them, which a line does not show
 DOTS_MOST = 60
@@ -71,12 +72,10 @@ COLUMNS_READING = 2_000
 
 
 class Made(NamedTuple):
-    """A figure; the names of its models that a later one has other numbers for; what else has to be the same for them
-    to fit it; whether its scale is logarithmic; the limits of its colours (None: it has none); and what to say of
-    it."""
+    """A figure; what has to be the same, beside the names of its models, for a later one's numbers to fit it; whether its
+    scale is logarithmic; the limits of its colours (None: it has none); and what to say of it."""
 
     plot: object
-    parts: list
     fits: list
     log: bool = False
     clim: list = None
@@ -278,7 +277,7 @@ def _mark_steps(axis, times):
     axis.axis_label = times.title
     axis.formatter = BasicTickFormatter(use_scientific=False)
     axis.ticker = BasicTicker(min_interval=1 if (times.at == times.at.round()).all() else 0, num_minor_ticks=0)
-    if sum(len(name) + 2 for name in times.text) <= TICKS_MOST and not all(_NUMBERED.match(name) for name in times.text):
+    if sum(len(name) + 2 for name in times.text) <= TICKS_MOST and not all(_NUMBERED.fullmatch(name) for name in times.text):
         axis.ticker = FixedTicker(ticks=times.at.tolist())
         axis.major_label_overrides = dict(zip(times.at.tolist(), times.text))
 
@@ -317,7 +316,7 @@ def _over_time(state, about, values, style):
     """The values at each depth (times by depths) as lines over time."""
     from bokeh.models import Legend, LegendItem
 
-    times, several = state.steps.times, state.want.kind == "depths"
+    times, several = state.steps.times, state.want.plot.depths == "some"
     name, units = _named(about)
     # as far as anything has been read
     stop = int(np.flatnonzero(np.isfinite(values).any(axis=1))[-1]) + 1
@@ -339,7 +338,6 @@ def _over_time(state, about, values, style):
     plot = _figure(None, _titled(about), x_range=_span(times), when=times.dated, log="y" if log else None)
     _mark_steps(plot.xaxis[0], times)
     shown, items = [], {}
-    parts = ["pt-x", *dict.fromkeys([source.name, drawn.name])]
     colours = [LINE]
     order = from_surface(about, state.levels)
     if several:
@@ -350,7 +348,6 @@ def _over_time(state, about, values, style):
         dotted = np.flatnonzero(np.isfinite(column) if len(times) <= DOTS_MOST else _alone(column, holes))
         dots = _source(f"pt-dots-{level}", {"x": times.at[dotted], "y": column[dotted]})
         shown += [line, _dots(plot, dots, "x", "y", colour)]
-        parts.append(dots.name)
         items[level] = line
     _fit(plot, "y", values, log, *shown)
     if several:
@@ -367,7 +364,7 @@ def _over_time(state, about, values, style):
     notes = ()
     if stop > POINTS_MOST and state.complete():
         notes = ("There are too many times to draw each one, so the lowest and highest of every few are drawn.",)
-    return Made(plot, parts, [colours], log, notes=notes)
+    return Made(plot, [colours], log, notes=notes)
 
 
 # ---- months ----
@@ -411,7 +408,7 @@ def _seasonal(state, about, values, style):
         ("", "@month"), ("Mean", "@y{value}"), ("Lowest", "@low{value} in @low_year"),
         ("Highest", "@high{value} in @high_year"),
     ])
-    return Made(plot, ["pt-line", "pt-drawn", "pt-band"], [], log)
+    return Made(plot, [], log)
 
 
 def _month_by_year(state, about, values, style):
@@ -434,7 +431,7 @@ def _month_by_year(state, about, values, style):
     plot.xaxis.ticker = BasicTicker(min_interval=1, num_minor_ticks=0)
     plot.xaxis.formatter = NumeralTickFormatter(format="0")
     _month_axis(plot.yaxis[0])
-    return Made(plot, ["pt-x", "pt-cells", "pt-colours"], fits, log, clim)
+    return Made(plot, fits, log, clim)
 
 
 # ---- depths ----
@@ -510,10 +507,9 @@ def _down(state, about, mean, style, tooltips, more=None, span=None):
     breaks = np.diff(has) > 1
     drawn = _source("pt-drawn", {"x": _broken(mean, breaks), "y": _broken(at, breaks)})
     plot = _figure(_titled(about), axis.label, y_range=axis.range(room=0.02), log="x" if log else None)
-    shown, parts = [], ["pt-line", "pt-drawn", "pt-y"]
+    shown = []
     if more:
         shown.append(plot.patches("across", "along", **_band(at, mean, more["low"], more["high"], breaks, log)))
-        parts.append("pt-band")
     shown += [_line(plot, drawn, "x", "y"), _dots(plot, source, "x", "y", small=len(state.levels) > DEPTH_DOTS_MOST)]
     _fit(plot, "x", mean, log, *shown)
     if span is not None and span[1] > span[0]:
@@ -521,10 +517,9 @@ def _down(state, about, mean, style, tooltips, more=None, span=None):
         room = 0.06 * (high - low) or 0.1
         ends = low - room, high + room
         plot.x_range = _range("pt-values", *(np.power(10.0, ends) if log else ends))
-        parts.append("pt-values")
     axis.mark(plot.yaxis[0])
     _hover(plot, source, _named(about)[1], [("", "@depth"), *tooltips], along="y")
-    return Made(plot, parts, [], log)
+    return Made(plot, [], log)
 
 
 def _profile(state, about, values, style):
@@ -601,9 +596,8 @@ def _section(state, about, values, style):
     _mark_steps(plot.xaxis[0], times)
     mapper, clim, log, fits = _colours(plot, values, style)
     axis.mark(plot.yaxis[0])
-    parts = ["pt-x", "pt-y", "pt-cells", "pt-colours"]
     # as many as there will be, not as there are so far
-    each = 1 if state.waiting is None else max(1.0, state.files / max(1, state.files - len(state.waiting)))
+    each = state.files / max(1, state.files - len(state.waiting))
     if values.size * each <= CELLS_MOST:
         when, depth = np.array(_called(times), dtype=object), axis.text()
         rows, columns = np.nonzero(np.isfinite(values))
@@ -612,7 +606,7 @@ def _section(state, about, values, style):
             "value": values[rows, columns], "when": list(when[rows]), "depth": list(depth[columns]),
         })
         _cells(plot, source, mapper, units, [("", "@when"), ("", "@depth"), (name, "@value{value}")])
-        return Made(plot, parts, ["cells", *fits], log, clim)
+        return Made(plot, ["cells", *fits], log, clim)
     # an image for each depth, one row high, of columns evenly spaced in time: each shows the time its middle is in
     span = right[-1] - left[0]
     count = int(np.clip(
@@ -634,7 +628,7 @@ def _section(state, about, values, style):
     notes = ()
     if state.complete() and len(times) > 1.5 * count:
         notes = (f"{count:,} of the {len(times):,} times are drawn, as there are too many to draw each one.",)
-    return Made(plot, parts, ["images", *fits], log, clim, notes)
+    return Made(plot, ["images", *fits], log, clim, notes)
 
 
 BUILDERS = {
@@ -655,12 +649,15 @@ def draw(state, data, style):
     values = state.drawn()
     if not np.isfinite(values).any():
         return None
-    made = BUILDERS[state.want.kind](state, data.about, values, dict(style, span=data.span()))
+    # (a plot of one time is on an axis of all of them)
+    span = data.span() if state.want.plot.times == "one" else None
+    made = BUILDERS[state.want.kind](state, data.about, values, dict(style, span=span))
+    parts = sorted(model.name for model in made.plot.references() if (model.name or "").startswith("pt-"))
     notes = list(made.notes)
     if style["log"] and not made.log:
         notes.append("There are no positive values, so the scale is not logarithmic.")
     return {
-        "item": json_item(made.plot), "parts": made.parts, "clim": made.clim, "notes": notes,
+        "item": json_item(made.plot), "parts": parts, "clim": made.clim, "notes": notes,
         # (at another depth the values are others, and so is their axis)
-        "layout": json.dumps([state.want.kind, state.levels, made.log, made.parts, *made.fits]),
+        "layout": json.dumps([state.want.kind, state.levels, made.log, parts, *made.fits]),
     }

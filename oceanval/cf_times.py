@@ -251,7 +251,7 @@ def decode(values, units, calendar="", month_lengths=None, leap_year=None, leap_
     is missing."""
     since = parse(units)
     name, rule = calendar_of(calendar, month_lengths, leap_year, leap_month)
-    if rule is None or not dated(units):
+    if rule is None or (since is None and not _DIGITS.fullmatch(units)):
         return None
     stored = np.asarray(values).ravel()
     count = stored.astype("float64")

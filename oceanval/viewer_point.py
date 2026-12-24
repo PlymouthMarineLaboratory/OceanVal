@@ -11,13 +11,13 @@ it, which is enough to say which plots there can be. A plot's reading (Job)
 goes on in a process of its own, as that of the files' times does
 (viewer_times.Reading), in the order of the files' names, which is that of their
 times, whether or not the times of every file have been read yet. The page asks
-for the plot again and again meanwhile (Points.plot): it is drawn from what has
+for the plot again and again meanwhile (Points.follow): it is drawn from what has
 been read of it so far, from the earliest time on, with how much that is. What
 has been read is kept, so another plot of the cell, or another depth, reads
 only what it lacks.
 
 The figures are oceanval.viewer_point_plots'. The reading in the window's
-process holds oceanval.netcdf_lock.LOCK, for one value at a time.
+process holds oceanval.netcdf_lock.LOCK, for one reading of a block at a time.
 """
 
 import base64
@@ -25,7 +25,6 @@ import contextlib
 import itertools
 import json
 import os
-import re
 import threading
 import time
 import traceback
@@ -37,34 +36,40 @@ import xarray as xr
 
 from oceanval import viewer_catalogue, viewer_point_read, viewer_times
 from oceanval.netcdf_lock import LOCK
+from oceanval.transects import format_lat, format_lon
+from oceanval.unit_display import _SUPERSCRIPT
 
-# the plots in the order they are offered, and what each is called
-PLOTS = {
-    "series": "Time series",
-    "seasonal": "Seasonal cycle",
-    "monthyear": "Month by year",
-    "profile": "Depth profile",
-    "meanprofile": "Mean depth profile",
-    "depths": "Time series at several depths",
-    "section": "Depth and time",
-}
-# the plots of one depth over time, which are of the same values, and those of all the depths
-AT_ONE_DEPTH = ("series", "seasonal", "monthyear")
-AT_EVERY_DEPTH = ("meanprofile", "section")
-# the plots with a colour bar
-WITH_COLOURS = ("monthyear", "section")
-# the most depths of "depths", which are told apart by their colours, and how many it starts with
+# the most depths of a plot of several, which are told apart by their colours, and how many it starts with
 DEPTHS_MOST = 8
 DEPTHS_FIRST = 5
-# what is said under the name of each: the pop-out can move to other times and depths, so none is named
-TEXTS = {
-    "series": "Every value through time",
-    "seasonal": "The average of each month, with the range of the years shaded",
-    "monthyear": "Every month of every year, as a heatmap",
-    "profile": "The value at each depth at one time",
-    "meanprofile": "The average at each depth, with the lowest and highest shaded",
-    "depths": f"Every value through time at up to {DEPTHS_MOST} depths",
-    "section": "Every depth through time, as a heatmap",
+
+
+class Plot(NamedTuple):
+    """A plot there can be: what it is called, and what is said under that (the pop-out can move to other times and depths,
+    so none is named); the times ("one" or "all") and the depths ("one", "some" or "all") it is of; whether it compares
+    years; and whether it has a colour bar."""
+
+    title: str
+    text: str
+    times: str
+    depths: str
+    yearly: bool = False
+    coloured: bool = False
+
+
+# the plots, in the order they are offered
+PLOTS = {
+    "series": Plot("Time series", "Every value through time", "all", "one"),
+    "seasonal": Plot(
+        "Seasonal cycle", "The average of each month, with the range of the years shaded", "all", "one", yearly=True,
+    ),
+    "monthyear": Plot(
+        "Month by year", "Every month of every year, as a heatmap", "all", "one", yearly=True, coloured=True,
+    ),
+    "profile": Plot("Depth profile", "The value at each depth at one time", "one", "all"),
+    "meanprofile": Plot("Mean depth profile", "The average at each depth, with the lowest and highest shaded", "all", "all"),
+    "depths": Plot("Time series at several depths", f"Every value through time at up to {DEPTHS_MOST} depths", "all", "some"),
+    "section": Plot("Depth and time", "Every depth through time, as a heatmap", "all", "all", coloured=True),
 }
 # a cell blank at the time shown is looked at at up to this many others, for at most this long, before it is said to
 # have no data
@@ -82,8 +87,6 @@ FORGOTTEN = 120
 # the cells whose data are
 MAPS_KEPT = 32
 CELLS_KEPT = 6
-
-_DATE = re.compile(r"(-?\d+)-(\d+)-(\d+)[ T](\d+):(\d+):(\d+)")
 
 
 class CellReading(viewer_times.Reading):
@@ -125,8 +128,7 @@ class Times:
 
     def _by_part(self, calendar):
         """Each time put as far through the axis' month as it is through its own."""
-        parts = np.array([[int(part) for part in _DATE.match(text).groups()] for text in self.text], dtype="int64")
-        year, month, day, hour, minute, second = parts.T
+        year, month, day, hour, minute, second = viewer_times.parts(self.text).T
         first = ((year - 1970) * 12 + month - 1).astype("datetime64[M]")
         after = (first + np.timedelta64(1, "M")).astype("datetime64[D]")
         days = (after - first.astype("datetime64[D]")).astype("int64")
@@ -137,14 +139,6 @@ class Times:
 
     def __len__(self):
         return len(self.text)
-
-    def __getitem__(self, chosen):
-        """The times of a slice of these."""
-        some = object.__new__(Times)
-        some.dated, some.title = self.dated, self.title
-        some.text, some.at = self.text[chosen], self.at[chosen]
-        some.years, some.months = self.years[chosen], self.months[chosen]
-        return some
 
     def seasonal(self):
         """Whether there is a seasonal cycle in them, and years to compare: a month of the year in two years or
@@ -166,7 +160,7 @@ class Steps(NamedTuple):
 class Want(NamedTuple):
     """What a plot is of: its kind, the time shown on the map (the file it is in, and its index there: a step's number
     changes as more of the files' times are read) and the depth, the first and last steps of the years chosen (None: all
-    of them), and the depths picked, for "depths" (none: those it starts with)."""
+    of them), and the depths picked, for a plot of some (none: those it starts with)."""
 
     kind: str
     at: tuple
@@ -174,6 +168,10 @@ class Want(NamedTuple):
     first: int = None
     last: int = None
     depths: tuple = ()
+
+    @property
+    def plot(self):
+        return PLOTS[self.kind]
 
 
 class Look(NamedTuple):
@@ -214,26 +212,18 @@ def value_text(value, units):
         return None
     digits, _, power = f"{value:.6g}".replace("-", "\N{MINUS SIGN}").partition("e")
     if power:
-        raised = str(int(power.replace("\N{MINUS SIGN}", "-"))).translate(str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"))
+        raised = str(int(power.replace("\N{MINUS SIGN}", "-"))).translate(_SUPERSCRIPT)
         digits += f"×10{raised}"
     return f"{digits} {units}".strip()
 
 
-def place_text(cells, cell, lon=None, lat=None, x=None, y=None):
-    """Where a cell is, for the title of its plots: its longitude and latitude, or what else says which it is."""
-    if getattr(cells, "raster", None) is not None and getattr(getattr(cells.raster, "mesh", None), "cartesian", False):
+def place_text(cells, cell, x, y):
+    """Where a cell is, for the title of its plots: at x and y of the map (viewer_cells' centre), or else its indices."""
+    if cells.axes == "metres":
         return f"x {x:,.0f} m, y {y:,.0f} m"
-    if lon is None and x is not None and cells.placed:
-        lon, lat = x, y
-    if lon is None or not cells.placed or not np.isfinite([lon, lat]).all():
+    if cells.axes is None or not np.isfinite([x, y]).all():
         return ", ".join(f"{dim} {index}" for dim, index in reversed(list(cell.items())))
-    lon = (lon + 180) % 360 - 180
-
-    def degrees(value, ends):
-        text = f"{abs(value):.3f}".rstrip("0").rstrip(".")
-        return f"{text}°{'' if text in ('0', '180') else ends[value > 0]}"
-
-    return f"{degrees(lon, 'WE')}, {degrees(lat, 'SN')}"
+    return f"{format_lon(x, 3)}, {format_lat(y, 3)}"
 
 
 def decoded(raw, attributes, missing):
@@ -280,8 +270,8 @@ class CellData:
                 "t" if dim in about["time_dims"] else "z" if dim == about["vertical"] else int(cell.get(dim, 0))
                 for dim in about["dims"]
             ],
-            "levels": [0],
             "time_name": record["time_name"] if about["timed"] else None,
+            "time_attributes": viewer_times.DECODED_BY,
         }
         # told of whatever is read (version counts it), and held to look at it
         self.changed = threading.Condition()
@@ -301,7 +291,7 @@ class CellData:
         self._rows = np.zeros(len(self.paths), dtype="int64")
         self._size = 0
         self._values, self._had = {}, {}
-        self._looked = {}
+        self.looked = {}
         self._known = (None, None)
         # how long a depth takes to read (the least it has: the first read of a file can wait for the disk), and the
         # depths and times in a block of the files
@@ -399,11 +389,13 @@ class CellData:
         return self.catalogue.streams[self.stream]["pending"] > 0
 
     def steps(self, first=None, last=None):
-        """The Steps known, from the step first to last of the file type (None: from its first, to its last)."""
+        """The Steps known, from the step first to last of the file type (None: from its first, to its last), or all of
+        them while there are more to come."""
         record = self.catalogue.streams[self.stream]
-        key = (record, len(self.times) if record["pending"] else 0, first, last)
+        # what they go by, beside the record
+        asked = len(self.times) if record["pending"] else (first, last)
         known, steps = self._known
-        if known is None or known[0] is not record or known[1:] != key[1:]:
+        if known is None or known[0] is not record or known[1] != asked:
             some, of = slice(first or 0, None if last is None else last + 1), record
             if record["pending"]:
                 some, of = slice(None), self.catalogue.steps_known(self.stream, self.times)
@@ -415,7 +407,7 @@ class CellData:
                 np.array([row for _, _, row in found], dtype="int64"),
                 Times([name for name, _, _ in found], of["calendar"], undated),
             )
-            self._known = (key, steps)
+            self._known = ((record, asked), steps)
         return steps
 
     def shown(self, step, when=None):
@@ -442,11 +434,12 @@ class CellData:
     def look(self, want):
         """What the cell has at the time and depth shown (Look), or None if it has no data: at the depth shown, the
         surface or the bottom, at the time shown or any of a few others."""
-        key = want[1:5]
-        if key not in self._looked:
+        # (whatever plot it is for)
+        key = want.at, want.level, want.first, want.last
+        if key not in self.looked:
             with _Here(self) as here:
-                self._looked[key] = self._look(want, here)
-        return self._looked[key]
+                self.looked[key] = self._look(want, here)
+        return self.looked[key]
 
     def _look(self, want, here):
         count = self.about["levels"]
@@ -488,16 +481,13 @@ class CellData:
             if self.pending():
                 many = many or len(self.paths) > 1
                 seasonal = seasonal or self._will_be_seasonal()
-        found = set()
-        if look.here and many:
-            found.add("series")
-            if seasonal:
-                found |= {"seasonal", "monthyear"}
-        if look.deep and look.now:
-            found.add("profile")
-        if look.deep and many:
-            found |= {"meanprofile", "depths", "section"}
-        return [kind for kind in PLOTS if kind in found]
+
+        def possible(plot):
+            if not (look.here if plot.depths == "one" else look.deep):
+                return False
+            return look.now if plot.times == "one" else many and (seasonal or not plot.yearly)
+
+        return [kind for kind, plot in PLOTS.items() if possible(plot)]
 
     def read_ends(self):
         """While the times are still being read, those of the second file and the last: how long the files go on for,
@@ -520,35 +510,34 @@ class CellData:
 
     # ---- the depths ----
 
-    def find_depths(self, want):
+    def find_depths(self, want, here):
         """Find the depths with data: at a time with some, the run of them round one that has it, found by halving
         (about 8 of 75 are read), then at a few other times, as the depths of a cell can change. Once they are known, those
-        at the ends are looked at for the time wanted."""
+        at the ends are looked at for the time wanted. here: the _Here to read them with."""
         if self.depths_found(want):
             return
         look = self.look(want) if self.depths is None else None
         if look is None and self.depths is None:
             return
         last = self.about["levels"] - 1
-        with _Here(self) as here:
 
-            def edge(end):
-                file, row, level = look.place
-                if here.has(file, row, end):
-                    return end
-                inside, outside = level, end
-                while abs(outside - inside) > 1:
-                    middle = (inside + outside) // 2
-                    inside, outside = (middle, outside) if here.has(file, row, middle) else (inside, middle)
-                return inside
+        def edge(end):
+            file, row, level = look.place
+            if here.has(file, row, end):
+                return end
+            inside, outside = level, end
+            while abs(outside - inside) > 1:
+                middle = (inside + outside) // 2
+                inside, outside = (middle, outside) if here.has(file, row, middle) else (inside, middle)
+            return inside
 
-            low, high = self.depths or (edge(0), edge(last))
-            times = [want.at] if self.depths else [want.at, *self._spread(want, DEPTH_TIMES)]
-            for time_of in times:
-                while low > 0 and here.has(*time_of, low - 1):
-                    low -= 1
-                while high < last and here.has(*time_of, high + 1):
-                    high += 1
+        low, high = self.depths or (edge(0), edge(last))
+        times = [want.at] if self.depths else [want.at, *self._spread(want, DEPTH_TIMES)]
+        for time_of in times:
+            while low > 0 and here.has(*time_of, low - 1):
+                low -= 1
+            while high < last and here.has(*time_of, high + 1):
+                high += 1
         with self.changed:
             self.depths = low, high
             self._ends_at.update(times)
@@ -556,10 +545,10 @@ class CellData:
             self.changed.notify_all()
 
     def depths_found(self, want):
-        """Whether the depths with data are known, as far as a plot needs them: a profile's are those of its time."""
-        return self.depths is not None and (want.kind != "profile" or want.at in self._ends_at)
+        """Whether the depths with data are known, as far as a plot needs them: those of one time are of its time."""
+        return self.depths is not None and (want.plot.times != "one" or want.at in self._ends_at)
 
-    def read_profile(self, want):
+    def read_profile(self, want, here):
         """Read what is left of the profile at a time in this process, if that is quick: a process of its own takes longer
         to start than most take to read."""
         if self.depths is None:
@@ -568,8 +557,7 @@ class CellData:
             levels = self.levels(want)
             left = [level for level, had in zip(levels, self.state(want).had[0]) if not had]
         if left and len(self._parts(np.array(left))) == 1:
-            with _Here(self) as here:
-                here.read(*want.at, left)
+            here.read(*want.at, left)
 
     def span(self):
         """The least and most of all that has been read of the cell, and the least above 0 (None: nothing has)."""
@@ -583,7 +571,7 @@ class CellData:
         return float(values.min()), float(values.max()), float(above.min()) if len(above) else None
 
     def first_depths(self, level):
-        """The depths "depths" starts with: a few spread over those with data, the one shown among them."""
+        """The depths a plot of some starts with: a few spread over those with data, the one shown among them."""
         low, high = self.depths
         chosen = np.unique(np.linspace(low, high, min(DEPTHS_FIRST, high - low + 1)).round().astype("int64"))
         if low <= level <= high:
@@ -592,13 +580,14 @@ class CellData:
 
     def levels(self, want):
         """The depths a plot is of, or None until the depths with data have been looked for."""
-        if want.kind in AT_ONE_DEPTH:
+        depths = want.plot.depths
+        if depths == "one":
             return [want.level]
-        if want.kind == "depths" and want.depths:
+        if depths == "some" and want.depths:
             return sorted(want.depths)
         if self.depths is None:
             return None
-        if want.kind == "depths":
+        if depths == "some":
             return list(self.first_depths(want.level))
         return list(range(self.depths[0], self.depths[1] + 1))
 
@@ -609,16 +598,17 @@ class CellData:
         with self.changed:
             self._settle()
             levels = self.levels(want)
-            if want.kind == "profile":
+            one = want.plot.times == "one"
+            if one:
                 steps = Steps(*(np.array([index]) for index in want.at), None)
             else:
                 steps = self.steps(want.first, want.last)
             values, had = self._table(steps.files, steps.rows, levels or [])
             # a file that cannot be read is not waited for
             had |= np.isin(steps.files, list(self.failed))[:, None]
-            waiting = None
+            waiting = np.zeros(0, dtype="int64")
             # (steps with no dates are known once every file's are)
-            if want.kind != "profile" and self.pending() and self.spec["time_name"]:
+            if not one and self.pending() and self.spec["time_name"]:
                 # the files whose times are not known yet
                 known = np.array([path in self.times for path in self.paths])
                 known[steps.files] = True
@@ -636,7 +626,7 @@ class CellData:
         files, rows, lacks = state.steps.files[left], state.steps.rows[left], ~state.had[left]
         # where each file comes: by its number, or where its first time is
         rank = np.arange(len(self.paths))
-        if state.waiting is None:
+        if not len(state.waiting):
             rank = np.full(len(self.paths), len(state.had) + 1)
             np.minimum.at(rank, files, left)
         order = np.lexsort((rows, rank[files]))
@@ -652,7 +642,7 @@ class CellData:
                 wanted = [int(level) for level in levels[lacks[start]] if level in part]
                 if wanted:
                     entries.append((rank[files[start]], int(files[start]), int(rows[start]), int(rows[stop - 1]) + 1, wanted))
-        for file in () if state.waiting is None else state.waiting:
+        for file in state.waiting:
             entries += [(rank[file], int(file), 0, None, sorted(part)) for part in parts]
         entries.sort(key=lambda entry: entry[0])
         return [
@@ -672,12 +662,17 @@ class CellData:
         """Say of the files of a request that has ended which were not answered for, as the reading of them died."""
         with self.changed:
             self._settle()
+            # (there can be thousands, but few of other depths than the rest)
+            alike = {}
             for entry in request:
-                file = entry["file"]
-                if file not in self.failed and self.paths[file] not in self.times:
-                    had = self._table(np.array([file]), np.array([entry["start"]]), entry["levels"])[1]
-                    if not had.all():
-                        self.failed[file] = "It could not be read."
+                alike.setdefault(tuple(entry["levels"]), []).append(entry)
+            for levels, entries in alike.items():
+                files, starts = (np.array([entry[key] for entry in entries], dtype="int64") for key in ("file", "start"))
+                for at in np.flatnonzero(~self._table(files, starts, levels)[1].all(axis=1)):
+                    file = entries[at]["file"]
+                    # (one whose times were asked for, and came, has none)
+                    if entries[at]["stop"] is not None or self.paths[file] not in self.times:
+                        self.failed.setdefault(file, "It could not be read.")
             self.version += 1
             self.changed.notify_all()
 
@@ -734,7 +729,7 @@ class _Here:
 
 class State(NamedTuple):
     """How far the reading of a plot has got: the plot, its depths (None: not known yet), its Steps, the values and
-    whether each has been read (times by depths), the files whose times are not known yet (None: they all are), how
+    whether each has been read (times by depths), the files whose times are not known yet, how
     many files there are, and the version of the data."""
 
     want: Want
@@ -747,13 +742,13 @@ class State(NamedTuple):
     version: int
 
     def complete(self):
-        return self.levels is not None and bool(self.had.all()) and (self.waiting is None or not len(self.waiting))
+        return self.levels is not None and bool(self.had.all()) and not len(self.waiting)
 
     def drawn(self):
         """The values to draw: of each depth, those from the first time on as far as the reading of it has got (NaN
         from there), so that a plot grows with time and has no holes that are filled in later."""
         had = self.had
-        if self.waiting is not None and len(self.waiting):
+        if len(self.waiting):
             # not past the first file still to come: until the times are known, the files are in the order of their names
             had = had & (self.steps.files < self.waiting[0])[:, None]
         return np.where(np.logical_and.accumulate(had, axis=0), self.values, np.nan)
@@ -764,13 +759,13 @@ class State(NamedTuple):
         if self.levels is None:
             return {"done": 0, "total": 0, "unit": "", "share": 0.0}
         done = self.had.all(axis=1)
-        if self.want.kind == "profile":
+        if self.want.plot.times == "one":
             count, total, unit = int(self.had.sum()), self.had.size, "depth"
             share = count / total
         else:
             files = np.unique(self.steps.files)
             unread = np.unique(self.steps.files[~done])
-            waiting = 0 if self.waiting is None else len(self.waiting)
+            waiting = len(self.waiting)
             count, total, unit = len(files) - len(unread), len(files) + waiting, "file"
             share = float(self.had.mean()) if self.had.size else 1.0
             if waiting:
@@ -800,9 +795,9 @@ class Job:
         return data is self.data and self._needs(want) == self._needs(self.want)
 
     def _needs(self, want):
-        if want.kind == "profile":
-            return "profile", want.at
-        depths = want.level if want.kind in AT_ONE_DEPTH else want.depths if want.kind == "depths" else "all"
+        if want.plot.times == "one":
+            return "one time", want.at
+        depths = {"one": want.level, "some": want.depths, "all": "all"}[want.plot.depths]
         return depths, want.first, want.last
 
     def cancel(self):
@@ -811,16 +806,21 @@ class Job:
     def _run(self):
         data = self.data
         try:
-            if self.want.kind == "profile":
-                data.find_depths(self.want)
-                data.read_profile(self.want)
-            elif data.levels(self.want) is None:
-                data.find_depths(self.want)
+            if not data.looked:
+                # (the click's was let go of: this also tells how long the cell takes to read)
+                data.look(self.want)
+            one = self.want.plot.times == "one"
+            if one or data.levels(self.want) is None:
+                with _Here(data) as here:
+                    data.find_depths(self.want, here)
+                    if one:
+                        data.read_profile(self.want, here)
             while not self.reading.cancelled:
                 state = data.state(self.want)
                 if state.levels is None or state.complete():
                     # (the depths there are to choose from do not keep a plot of one waiting)
-                    data.find_depths(self.want)
+                    with _Here(data) as here:
+                        data.find_depths(self.want, here)
                     return
                 request = data.request(state)
                 asked = {"spec": data.spec, "files": request, "workers": self.reading.workers}

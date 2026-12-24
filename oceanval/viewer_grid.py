@@ -22,6 +22,7 @@ corners (CMIP's vertices) are not needed.
 """
 
 import hashlib
+import threading
 import warnings
 from collections import OrderedDict
 
@@ -40,6 +41,8 @@ OWNERS = 16
 # rasters kept, for the grids drawn last
 KEPT = 4
 _kept = OrderedDict()
+# held to look in what is kept (see kept_for)
+_lock = threading.Lock()
 
 
 def _xyz(lon, lat):
@@ -249,16 +252,23 @@ class Raster:
         return float((shown & valued).sum() / valued.sum())
 
 
+def kept_for(kept, make, x, y):
+    """make(x, y) for the grid at x, y, made the first time and put in kept (an OrderedDict of this make's own), which has
+    that of the KEPT grids asked for last."""
+    x, y = (np.ascontiguousarray(values, dtype="float64") for values in (x, y))
+    key = (x.shape, hashlib.sha1(x).hexdigest(), hashlib.sha1(y).hexdigest())
+    with _lock:
+        found = kept.pop(key, None)
+    if found is None:
+        # (not holding the lock, as it can take a while)
+        found = make(x, y)
+    with _lock:
+        kept[key] = found
+        while len(kept) > KEPT:
+            kept.popitem(last=False)
+    return found
+
+
 def raster_for(lon, lat):
     """The Raster of the grid at lon, lat, made the first time and kept."""
-    lon = np.ascontiguousarray(lon, dtype="float64")
-    lat = np.ascontiguousarray(lat, dtype="float64")
-    key = (lon.shape, hashlib.sha1(lon.tobytes()).hexdigest(), hashlib.sha1(lat.tobytes()).hexdigest())
-    if key in _kept:
-        _kept.move_to_end(key)
-        return _kept[key]
-    raster = Raster(lon, lat)
-    _kept[key] = raster
-    while len(_kept) > KEPT:
-        _kept.popitem(last=False)
-    return raster
+    return kept_for(_kept, Raster, lon, lat)

@@ -16,21 +16,21 @@ found is the one whose colour is under the pointer:
 
 at(x, y), in the map's own coordinates, gives {dimension: index} of the
 variable in the file, or None off the grid. centre(cell, lon, lat) is where the
-map has the cell (whose longitude and latitude in the file are lon and lat), to
-mark it. One of these is kept for each of the maps drawn last, so none holds a
-grid's coordinates of its own (_quads). Only numpy is needed.
+map has the cell, to mark it (lon and lat are its longitude and latitude in the
+file, which only RasterCells needs). axes is what the map's own coordinates are:
+"lonlat", "metres", or None where they are only the grid's indices. One of these
+is kept for each of the maps drawn last, so none holds a grid's coordinates of
+its own (QuadCells). Only numpy is needed.
 """
 
-import hashlib
-import threading
 from collections import OrderedDict
 
 import numpy as np
 
-# the curvilinear grids drawn last, which every map of a grid shares
-KEPT = 4
+from oceanval.viewer_grid import _wrap, kept_for
+
+# the coordinates of the curvilinear grids drawn last, which every map of a grid shares
 _kept = OrderedDict()
-_lock = threading.Lock()
 
 
 def _pixel(axis, value):
@@ -64,20 +64,19 @@ def _between(edges, value):
 
 
 class AxisCells:
-    """A map of dims (its rows, its columns) at y_axis and x_axis, the positions drawn: every stride-th of the grid's.
-    placed: whether they are longitudes and latitudes, and not the grid's own indices."""
+    """A map of dims (its rows, its columns) at y_axis and x_axis, the positions drawn: every stride-th of the grid's."""
 
-    def __init__(self, dims, y_axis, x_axis, even=True, stride=1, placed=True):
+    def __init__(self, dims, y_axis, x_axis, even=True, stride=1, axes="lonlat"):
         self.dims = tuple(dims)
-        self.axes = (np.asarray(y_axis, dtype="float64"), np.asarray(x_axis, dtype="float64"))
+        self.axes = axes
+        self.centres = (np.asarray(y_axis, dtype="float64"), np.asarray(x_axis, dtype="float64"))
         self.stride = stride
-        self.placed = placed
-        self.edges = None if even else tuple(_breaks(axis) for axis in self.axes)
+        self.edges = None if even else tuple(_breaks(centres) for centres in self.centres)
 
     def at(self, x, y):
         found = [
-            _pixel(axis, value) if self.edges is None else _between(self.edges[number], value)
-            for number, (axis, value) in enumerate(zip(self.axes, (y, x)))
+            _pixel(centres, value) if self.edges is None else _between(self.edges[number], value)
+            for number, (centres, value) in enumerate(zip(self.centres, (y, x)))
         ]
         if None in found:
             return None
@@ -85,54 +84,31 @@ class AxisCells:
 
     def centre(self, cell, lon=None, lat=None):
         row, column = (cell[dim] // self.stride for dim in self.dims)
-        return float(self.axes[1][column]), float(self.axes[0][row])
+        return float(self.centres[1][column]), float(self.centres[0][row])
 
 
-class _Quads:
-    """The quadrilaterals a grid of cells centred at x and y (2-D) is drawn with."""
-
-    def __init__(self, x, y):
-        self.x, self.y = x, y
-        self._outline = None
-
-    def outline(self):
-        """The corners of the cells (their x and y), and the box round each: worked out when first asked for."""
-        if self._outline is None:
-            corners = []
-            for values in (self.x, self.y):
-                edges = _breaks(_breaks(values, axis=1), axis=0)
-                corners.append(np.stack([edges[:-1, :-1], edges[:-1, 1:], edges[1:, 1:], edges[1:, :-1]]))
-            xs, ys = corners
-            self._outline = xs, ys, xs.min(axis=0), xs.max(axis=0), ys.min(axis=0), ys.max(axis=0)
-        return self._outline
-
-
-def _quads(x, y):
-    """The _Quads of a grid, made the first time and kept."""
-    x, y = (np.ascontiguousarray(values, dtype="float64") for values in (x, y))
-    key = (x.shape, hashlib.sha1(x).hexdigest(), hashlib.sha1(y).hexdigest())
-    with _lock:
-        found = _kept.pop(key, None) or _Quads(x, y)
-        _kept[key] = found
-        while len(_kept) > KEPT:
-            _kept.popitem(last=False)
-    return found
+def _corners(values):
+    """The x (or y) of the four corners, in order, of the quadrilaterals that cells centred at values (2-D) are drawn as."""
+    edges = _breaks(_breaks(values, axis=1), axis=0)
+    return np.stack([edges[:-1, :-1], edges[:-1, 1:], edges[1:, 1:], edges[1:, :-1]])
 
 
 class QuadCells:
     """A map of a grid at x and y (2-D, on dims, every stride-th cell of the grid's), each cell the quadrilateral
     between its corners."""
 
-    placed = True
+    axes = "lonlat"
 
     def __init__(self, dims, x, y, stride=1):
         self.dims = tuple(dims)
         self.stride = stride
-        self.quads = _quads(x, y)
+        self.x, self.y = kept_for(_kept, lambda x, y: (x, y), x, y)
 
     def at(self, x, y):
-        xs, ys, west, east, south, north = self.quads.outline()
-        rows, columns = np.nonzero((west <= x) & (x <= east) & (south <= y) & (y <= north))
+        xs, ys = _corners(self.x), _corners(self.y)
+        rows, columns = np.nonzero(
+            (xs.min(axis=0) <= x) & (x <= xs.max(axis=0)) & (ys.min(axis=0) <= y) & (y <= ys.max(axis=0))
+        )
         # the last drawn is on top
         for row, column in zip(rows[::-1], columns[::-1]):
             if _inside(xs[:, row, column], ys[:, row, column], x, y):
@@ -141,7 +117,7 @@ class QuadCells:
 
     def centre(self, cell, lon=None, lat=None):
         row, column = (cell[dim] // self.stride for dim in self.dims)
-        return float(self.quads.x[row, column]), float(self.quads.y[row, column])
+        return float(self.x[row, column]), float(self.y[row, column])
 
 
 def _inside(xs, ys, x, y):
@@ -160,7 +136,7 @@ def _inside(xs, ys, x, y):
 class _Pixels:
     """What maps drawn on a raster (viewer_grid's or viewer_mesh's) share."""
 
-    placed = True
+    axes = "lonlat"
 
     def __init__(self, dims, raster):
         self.dims = tuple(dims)
@@ -202,7 +178,7 @@ class RasterCells(_Pixels):
 
     def centre(self, cell, lon=None, lat=None):
         # the longitude as the map has it: -180 to 180, or 0 to 360
-        x = (float(lon) + 180) % 360 - 180
+        x = float(_wrap(lon))
         low = self.raster.x_axis[0] - (self.raster.x_axis[1] - self.raster.x_axis[0]) / 2
         return (x + 360 if x < low else x), float(lat)
 
@@ -212,6 +188,8 @@ class MeshCells(_Pixels):
 
     def __init__(self, dim, raster):
         super().__init__((dim,), raster)
+        if raster.mesh.cartesian:
+            self.axes = "metres"
 
     def at(self, x, y):
         place = self._place(x, y)

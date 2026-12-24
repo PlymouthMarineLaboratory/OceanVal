@@ -8,8 +8,10 @@ metadata when they open a file. A compressed file is stored in blocks, and
 reading one value unpacks its whole block, so what is asked for goes by those
 blocks: a long file's times are read in steps of whole blocks, so that none is
 unpacked twice, and the cell's other depths in the same blocks, which cost
-nothing more, are sent back too. netCDF-3 files, web addresses and
-compressions h5py does not know are read by netCDF4, with the same indices.
+nothing more, are sent back too. Of large blocks that are not compressed only
+the values themselves are read. netCDF-3 files,
+web addresses and compressions h5py does not know are read by netCDF4, with the
+same indices.
 
 The files are read in the order they are given, and each part is answered as
 it is read, so that a plot can fill in while the rest is read. This process
@@ -24,13 +26,13 @@ on stdout.
 
 A request is {"spec", "files", "workers"}. The spec is what every file shares:
 "names" the variables, "axes" what each of their dimensions is, in order ("t"
-the times, "z" the depths, or the cell's index along it), "levels" the depths
-wanted, and "time_name" the variable the dates are read from, None if there is
-none. Where two of the dimensions are times (a forecast's runs and lead times),
-those of the second are next to each other: a file of 3 by 4 has 12. Each of the files is {"file": its
+the times, "z" the depths, or the cell's index along it), "time_name" the
+variable the dates are read from, None if there is none, and "time_attributes"
+those of its attributes that say what its numbers mean. Where two of the
+dimensions are times (a forecast's runs and lead times), those of the second are
+next to each other: a file of 3 by 4 has 12. Each of the files is {"file": its
 number, "path", "start", "stop": the times wanted (stop None: all of them, and
-the answer then has the file's time axis), "levels": the depths wanted, if not
-the spec's}.
+the answer then has the file's time axis), "levels": the depths wanted}.
 """
 
 import base64
@@ -58,14 +60,10 @@ POOL_START = 0.5
 TASK_SECONDS = 0.05
 # the cell's other depths in the same blocks are kept while a piece holds no more values than this
 FREE_VALUES = 200_000
-# the attributes of a variable that say what its stored numbers mean, and those of a time axis
+# a block of this many bytes takes hardly longer to read than one value of it, which has to be found on the disk too
+BLOCK_SMALL = 2**18
+# the attributes of a variable that say what its stored numbers mean
 ATTRIBUTES = ("_FillValue", "missing_value", "scale_factor", "add_offset", "_Unsigned")
-TIME_ATTRIBUTES = (
-    "units", "calendar", "month_lengths", "leap_year", "leap_month", "_FillValue", "missing_value", "scale_factor", "add_offset",
-)
-
-# whether h5py does not know the files' compression and netCDF4 does (it may have the plugin): netCDF4 reads them
-_by_netcdf4 = False
 
 
 # ---- one file ----
@@ -97,13 +95,38 @@ class _H5File:
     def __init__(self, path):
         self.handle = h5py.File(path, "r")
 
+    def _key(self, name):
+        """What HDF5 calls a variable, or None if there is none: the second is netCDF-4's own name for one named after a
+        dimension it is not the coordinate of."""
+        keys = (name, f"_nc4_non_coord_{name}")
+        return next((key for key in keys if self.handle.get(key, getclass=True) is h5py.Dataset), None)
+
+    def _filters(self, key):
+        """The filters (compression, mostly) of a variable's blocks."""
+        made = self.handle[key].id.get_create_plist()
+        return [made.get_filter(number)[0] for number in range(made.get_nfilters())]
+
+    def readable(self, names):
+        """Whether h5py knows how all of the variables are compressed: netCDF4 may have a plugin it has not."""
+        return all(h5py.h5z.filter_avail(code) for key in map(self._key, names) if key for code in self._filters(key))
+
+    def whole(self, name):
+        """Whether the blocks of a variable are read whole: one that is compressed has to be, and a small one may as well."""
+        key = self._key(name)
+        found = self.handle[key]
+        return bool(self._filters(key)) or math.prod(found.chunks or ()) * found.dtype.itemsize <= BLOCK_SMALL
+
     def variable(self, name):
-        # the second is netCDF-4's own name for a variable named after a dimension it is not the coordinate of
-        for key in (name, f"_nc4_non_coord_{name}"):
-            found = self.handle.get(key)
-            if isinstance(found, h5py.Dataset):
-                return found
-        raise ValueError(f"It has no {name}.")
+        key = self._key(name)
+        if key is None:
+            raise ValueError(f"It has no {name}.")
+        if self.whole(name):
+            return self.handle[key]
+        # HDF5 reads the whole of a block for one value of it, to keep it, unless it has nowhere to. (It passes over this
+        # while the variable is open some other way, so nothing here holds it)
+        access = h5py.h5p.create(h5py.h5p.DATASET_ACCESS)
+        access.set_chunk_cache(0, 0, 1.0)
+        return h5py.Dataset(h5py.h5d.open(self.handle.id, key.encode(), access))
 
     def chunks(self, variable):
         return variable.chunks
@@ -137,6 +160,10 @@ class _NC4File:
         except Exception:  # noqa: BLE001 - a web address says nothing of them
             return None
         return tuple(chunks) if isinstance(chunks, (list, tuple)) else None
+
+    def whole(self, name):
+        # (a file with blocks is read here only if they are compressed)
+        return True
 
     def attributes(self, variable, names):
         return _attributes({name: variable.getncattr(name) for name in names if name in variable.ncattrs()})
@@ -172,12 +199,15 @@ class Cell:
         self.path = path
         self.spec = spec
         self.file = None
-        if h5py is not None and not _by_netcdf4 and not is_address(path):
+        if h5py is not None and not is_address(path):
             try:
                 self.file = _H5File(path)
             except OSError:
                 # not HDF5
                 pass
+        if self.file is not None and not self.file.readable([*spec["names"], *filter(None, [spec["time_name"]])]):
+            self.file.close()
+            self.file = None
         self.file = self.file or _NC4File(path)
         try:
             self._find()
@@ -202,6 +232,7 @@ class Cell:
         self.rows = math.prod(self.time_sizes)
         self.levels = int(shape[self.level_axis]) if self.level_axis is not None else 1
         self.chunks = [self.file.chunks(variable) for variable in self.variables]
+        self.whole = any(self.file.whole(name) for name in self.spec["names"])
 
     def __enter__(self):
         return self
@@ -233,27 +264,26 @@ class Cell:
 
     def read(self, start, stop, levels):
         """The answer for the times start to stop (indices in the file) at the depths wanted."""
-        global _by_netcdf4
         try:
             return self._read(start, stop, levels)
         except OSError:
             if not isinstance(self.file, _H5File):
                 raise
-            # perhaps a compression h5py does not know, and netCDF4 does: if so, it reads the other files too
+            # netCDF4 may be able to
             other = _NC4File(self.path)
             self.file.close()
             self.file = other
             self._find()
-            answer = self._read(start, stop, levels)
-            _by_netcdf4 = True
-            return answer
+            return self._read(start, stop, levels)
 
     def _read(self, start, stop, levels):
         stop = max(start, min(stop, self.rows))
         wanted = [level for level in levels if level < self.levels]
         if not wanted:
             raise ValueError("It has fewer depths.")
-        taken = _levels_read(wanted, self._block(self.level_axis), self.levels, stop - start)
+        taken = wanted
+        if self.whole:
+            taken = _levels_read(wanted, self._block(self.level_axis), self.levels, stop - start)
         # one run of depths is one slice of the file
         run = taken[-1] - taken[0] + 1 == len(taken)
         depths = slice(taken[0], taken[-1] + 1) if run else taken
@@ -291,14 +321,14 @@ class Cell:
         variable = self.file.variable(self.spec["time_name"])
         return {
             "values": _packed(np.asarray(variable[...]).ravel()),
-            "attributes": self.file.attributes(variable, TIME_ATTRIBUTES),
+            "attributes": self.file.attributes(variable, self.spec["time_attributes"]),
         }
 
 
 def _answer(cell, file, start, stop):
     """The answer for the times start to stop of an open file."""
-    answer = cell.read(start, stop, file.get("levels") or cell.spec["levels"])
-    if file.get("stop") is None and start == 0 and cell.spec.get("time_name"):
+    answer = cell.read(start, stop, file["levels"])
+    if file["stop"] is None and start == 0 and cell.spec["time_name"]:
         answer["times"] = cell.times()
     return {"file": file["file"], **answer}
 
@@ -313,7 +343,7 @@ def read_piece(file, spec, start=None, stop=None):
     try:
         with Cell(file["path"], spec) as cell:
             if start is None:
-                start, stop = file.get("start") or 0, cell.rows if file.get("stop") is None else file["stop"]
+                start, stop = file["start"], cell.rows if file["stop"] is None else file["stop"]
             return _answer(cell, file, start, stop)
     except Exception as error:  # noqa: BLE001 - a file that cannot be read is told of, and the rest are read
         return _failed(file, error)
@@ -323,7 +353,7 @@ def read_piece(file, spec, start=None, stop=None):
 
 def _rows_of(file, usual):
     """How many times are wanted of a file: the usual number, where that is not known."""
-    return usual if file.get("stop") is None else file["stop"] - (file.get("start") or 0)
+    return usual if file["stop"] is None else file["stop"] - file["start"]
 
 
 def _step(at, stop, block, rows):
@@ -349,15 +379,15 @@ def read_files(files, spec, workers=1):
     rows_read = answers = 0
     # what is left after the file being read: the times where they are known, and the files where they are not
     known = sum(_rows_of(file, 0) for file in files)
-    unknown = sum(file.get("stop") is None for file in files)
+    unknown = sum(file["stop"] is None for file in files)
     pooling = __name__ == "__main__" and workers > 1
     for number, file in enumerate(files):
         known -= _rows_of(file, 0)
-        unknown -= file.get("stop") is None
+        unknown -= file["stop"] is None
         try:
             with Cell(file["path"], spec) as cell:
-                start = file.get("start") or 0
-                stop = cell.rows if file.get("stop") is None else min(file["stop"], cell.rows)
+                start = file["start"]
+                stop = cell.rows if file["stop"] is None else min(file["stop"], cell.rows)
                 block = rows = cell.rows_a_block()
                 at = start
                 while True:
@@ -403,10 +433,10 @@ def _shared(rest, spec, workers, block, each, usual):
     size = PIECE_SECONDS / each
     pieces = []
     for file, start, stop in rest:
-        if start is None and (file.get("stop") is None or _rows_of(file, usual) < 2 * size):
+        if start is None and (file["stop"] is None or _rows_of(file, usual) < 2 * size):
             pieces.append((file, None, None, each * _rows_of(file, usual)))
             continue
-        at, stop = (file.get("start") or 0, file["stop"]) if start is None else (start, stop)
+        at, stop = (file["start"], file["stop"]) if start is None else (start, stop)
         while at < stop:
             after = _step(at, stop, block, size)
             pieces.append((file, at, after, each * (after - at)))

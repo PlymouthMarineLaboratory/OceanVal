@@ -556,7 +556,7 @@
     50% { opacity: 0.35; transform: scale(0.7); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .status__dot, .identify__spinner, .prepare__spinner::after { animation: none !important; }
+    .status__dot, .identify__spinner, .prepare__spinner::after, .spot__ring::before { animation: none !important; }
     .progress__bar span { transition: none; }
     .choice { transition: none; }
   }
@@ -696,13 +696,14 @@
   .prepare { display: flex; align-items: center; justify-content: center; min-height: calc(100vh - 250px); padding: 24px 0; }
   .prepare__card { width: 100%; max-width: 620px; padding: 52px 44px 44px; border: 1px solid var(--teal-200); box-shadow: var(--shadow-md); text-align: center; }
   .prepare__spinner { position: relative; display: block; width: 76px; height: 76px; margin: 0 auto 30px; }
-  .prepare__spinner::before, .prepare__spinner::after {
+  /* (and the ring of a location's plots, see .spot__ring) */
+  .prepare__spinner::before, .prepare__spinner::after, .spot__ring::before {
     content: ""; position: absolute; inset: 0; border-radius: 50%;
-    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), black calc(100% - 6px));
-    mask: radial-gradient(farthest-side, transparent calc(100% - 7px), black calc(100% - 6px));
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--thick, 6px) - 1px), black calc(100% - var(--thick, 6px)));
+    mask: radial-gradient(farthest-side, transparent calc(100% - var(--thick, 6px) - 1px), black calc(100% - var(--thick, 6px)));
   }
   .prepare__spinner::before { background: var(--btn-grey); }
-  .prepare__spinner::after { background: conic-gradient(from 0deg, transparent 0 12%, var(--teal-600)); animation: spin 1s linear infinite; }
+  .prepare__spinner::after, .spot__ring.is-turning::before { background: conic-gradient(from 0deg, transparent 0 12%, var(--teal-600)); animation: spin 1s linear infinite; }
   .prepare__title { margin: 0; color: var(--teal-900); font: 600 27px/1.25 var(--font-head); letter-spacing: -0.3px; text-wrap: balance; }
   .prepare__years { display: inline-flex; align-items: center; gap: 8px; margin: 24px 0 0; padding: 7px 2px; background: none; color: var(--btn-ink); font-size: 13px; font-weight: 600; }
   .prepare__years[hidden] { display: none; }
@@ -1114,7 +1115,6 @@
   .spot__nav:hover:not(:disabled) { background: var(--teal-600); color: #fff; transform: scale(1.05); }
   .spot__nav:disabled { opacity: 0.35; cursor: default; box-shadow: none; }
   .spot__nav:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
-  .spot__nav[hidden], .spot__time[hidden], .spot__level[hidden] { display: none; }
   .spot__count { flex: none; align-self: flex-start; color: var(--muted); font-size: 13px; font-weight: 700; line-height: 24px; white-space: nowrap; }
   .spot .picker__head { flex-wrap: nowrap; }
   .spot__time { display: flex; align-items: center; gap: 8px; }
@@ -1132,8 +1132,6 @@
   .spot__choices .choice__icon svg { width: 24px; height: 24px; }
   .spot__choices .choice__title { font-size: 16px; }
   .spot__choices .choice__text { font-size: 13px; }
-  .choice__icon[data-icon="spot-series"] { color: var(--icon-blue); }
-  .choice__icon[data-icon="spot-seasonal"] { color: var(--icon-gold); }
   .choice__icon[data-icon="spot-monthyear"] { color: var(--icon-orange); }
   .choice__icon[data-icon="spot-profile"] { color: var(--icon-cyan); }
   .choice__icon[data-icon="spot-meanprofile"] { color: var(--icon-violet); }
@@ -1150,7 +1148,6 @@
   .spot__reading { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .spot__scale { display: flex; align-items: center; gap: 12px; }
   .spot__scale .vw-minmax { grid-template-columns: 158px 158px; }
-  .spot__reading[hidden], .spot__scale[hidden], .spot__depths[hidden], .spot__wait[hidden], .spot__empty[hidden] { display: none; }
   .spot__row { flex: 1; display: flex; gap: 14px; min-height: 0; }
   .spot__depths { flex: none; display: flex; flex-direction: column; width: 168px; min-height: 0; }
   .spot__depths .vw-list { flex: 1; max-height: none; margin: 0; }
@@ -1165,13 +1162,9 @@
   .spot__ring { --thick: 3px; position: relative; flex: none; display: grid; place-items: center; width: 20px; height: 20px; }
   .spot__ring::before {
     --share: var(--read, 0);
-    content: ""; position: absolute; inset: 0; border-radius: 50%;
     background: conic-gradient(var(--teal-600) calc(var(--share) * 1%), var(--teal-200) 0);
-    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--thick) - 1px), black calc(100% - var(--thick)));
-    mask: radial-gradient(farthest-side, transparent calc(100% - var(--thick) - 1px), black calc(100% - var(--thick)));
     transition: --share 0.25s linear;
   }
-  .spot__ring.is-turning::before { background: conic-gradient(from 0deg, transparent 0 12%, var(--teal-600)); animation: spin 1s linear infinite; }
   .spot__ring.is-large { --thick: 8px; width: 104px; height: 104px; color: var(--teal-900); font: 600 21px/1 var(--font-head); }
 
   /* ---- Compare simulations (see oceanval.sim_compare_app) ---- */
@@ -3660,6 +3653,12 @@
     simcompare: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20V9m5 11V4m5 16v-8m5 8V7"/></svg>',
     community: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l7.8 4.5M12 12l-6.4 6.4"/></svg>',
     transect: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/><path d="M6.4 17.6 17.6 6.4"/></svg>',
+    // a location's plots (viewer_point.PLOTS), of which its series is "chart" and its seasonal cycle "seasonal"
+    "spot-monthyear": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/></svg>',
+    "spot-profile": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4h16"/><path d="M17 7.5c0 4.5-8 4-8 8.5V20"/></svg>',
+    "spot-meanprofile": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4h16"/><path d="M13.5 7.5c0 4-6 4.5-6 8.5v4M19.5 7.5c0 4.5-6 4.5-6 8.5v4"/></svg>',
+    "spot-depths": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h16"/><path d="M7.5 8.5c3.5-3 6 2 12-1M7.5 12.5c3.5-3 6 2 12-1M7.5 16.5c3.5-3 6 2 12-1"/></svg>',
+    "spot-section": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h16"/><path d="M8 7h4M15 7h5M8 11.5h7M18 11.5h2M8 16h3M14 16h6"/></svg>',
     warn: ICONS.warn,
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.3 4.3L19 7.2"/></svg>',
     help: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.5 2.5 0 1 1 3.9 2.1c-.9.6-1.4 1.1-1.4 2.2"/><path d="M12 17.2v.1"/></svg>',
@@ -5059,9 +5058,7 @@
       const key = this.frameKey(params);
       if (this.frames.has(key)) return this.frames.get(key);
       this.fetching += 1;
-      const promise = fetch(`api/viewer/plot?${query({ ...params, viewer: this.number })}`, { cache: "no-store" })
-        .then((response) => response.json())
-        .catch(() => ({ ok: false, error: "OceanVal is no longer running." }))
+      const promise = askServer("api/viewer/plot", { ...params, viewer: this.number })
         .then((reply) => {
           this.fetching -= 1;
           // what the map is of, for a click on it
@@ -5114,15 +5111,10 @@
       const key = this.scaleKey();
       const span = this.windowOf(this.streamOf(this.pick.stream));
       this.$("play-status").textContent = "Preparing the animation…";
-      let reply;
-      try {
-        reply = await (await fetch(`api/viewer/limits?${query({
-          stream: String(this.pick.stream), vars: JSON.stringify(this.pick.names), level: String(this.pick.level),
-          first: String(span.lo), last: String(span.hi), viewer: String(this.number),
-        })}`, { cache: "no-store" })).json();
-      } catch (error) {
-        reply = { ok: false, error: "OceanVal is no longer running." };
-      }
+      const reply = await askServer("api/viewer/limits", {
+        stream: String(this.pick.stream), vars: JSON.stringify(this.pick.names), level: String(this.pick.level),
+        first: String(span.lo), last: String(span.hi), viewer: String(this.number),
+      });
       if (run !== this.playRun) return false;
       if (!reply.ok) { this.showPlotError(reply.error); this.stopPlay(); return false; }
       this.scale = { key, vmin: String(reply.vmin), vmax: String(reply.vmax), cmap: reply.symmetric ? "RdBu_r" : "" };
@@ -5367,11 +5359,8 @@
       }
       const key = JSON.stringify([this.pick.names, this.pick.stream]);
       const old = this.figures[this.front][0], next = views[0];
-      // Bokeh sets a figure's ranges (and its frame) once it has drawn it: wait for that, or the zoom set below
-      // is undone and there is no frame to fit
-      if (next && next.has_finished) {
-        for (let waited = 0; waited < 1500 && !next.has_finished(); waited += 16) await sleep(16);
-      }
+      // or the zoom set below is undone and there is no frame to fit
+      await untilDrawn(next);
       await this.fitAndSettle(back, next);
       if (old && next && this.drawn === key && old.model && next.model && old.model.x_range && next.model.x_range) {
         for (const axis of ["x_range", "y_range"]) {
@@ -5383,7 +5372,9 @@
         }
       }
       if (next && next.model && next.model.on_event) {
-        next.model.on_event("tap", (event) => this.clicked(next.model, event.x, event.y, reply, key));
+        // (not the whole reply, which has the map in it, for as long as the figure is there)
+        const { params, when, drawn } = reply;
+        next.model.on_event("tap", (event) => this.clicked(next.model, event.x, event.y, { params, when, drawn }, key));
         this.showMark(next.model, key);
       }
       this.figures[back] = views;
@@ -5411,18 +5402,18 @@
       for (const view of Object.values(this.figures).flat()) this.showMark(view.model, null);
     }
 
-    // The map clicked, where on it, and what it is of (its reply, and its key: see draw). What there is to plot there is
+    // The map clicked, where on it, and what it is of (from its reply, and its key: see draw). What there is to plot there is
     // asked of the server, and the pop-out opened with it.
-    async clicked(model, x, y, reply, key) {
+    async clicked(model, x, y, { params, when, drawn }, key) {
       const inside = (at, range) => at >= Math.min(range.start, range.end) && at <= Math.max(range.start, range.end);
       if (!this.catalogue || spot.panel || !inside(x, model.x_range) || !inside(y, model.y_range)) return;
       this.stopPlay();
-      const { stream: id, vars, step, level } = reply.params;
+      const { stream: id, vars, step, level } = params;
       const stream = this.streamOf(Number(id));
       const span = this.windowOf(stream);
       const cut = span.lo > 0 || span.hi < stream.steps - 1;
       const asked = {
-        viewer: this.number, stream: id, vars, step, level, when: reply.when || "", x, y, drawn: reply.drawn,
+        viewer: this.number, stream: id, vars, step, level, when: when || "", x, y, drawn,
         first: cut ? span.lo : "", last: cut ? span.hi : "", cmap: this.pick.cmap, log: this.pick.log ? "1" : "",
       };
       const number = ++this.clickNumber;
@@ -5439,7 +5430,6 @@
 
     // the pop-out goes with what it is of
     leaveSpot() {
-      this.clickNumber += 1;
       if (spot.panel === this) closeSpot();
     }
   }
@@ -5448,17 +5438,6 @@
   // If the cell can have several, the pop-out asks which; if one, it is that one; if none, it says the value there is.
   // A plot is asked for (api/viewer/point/plot) again and again until all of it has been read, with how far that has
   // got: the first figure that comes is drawn, and the numbers of the later ones are put in it.
-  const SPOT_ICONS = {
-    series: '<path d="M4 4v16h16"/><path d="m7.5 14.5 3.5-4 3 3 5-6"/>',
-    seasonal: '<path d="M3 12c2.5-7 5.5-7 9 0s6.5 7 9 0"/>',
-    monthyear: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/>',
-    profile: '<path d="M4 20V4h16"/><path d="M17 7.5c0 4.5-8 4-8 8.5V20"/>',
-    meanprofile: '<path d="M4 20V4h16"/><path d="M13.5 7.5c0 4-6 4.5-6 8.5v4M19.5 7.5c0 4.5-6 4.5-6 8.5v4"/>',
-    depths: '<path d="M4 4v16h16"/><path d="M7.5 8.5c3.5-3 6 2 12-1M7.5 12.5c3.5-3 6 2 12-1M7.5 16.5c3.5-3 6 2 12-1"/>',
-    section: '<path d="M4 4v16h16"/><path d="M8 7h4M15 7h5M8 11.5h7M18 11.5h2M8 16h3M14 16h6"/>',
-  };
-  // the most depths of a plot of several: the colours there are for them (viewer_point.DEPTHS_MOST)
-  const SPOT_DEPTHS = 8;
   // a click outside the pop-out so soon after it opened, in ms, is the second of a double click on the map
   const SPOT_DOUBLE = 400;
   const spot = {
@@ -5466,18 +5445,18 @@
     panel: null, asked: null, found: null, opened: 0,
     // the plot shown (null: none), and the number of the asking for it: one that is no longer the last is given up
     kind: null, run: 0,
-    // the two figure boxes, as a panel has: what is drawn in each, the one in front, and the layout of the figure there
-    views: { "spot-fig": [], "spot-fig-b": [] }, front: "spot-fig", layout: null,
+    // the one in front of the two figure boxes there are, as in a panel, and the layout of the figure there
+    front: "spot-fig", layout: null,
     // the depths picked for a plot of several (null: those it starts with), and the number of each one's colour
     depths: null, colours: {},
     // the limits of the colours of the figure shown (null: it has none), and the wait for the typing of others to end
     clim: null, scaleTimer: null,
-    // the time a profile, and the depth a plot of one, have been moved to since the click (null: the map's), the depths
-    // there are to move to, the depth of the figure shown, and the wait for quick presses to end
-    step: null, level: null, levels: [], drawnLevel: null, stepTimer: null, stepped: 0,
+    // the time of a plot of one, and the depth of a plot of one: they start as the click's, and never move the map. The
+    // depths there are to move to, the depth of the figure shown, and the wait for quick presses to end
+    step: 0, when: "", level: 0, levels: [], drawnLevel: null, stepTimer: null, stepped: 0,
   };
-  // the plots of one depth, which have a drop-down of the others (viewer_point.AT_ONE_DEPTH)
-  const SPOT_ONE_DEPTH = ["series", "seasonal", "monthyear"];
+  // the plot shown, as the server has it (viewer_point.Plot)
+  const spotPlot = () => spot.found.plots.find((plot) => plot.kind === spot.kind);
 
   async function askServer(path, params) {
     try {
@@ -5488,7 +5467,13 @@
   }
 
   function openSpot(panel, asked, found) {
-    Object.assign(spot, { panel, asked, found, opened: performance.now(), depths: null, colours: {}, step: null, level: null, levels: [] });
+    // (another panel's can have opened while this click was being answered)
+    closeSpot();
+    Object.assign(spot, {
+      panel, asked, found, opened: performance.now(), depths: null, colours: {},
+      step: Number(asked.step), when: asked.when, level: Number(asked.level), levels: [],
+    });
+    numberSpotStep();
     $("spot-title").textContent = found.units ? `${found.title} (${found.units})` : found.title;
     $("spot-where").textContent = found.place;
     $("spot-dialog").hidden = false;
@@ -5499,11 +5484,13 @@
 
   function closeSpot() {
     if (!spot.panel) return;
-    stopSpot();
+    clearSpot();
+    // what is still being read of the plot shown is not
+    if (spot.kind !== null) post("api/viewer/point/close", { viewer: spot.panel.number, page: pageId });
     spot.panel.clearMark();
     $("spot-dialog").hidden = true;
     BEHIND.forEach((node) => { node.inert = false; });
-    Object.assign(spot, { panel: null, asked: null, found: null });
+    Object.assign(spot, { panel: null, asked: null, found: null, kind: null });
   }
 
   // the plot shown is let go of
@@ -5515,30 +5502,23 @@
   }
 
   function clearFigures() {
-    for (const box of Object.keys(spot.views)) releaseSpot(box);
+    release("spot-fig");
+    release("spot-fig-b");
     spot.layout = null;
-  }
-
-  // and what is still being read of it with it
-  function stopSpot() {
-    clearSpot();
-    if (spot.kind !== null) post("api/viewer/point/close", { viewer: spot.panel.number, page: pageId });
-    spot.kind = null;
   }
 
   // the plots there can be, to choose from; or the value, if there is only that
   function showSpotChoices() {
-    stopSpot();
     const { plots, value } = spot.found;
     renderSpotPlace();
     $("spot-card").dataset.view = plots.length ? "choices" : "value";
     $("spot-card").style.setProperty("--columns", plots.length > 4 ? Math.ceil(plots.length / 2) : plots.length || 1);
     $("spot-value").replaceChildren(el("strong", { text: value || "" }), el("p", { text: "This is the only value there, so there is nothing to plot." }));
     $("spot-choices").replaceChildren(...plots.map((plot) => {
-      const picture = el("span", { class: "choice__icon", "data-icon": `spot-${plot.kind}`, "aria-hidden": "true" });
-      picture.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${SPOT_ICONS[plot.kind]}</svg>`;
+      const picture = { series: "chart", seasonal: "seasonal" }[plot.kind] || `spot-${plot.kind}`;
       return el("button", { type: "button", class: "choice", "data-kind": plot.kind, onclick: () => showSpotPlot(plot.kind) },
-        picture, el("span", { class: "choice__title", text: plot.title }), el("span", { class: "choice__text", text: plot.text }));
+        el("span", { class: "choice__icon", "data-icon": picture, "aria-hidden": "true", html: PICTURES[picture] }),
+        el("span", { class: "choice__title", text: plot.title }), el("span", { class: "choice__text", text: plot.text }));
     }));
     focusSpot();
     askSpotAgain();
@@ -5552,6 +5532,7 @@
   // once the times of every file are in there can be other plots than there were before, and other times to move to
   async function askSpotAgain() {
     const { panel, asked, found } = spot;
+    numberSpotStep();
     if (spot.kind !== null) renderSpotTime();
     if (!found.pending || panel.streamOf(Number(asked.stream)).pending > 0) return;
     const reply = await askServer("api/viewer/point", asked);
@@ -5586,17 +5567,15 @@
   }
 
   // ---- the time of a profile, and the depth of a plot of one ----
-  // The pop-out's own: they start as the map's, and never move it
-  function spotStep() {
-    const { step, when } = spot.asked, stream = spot.panel.streamOf(Number(spot.asked.stream));
-    // (its number changes as the times of more files are read)
-    return spot.step !== null ? spot.step : !when || stream.times[step] === when ? Number(step) : stepAt(stream, when);
+  // a step's number changes as the times of more files are read
+  function numberSpotStep() {
+    const stream = spot.panel.streamOf(Number(spot.asked.stream));
+    if (spot.when && stream.times[spot.step] !== spot.when) spot.step = stepAt(stream, spot.when);
   }
 
   function renderSpotTime() {
-    const stream = spot.panel.streamOf(Number(spot.asked.stream)), span = spot.panel.windowOf(stream), step = spotStep();
-    const when = spot.step === null ? spot.asked.when : stream.times[step];
-    $("spot-time").hidden = spot.kind !== "profile" || !when;
+    const { step, when } = spot, stream = spot.panel.streamOf(Number(spot.asked.stream)), span = spot.panel.windowOf(stream);
+    $("spot-time").hidden = spotPlot().times !== "one" || !when;
     // (the seconds of a date say nothing where they are 0)
     $("spot-when").textContent = stream.has_times ? when.replace(/:00$/, "") : when;
     for (const id of ["spot-earlier", "spot-later"]) $(id).hidden = stream.steps < 2;
@@ -5607,7 +5586,8 @@
 
   function moveSpotTime(by) {
     const now = performance.now(), quick = now - spot.stepped < 200;
-    spot.step = spotStep() + by;
+    spot.step += by;
+    spot.when = spot.panel.streamOf(Number(spot.asked.stream)).times[spot.step];
     spot.stepped = now;
     renderSpotTime();
     // (of times passed quickly only the last is asked for)
@@ -5617,27 +5597,26 @@
   }
 
   function renderSpotLevel() {
-    const chosen = spot.level === null ? Number(spot.asked.level) : spot.level;
-    $("spot-level-box").hidden = !SPOT_ONE_DEPTH.includes(spot.kind) || spot.levels.length < 2;
+    $("spot-level-box").hidden = spotPlot().depths !== "one" || spot.levels.length < 2;
     const box = $("spot-level");
     if (box.options.length !== spot.levels.length || spot.levels.some(({ level }, at) => box.options[at].value !== String(level))) {
       box.replaceChildren(...spot.levels.map(({ level, text }) => el("option", { value: String(level), text })));
     }
-    box.value = String(chosen);
+    box.value = String(spot.level);
   }
 
   function showSpotPlot(kind) {
-    const plot = spot.found.plots.find((one) => one.kind === kind);
     clearSpot();
     spot.kind = kind;
     spot.clim = null;
+    const plot = spotPlot();
     $("spot-kind").textContent = plot.title;
     $("spot-text").textContent = plot.text;
     renderSpotTime();
     renderSpotLevel();
-    $("spot-depths").hidden = kind !== "depths";
+    $("spot-depths").hidden = plot.depths !== "some";
     $("spot-levels").replaceChildren();
-    $("spot-scale").hidden = !spot.found.colours.includes(kind);
+    $("spot-scale").hidden = !plot.coloured;
     renderSpotScale();
     $("spot-card").dataset.view = "plot";
     renderSpotPlace();
@@ -5647,22 +5626,21 @@
   // asks for the plot until all of it is in, each time once what came before has been drawn, and as long again after
   // it as twice what drawing it took: a large plot must not keep the window busy with drawing it
   async function followSpot() {
-    const run = ++spot.run;
-    const own = {
-      own_step: spot.step === null ? "" : spot.step, own_level: spot.level === null ? "" : spot.level,
-      own_when: spot.step === null ? "" : spot.panel.streamOf(Number(spot.asked.stream)).times[spot.step],
+    const run = ++spot.run, { times, depths } = spotPlot();
+    const asked = {
+      ...spot.asked, ...(times === "one" ? { step: spot.step, when: spot.when } : {}), ...(depths === "one" ? { level: spot.level } : {}),
     };
-    const drawn = () => spot.views[spot.front].length > 0;
+    const drawn = () => figures[spot.front].length > 0;
     for (const id of ["spot-note", "spot-error", "spot-empty"]) $(id).hidden = true;
     showSpotReading({ total: 0 }, drawn());
     let seen = "";
     while (run === spot.run) {
       const reply = await askServer("api/viewer/point/plot", {
-        ...spot.asked, page: pageId, cell: JSON.stringify(spot.found.cell), kind: spot.kind, seen, ...own, ...spotLimits(),
+        ...asked, page: pageId, cell: JSON.stringify(spot.found.cell), kind: spot.kind, seen, ...spotLimits(),
         depths: spot.depths ? spot.depths.join(",") : "", colours: JSON.stringify(spot.colours),
       });
       if (run !== spot.run) return;
-      if (reply.depths && spot.kind === "depths") renderSpotDepths(reply);
+      if (reply.chosen) renderSpotDepths(reply);
       else if (reply.depths) { spot.levels = reply.depths; renderSpotLevel(); }
       const began = performance.now();
       let error = reply.error;
@@ -5676,7 +5654,7 @@
       if (over && !reply.item) {
         // (what is shown is of the time or depth before)
         clearFigures();
-        $("spot-empty").textContent = spot.kind === "profile" ? "There is no data at this time." : "There are no values to plot.";
+        $("spot-empty").textContent = times === "one" ? "There is no data at this time." : "There are no values to plot.";
         $("spot-empty").hidden = Boolean(error);
       }
       showSpotReading(over ? null : reply, drawn());
@@ -5710,24 +5688,18 @@
     $("spot-wait-text").textContent = $("spot-read").textContent = text;
   }
 
-  function releaseSpot(box) {
-    for (const view of spot.views[box]) { try { view.remove(); } catch (error) { /* already gone */ } }
-    spot.views[box] = [];
-    $(box).replaceChildren();
-  }
-
   // The figure of a reply: its numbers are put in the one shown if that has the same layout, which keeps it as the user
   // has moved it and does not flicker; else it is drawn in the box behind, and then shown.
   async function drawSpot(reply, run) {
     if (!(await ensureBokeh())) throw new Error("Bokeh could not be loaded.");
-    const old = spot.views[spot.front][0];
+    const old = figures[spot.front][0];
     if (old && spot.layout === reply.layout) { refillSpot(old.model.document, reply); return; }
     const back = old ? (spot.front === "spot-fig" ? "spot-fig-b" : "spot-fig") : spot.front;
-    releaseSpot(back);
+    release(back);
     $(back).classList.add("is-back");
     const made = await Bokeh.embed.embed_item(reply.item, $(back));
     const views = Array.from(made.roots || made);
-    for (let waited = 0; run === spot.run && waited < 1500 && !views[0].has_finished(); waited += 16) await sleep(16);
+    await untilDrawn(views[0], () => run === spot.run);
     // closed, or another asked for, while it was drawn
     if (run !== spot.run) { for (const view of views) view.remove(); return; }
     // (another depth has other values, but the same times)
@@ -5739,9 +5711,9 @@
       to.setv({ start: from.start, end: from.end });
       to.have_updated_interactively = true;
     }
-    spot.views[back] = views;
+    figures[back] = views;
     $(back).classList.remove("is-back");
-    if (old) { $(spot.front).classList.add("is-back"); releaseSpot(spot.front); }
+    if (old) { $(spot.front).classList.add("is-back"); release(spot.front); }
     spot.front = back;
     spot.layout = reply.layout;
   }
@@ -5764,11 +5736,12 @@
   // ---- the depths of a plot of several ----
   // each keeps its colour for as long as it is shown, and one added takes the first that is free
   function renderSpotDepths({ depths, chosen }) {
+    const most = spot.found.depths_most;
     const colours = Object.fromEntries(Object.entries(spot.colours).filter(([level]) => chosen.includes(Number(level))));
     for (const level of chosen) {
       if (level in colours) continue;
       const taken = new Set(Object.values(colours));
-      colours[level] = Array.from({ length: SPOT_DEPTHS }, (_, slot) => slot).find((slot) => !taken.has(slot));
+      colours[level] = Array.from({ length: most }, (_, slot) => slot).find((slot) => !taken.has(slot));
     }
     spot.colours = colours;
     const pick = (levels) => { spot.depths = levels; renderSpotDepths({ depths, chosen: levels }); followSpot(); };
@@ -5776,7 +5749,7 @@
     list.replaceChildren(...depths.map(({ level, text }) => {
       const picked = chosen.includes(level);
       const why = picked ? (chosen.length < 2 ? "A plot has one depth at least." : "")
-        : chosen.length >= SPOT_DEPTHS ? `A plot has ${SPOT_DEPTHS} depths at most.` : "";
+        : chosen.length >= most ? `A plot has ${most} depths at most.` : "";
       const change = () => { if (!why) pick(picked ? chosen.filter((other) => other !== level) : [...chosen, level]); };
       return el("li", {
         role: "option", "aria-selected": String(picked), title: why || null,
@@ -5957,9 +5930,9 @@
     if (!reply.ok) toast(reply.error || "That cannot be done now.");
   });
 
-  // ---- figures on the page, shared by the maps that are not the viewer's ----
+  // ---- figures on the page, shared by the maps that are not the viewer's and a location's plots ----
   // the figures drawn in each element of the page, by its id (the panels of the viewer keep their own, see ViewerPanel)
-  const figures = {};
+  const figures = { "spot-fig": [], "spot-fig-b": [] };
   // each figure's frame height / width (viewer_plots._render), or null to fill the box
   const aspects = {};
   // the domain mask questions (see domainMaskQuestion), whose maps are let go of on leaving their step
@@ -5969,6 +5942,10 @@
     figures[id] = [];
     aspects[id] = null;
     $(id).replaceChildren();
+  }
+  // Bokeh sets a figure's ranges, and its frame, once it has drawn it: waits for that, for as long as it is wanted
+  async function untilDrawn(view, wanted = () => true) {
+    for (let waited = 0; view && view.has_finished && wanted() && waited < 1500 && !view.has_finished(); waited += 16) await sleep(16);
   }
   // The frame is made as large as fits its box at its aspect, so the map fills the box's width or its height:
   // what is round the frame (axes, colour bar, toolbar) is the figure's size less the frame's, as last laid out
@@ -16157,12 +16134,9 @@
     aspects[id] = item.aspect || null;
     const made = await Bokeh.embed.embed_item(item, id);
     figures[id] = Array.from(made.roots || made);
-    const view = figures[id][0];
     // the frame is there to fit once Bokeh has drawn the figure
-    if (view && view.has_finished) {
-      for (let waited = 0; waited < 1500 && !view.has_finished(); waited += 16) await sleep(16);
-    }
-    await fitAndSettle(id, view);
+    await untilDrawn(figures[id][0]);
+    await fitAndSettle(id, figures[id][0]);
   }
 
   // ---- keeping up with oceanval ----

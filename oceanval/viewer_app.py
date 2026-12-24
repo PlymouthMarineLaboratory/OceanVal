@@ -32,6 +32,7 @@ again until all of it has been read (/api/viewer/point/plot), or says that it
 is no longer wanted (/api/viewer/point/close): see oceanval.viewer_point.
 """
 
+import functools
 import importlib.util
 import json
 import math
@@ -40,7 +41,7 @@ import threading
 import time
 import traceback
 
-from oceanval import user_cache, viewer_catalogue, viewer_point
+from oceanval import user_cache, viewer_catalogue, viewer_cells, viewer_point
 
 # the action of these steps, which the landing page's tile chooses
 VIEWER = "viewer"
@@ -202,6 +203,26 @@ def _whole(text):
         return int(text)
     except (TypeError, ValueError):
         return None
+
+
+def _answered(reply):
+    """What a panel answers the page with: reply(self, slot, found, query), of the panel the query names and what has been
+    read of its simulation (a Catalogue), or what went wrong, in words."""
+    @functools.wraps(reply)
+    def answered(self, query):
+        slot = self._viewer_slot_of(query.get("viewer"))
+        found = slot.catalogue if slot is not None else None
+        if found is None:
+            return {"ok": False, "error": "Nothing has been read yet."}
+        try:
+            return reply(self, slot, found, query)
+        except ValueError as error:
+            # said in words for the user
+            return {"ok": False, "error": str(error)}
+        except Exception as error:  # noqa: BLE001 - told to the page
+            traceback.print_exc()
+            return {"ok": False, "error": f"{type(error).__name__}: {error}"}
+    return answered
 
 
 def _installed(*names):
@@ -727,55 +748,45 @@ class ViewerSteps:
             older[1].close()
         return True
 
-    def viewer_plot(self, query):
+    @_answered
+    def viewer_plot(self, slot, found, query):
         """The map the page asks for: {"ok", "item" (a Bokeh json_item),
         "notes", "clim" (the colour scale's limits), "when", "file", "drawn" (its number, for a click on it: see
         viewer_point)}."""
         from oceanval import viewer_plots
 
-        slot = self._viewer_slot_of(query.get("viewer"))
-        found = slot.catalogue if slot is not None else None
-        if found is None:
-            return {"ok": False, "error": "Nothing has been read yet."}
         stream = query.get("stream", "0")
         step, level = int(query.get("step") or 0), int(query.get("level") or 0)
-        try:
-            names = parse_names(query.get("vars"))
-            about = found.combined(stream, names)
-            name = about["name"]
-            data, when = found.field(stream, names, step, level, slot.missing)
-            n_missing = data.attrs.get("n_missing", 0)
-            with self._viewer_drawing:
-                item, notes, clim, cells = viewer_plots.draw_map(
-                    data, about, name, mark=True,
-                    cmap=query.get("cmap") or None,
-                    vmin=_number(query.get("vmin")),
-                    vmax=_number(query.get("vmax")),
-                    log=query.get("log") == "1",
-                    coast=query.get("coast") == "1",
-                    mesh=found.mesh(stream) if about.get("mesh") else None,
-                )
-            if about["units_differ"]:
-                notes.append(
-                    f"The units differ ({', '.join(u or 'none' for u in about['units_differ'])}), so the sum may not mean anything."
-                )
-            if n_missing and not data.notnull().any():
-                notes.append("Every cell is missing, so there is nothing to show. Check the missing values.")
-            record = found.streams[int(stream)]
-            _, index, _ = record["steps"][min(max(step, 0), len(record["steps"]) - 1)]
-            # said to the user, as the coastline they asked for is not all there
-            warning = next((note for note in notes if note.startswith(viewer_plots.COAST_FAILED)), None)
-            return {
-                "ok": True, "item": item, "notes": notes, "clim": clim, "when": when, "n_missing": n_missing,
-                "warning": warning, "drawn": slot.points.drew(cells),
-                "file": viewer_catalogue.relative(record["files"][index], found.simdir),
-            }
-        except ValueError as error:
-            # said in words for the user
-            return {"ok": False, "error": str(error)}
-        except Exception as error:  # noqa: BLE001 - told to the page
-            traceback.print_exc()
-            return {"ok": False, "error": f"{type(error).__name__}: {error}"}
+        names = parse_names(query.get("vars"))
+        about = found.combined(stream, names)
+        name = about["name"]
+        data, when = found.field(stream, names, step, level, slot.missing)
+        n_missing = data.attrs.get("n_missing", 0)
+        with self._viewer_drawing:
+            item, notes, clim, cells = viewer_plots.draw_map(
+                data, about, name, mark=True,
+                cmap=query.get("cmap") or None,
+                vmin=_number(query.get("vmin")),
+                vmax=_number(query.get("vmax")),
+                log=query.get("log") == "1",
+                coast=query.get("coast") == "1",
+                mesh=found.mesh(stream) if about.get("mesh") else None,
+            )
+        if about["units_differ"]:
+            notes.append(
+                f"The units differ ({', '.join(u or 'none' for u in about['units_differ'])}), so the sum may not mean anything."
+            )
+        if n_missing and not data.notnull().any():
+            notes.append("Every cell is missing, so there is nothing to show. Check the missing values.")
+        record = found.streams[int(stream)]
+        _, index, _ = record["steps"][min(max(step, 0), len(record["steps"]) - 1)]
+        # said to the user, as the coastline they asked for is not all there
+        warning = next((note for note in notes if note.startswith(viewer_plots.COAST_FAILED)), None)
+        return {
+            "ok": True, "item": item, "notes": notes, "clim": clim, "when": when, "n_missing": n_missing,
+            "warning": warning, "drawn": slot.points.drew(cells),
+            "file": viewer_catalogue.relative(record["files"][index], found.simdir),
+        }
 
     # ---- a click on a map (see oceanval.viewer_point) ----
 
@@ -791,128 +802,100 @@ class ViewerSteps:
             tuple(sorted(level for level in depths if level is not None and 0 <= level < levels))[:viewer_point.DEPTHS_MOST],
         )
 
-    @staticmethod
-    def _viewer_moved(data, want, query):
-        """The plot at the time ("own_step") or the depth ("own_level") the pop-out has moved to since the click."""
-        step, level = _whole(query.get("own_step")), _whole(query.get("own_level"))
-        if want.kind == "profile" and step is not None:
-            return want._replace(at=data.shown(step, query.get("own_when")))
-        if want.kind in viewer_point.AT_ONE_DEPTH and level is not None:
-            return want._replace(level=min(max(level, 0), data.about["levels"] - 1))
-        return want
-
-    def viewer_point(self, query):
+    @_answered
+    def viewer_point(self, slot, found, query):
         """What a click at x and y of a panel's map finds: {"ok", "found": False, "text"} where there is no data, or
         {"ok", "found": True, "cell" ({dimension: index}, which the page asks for its plots with), "mark" (where the
-        map has it), "place" (where it is, in words), "title", "units", "plots" (those there can be: "kind", "title",
-        "text"), "value" (the one there is, in words, if there is nothing to plot), "colours" (the plots that have a
-        colour bar), "pending" (whether there may be more once the times of all the files are read)}."""
+        map has it), "place" (where it is, in words), "title", "units", "plots" (those there can be: their "kind" and what
+        else viewer_point.Plot has), "value" (the one there is, in words, if there is nothing to plot), "depths_most" (how
+        many a plot of several can have), "pending" (whether there may be more once the times of all the files are read)}."""
         from oceanval import viewer_plots
 
-        slot = self._viewer_slot_of(query.get("viewer"))
-        found = slot.catalogue if slot is not None else None
-        if found is None:
-            return {"ok": False, "error": "Nothing has been read yet."}
         nothing = {"ok": True, "found": False, "text": "There is no data there."}
-        try:
-            stream, names = query.get("stream", "0"), parse_names(query.get("vars"))
-            about = found.combined(stream, names)
-            x, y = _number(query.get("x")), _number(query.get("y"))
-            if x is None or y is None:
-                return nothing
-            cells = slot.points.cells_of(_whole(query.get("drawn")))
-            if cells is None:
-                # a map drawn too long ago for its cells to be kept: laid out again
-                data, _ = found.field(stream, names, _whole(query.get("step")) or 0, _whole(query.get("level")) or 0, slot.missing)
-                cells = viewer_plots.cells_of(data, about, about["name"], found.mesh(stream) if about.get("mesh") else None)
-            cell = cells.at(x, y)
-            if cell is None:
-                return nothing
-            data = slot.points.data(found, stream, names, cell, slot.missing)
-            want = self._viewer_want(data, query)
-            look = data.look(want)
-            if look is None:
-                return nothing
-            pending = data.pending()
-            if pending:
-                data.read_ends()
-            lon, lat = found.position(stream, names, cell)
-            mark = cells.centre(cell, lon, lat)
-            return {
-                "ok": True, "found": True, "cell": cell, "mark": mark,
-                "place": viewer_point.place_text(cells, cell, lon, lat, *mark),
-                "title": about["long_name"] or about["name"], "units": about["units"],
-                "plots": [
-                    {"kind": kind, "title": viewer_point.PLOTS[kind], "text": viewer_point.TEXTS[kind]}
-                    for kind in data.plots(want)
-                ],
-                "value": viewer_point.value_text(look.value, about["units"]),
-                "colours": list(viewer_point.WITH_COLOURS), "pending": pending,
-            }
-        except ValueError as error:
-            return {"ok": False, "error": str(error)}
-        except Exception as error:  # noqa: BLE001 - told to the page
-            traceback.print_exc()
-            return {"ok": False, "error": f"{type(error).__name__}: {error}"}
+        stream, names = query.get("stream", "0"), parse_names(query.get("vars"))
+        about = found.combined(stream, names)
+        x, y = _number(query.get("x")), _number(query.get("y"))
+        if x is None or y is None:
+            return nothing
+        cells = slot.points.cells_of(_whole(query.get("drawn")))
+        if cells is None:
+            # a map drawn too long ago for its cells to be kept: laid out again
+            data, _ = found.field(stream, names, _whole(query.get("step")) or 0, _whole(query.get("level")) or 0, slot.missing)
+            cells = viewer_plots.cells_of(data, about, about["name"], found.mesh(stream) if about.get("mesh") else None)
+        cell = cells.at(x, y)
+        if cell is None:
+            return nothing
+        data = slot.points.data(found, stream, names, cell, slot.missing)
+        want = self._viewer_want(data, query)
+        look = data.look(want)
+        if look is None:
+            return nothing
+        pending = data.pending()
+        if pending:
+            data.read_ends()
+        # (the others know it themselves)
+        lon, lat = found.position(stream, names, cell) if isinstance(cells, viewer_cells.RasterCells) else (None, None)
+        mark = cells.centre(cell, lon, lat)
+        return {
+            "ok": True, "found": True, "cell": cell, "mark": mark,
+            "place": viewer_point.place_text(cells, cell, *mark),
+            "title": about["long_name"] or about["name"], "units": about["units"],
+            "plots": [{"kind": kind, **viewer_point.PLOTS[kind]._asdict()} for kind in data.plots(want)],
+            "value": viewer_point.value_text(look.value, about["units"]),
+            "depths_most": viewer_point.DEPTHS_MOST, "pending": pending,
+        }
 
-    def viewer_point_plot(self, query):
-        """A plot of a cell, from what has been read of it so far, its reading started by the first of these requests:
+    @_answered
+    def viewer_point_plot(self, slot, found, query):
+        """A plot of a cell at the time and depth asked for (which can be others than the click's, by which the page was
+        told the plots there are), from what has been read of it so far, its reading started by the first of these requests:
         {"ok", "complete" (whether it is all there will be), "item" (a Bokeh json_item, None while there is nothing to
-        draw) with "parts", "layout", "clim" and "notes" (see viewer_point_plots.draw), "same" (True, without those:
-        nothing has been read since "seen"), "seen" (what the page sends back as such), "done", "total", "unit" and
+        draw, or nothing has been read since "seen") with "parts", "layout", "clim" and "notes" (see
+        viewer_point_plots.draw), "seen" (what the page sends back as such), "done", "total", "unit" and
         "share" (see viewer_point.State.progress), "error" (what went wrong), "took" (how long drawing it did, in
         seconds), and for a plot of one depth or several "depths" (those with data, "level" and "text": once they are
-        known) and "chosen"}."""
+        known) and, for several, "chosen"}."""
         from oceanval import viewer_point_plots
 
-        slot = self._viewer_slot_of(query.get("viewer"))
-        found = slot.catalogue if slot is not None else None
-        if found is None:
+        stream, names, page = query.get("stream", "0"), parse_names(query.get("vars")), query.get("page", "")
+        about = found.combined(stream, names)
+        data = slot.points.data(found, stream, names, parse_cell(query.get("cell"), about), slot.missing)
+        want = self._viewer_want(data, query)
+        if want.kind not in viewer_point.PLOTS:
+            return {"ok": False, "error": "There is nothing to plot there."}
+        state, complete, error = slot.points.follow(page, data, want)
+        if slot.catalogue is not found:
+            # the panel let go of the simulation meanwhile, and of its readings before this one started
+            slot.points.close(page)
             return {"ok": False, "error": "Nothing has been read yet."}
-        try:
-            stream, names, page = query.get("stream", "0"), parse_names(query.get("vars")), query.get("page", "")
-            about = found.combined(stream, names)
-            data = slot.points.data(found, stream, names, parse_cell(query.get("cell"), about), slot.missing)
-            want = self._viewer_want(data, query)
-            if want.kind not in data.plots(want):
-                return {"ok": False, "error": "There is nothing to plot there."}
-            want = self._viewer_moved(data, want, query)
-            state, complete, error = slot.points.follow(page, data, want)
-            if slot.catalogue is not found:
-                # the panel let go of the simulation meanwhile, and of its readings before this one started
-                slot.points.close(page)
-                return {"ok": False, "error": "Nothing has been read yet."}
-            seen = f"{state.version}"
-            reply = {
-                "ok": True, "complete": complete, "seen": seen, "error": error, "item": None, "notes": [], "clim": None,
-                **state.progress(),
-            }
-            if about["levels"] > 1 and data.depths is not None and want.kind in ("depths", *viewer_point.AT_ONE_DEPTH):
+        seen = f"{state.version}"
+        reply = {
+            "ok": True, "complete": complete, "seen": seen, "error": error, "item": None, "notes": [], "clim": None,
+            **state.progress(),
+        }
+        # (state.levels: they can have been found since the state was)
+        if about["levels"] > 1 and data.depths is not None and want.plot.depths != "all" and state.levels is not None:
+            if want.plot.depths == "some":
                 reply["chosen"] = viewer_point.from_surface(about, state.levels)
-                reply["depths"] = [
-                    {"level": level, "text": viewer_point.depth_text(about, level)}
-                    for level in viewer_point.from_surface(about, range(data.depths[0], data.depths[1] + 1))
-                ]
-            if query.get("seen") == seen and not complete:
-                return dict(reply, same=True)
-            slots = json.loads(query.get("colours") or "{}")
-            began = time.perf_counter()
-            with self._viewer_drawing:
-                made = viewer_point_plots.draw(state, data, {
-                    "cmap": query.get("cmap") or "", "log": query.get("log") == "1",
-                    "vmin": _number(query.get("vmin")), "vmax": _number(query.get("vmax")),
-                    "colours": {int(level): int(slot) for level, slot in slots.items()},
-                })
-            reply.update(made or {}, took=time.perf_counter() - began)
-            if data.failed and complete:
-                count = len(data.failed)
-                reply["notes"] = [*reply["notes"], f"{count:,} file{'s' if count > 1 else ''} could not be read."]
+            reply["depths"] = [
+                {"level": level, "text": viewer_point.depth_text(about, level)}
+                for level in viewer_point.from_surface(about, range(data.depths[0], data.depths[1] + 1))
+            ]
+        if query.get("seen") == seen and not complete:
             return reply
-        except ValueError as error:
-            return {"ok": False, "error": str(error)}
-        except Exception as error:  # noqa: BLE001 - told to the page
-            traceback.print_exc()
-            return {"ok": False, "error": f"{type(error).__name__}: {error}"}
+        slots = json.loads(query.get("colours") or "{}")
+        began = time.perf_counter()
+        with self._viewer_drawing:
+            made = viewer_point_plots.draw(state, data, {
+                "cmap": query.get("cmap") or "", "log": query.get("log") == "1",
+                "vmin": _number(query.get("vmin")), "vmax": _number(query.get("vmax")),
+                "colours": {int(level): int(slot) for level, slot in slots.items()},
+            })
+        reply.update(made or {}, took=time.perf_counter() - began)
+        if data.failed and complete:
+            count = len(data.failed)
+            reply["notes"] = [*reply["notes"], f"{count:,} file{'s' if count > 1 else ''} could not be read."]
+        return reply
 
     def viewer_point_close(self, value, page):
         """The plot a page shows of a panel is no longer wanted: its reading is stopped. The steps' reply is whether
@@ -961,26 +944,17 @@ class ViewerSteps:
             self._notify()
         return {"ok": True}
 
-    def viewer_limits(self, query):
+    @_answered
+    def viewer_limits(self, slot, found, query):
         """The range of the variable (or sum) over the whole run, or the years
         chosen, so an animation can keep one colour scale: {"ok", "vmin",
         "vmax", "symmetric"}."""
-        slot = self._viewer_slot_of(query.get("viewer"))
-        found = slot.catalogue if slot is not None else None
-        if found is None:
-            return {"ok": False, "error": "Nothing has been read yet."}
-        try:
-            names = parse_names(query.get("vars"))
-            found.combined(query.get("stream", "0"), names)
-            got = found.limits(
-                query.get("stream", "0"), names, int(query.get("level") or 0), slot.missing,
-                first=int(query.get("first") or 0), last=int(query["last"]) if query.get("last") else None,
-            )
-        except ValueError as error:
-            return {"ok": False, "error": str(error)}
-        except Exception as error:  # noqa: BLE001 - told to the page
-            traceback.print_exc()
-            return {"ok": False, "error": f"{type(error).__name__}: {error}"}
+        names = parse_names(query.get("vars"))
+        found.combined(query.get("stream", "0"), names)
+        got = found.limits(
+            query.get("stream", "0"), names, int(query.get("level") or 0), slot.missing,
+            first=int(query.get("first") or 0), last=int(query["last"]) if query.get("last") else None,
+        )
         if got is None:
             return {"ok": False, "error": "Every cell is missing, so there is nothing to show. Check the missing values."}
         return {"ok": True, "vmin": got[0], "vmax": got[1], "symmetric": got[2]}

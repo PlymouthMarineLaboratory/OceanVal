@@ -101,26 +101,27 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   pointer. **The exact cell is read, never a regridded one or the nearest** (the user's rule), and only it. If several plots are possible it asks
   which; one opens by itself; with none it gives the value; no data is a toast. The ring on the map goes when the pop-out closes (`clearMark`). Five modules, each small and with one job:
   - `viewer_cells.py`: which cell a point of the map is. One class for each way `viewer_plots` draws (`AxisCells`, `QuadCells`, `RasterCells`,
-    `MeshCells`), each undoing the drawing with no search and no file opened. `draw_map` returns it beside the item (`map_plot` is the old
+    `MeshCells`), each undoing the drawing with no search and no file opened; `axes` says what the drawing's axes are ("lonlat", "metres" or
+    None), which also decides the coastline. What is slow to work out of a grid is kept by `viewer_grid.kept_for`. `draw_map` returns it beside the item (`map_plot` is the old
     three), and the panel's `Points` keeps those of the last `MAPS_KEPT` maps by number (`"drawn"` in the reply of `/api/viewer/plot`).
-  - `viewer_point.py`: which plots there can be (`PLOTS`, `CellData.look` and `plots`: a click reads one value and one beside it in depth), what has
+  - `viewer_point.py`: which plots there can be (`PLOTS`, one record for each, which the page is sent too: a new plot's texts, times and depths go there; `CellData.look` and `plots`: a click reads one value and one beside it in depth), what has
     been read of a cell (`CellData`, kept for the last `CELLS_KEPT`, so another plot or depth reads only what it lacks), how far it is
     (`State`) and the reading (`Job`, one for each page and panel). `Points` is `ViewerSlot.points`; `_viewer_drop` closes it.
   - `viewer_point_read.py`: the reader, a script run in a process of its own (as `viewer_times`; `CellReading`), **the second exception to
-    rule 4 of CLAUDE.md**. h5py by index, in steps of whole compressed blocks; netCDF4 for netCDF-3, web addresses and compressions h5py
-    lacks. It starts alone and shares the files out to workers only if the rest would take over `POOL_FROM` seconds.
+    rule 4 of CLAUDE.md**. h5py by index, in steps of whole blocks where they are compressed or no larger than `BLOCK_SMALL`; of a large uncompressed block only the
+    values are read, with HDF5's block cache off. netCDF4 for netCDF-3, web addresses and compressions h5py lacks (asked on opening). It starts alone and shares the files out to workers only if the rest would take over `POOL_FROM` seconds.
   - `viewer_point_plots.py`: the figures, `bokeh.plotting` (not plotnine: they are interactive, as the maps are). bokeh is imported by the first
     one drawn. `NUMBER` is how numbers are written on the axes and in the tooltips.
   - **It fills in as it is read** (the user's rule): files go in the order of their names, which is that of their times, and
     `State.drawn` shows each depth only as far as the reading has got without a hole. The page polls `/api/viewer/point/plot`; the first figure is embedded, and later ones
-    only give it their numbers (`refillSpot`: `parts` names the models, `layout` says whether they fit), so it keeps its zoom and does not
-    flicker. `.spot__ring` fills with the share read, and turns while there is nothing to count. Time plots do not wait for the times of
+    only give it their numbers (`refillSpot`: `parts` names the models, those called `pt-…`; `layout` says whether they fit), so it keeps its zoom and does not
+    flicker. `.spot__ring` fills with the share read, and turns while there is nothing to count (the app's spinner's own style rules). Time plots do not wait for the times of
     every file (`catalogue.steps_known`); the axis then grows. `/api/viewer/point/close` stops a reading, and one nobody asks after for
     `FORGOTTEN` seconds stops itself.
   - **Moving about in it** (the user's rules): from plot to plot by round arrows outside the card, ←/→ and "4 of 7" (`renderSpotPlace`), stopping at
     the ends, as the report's Gallery view does (`report-pipeline.md`); there is no way back to the list. A profile's time has `‹` `›` buttons and
-    no keys, as those are the plots'. The plots of one depth (`AT_ONE_DEPTH`) share a drop-down of the depths with data, which are looked for after the
-    plot is drawn. Both are the pop-out's own (`own_step`, `own_level`; `_viewer_moved`): what there is to plot is judged by the click. A
+    no keys, as those are the plots'. The plots of one depth (`depths` is "one" in `PLOTS`) share a drop-down of the depths with data, which are looked for after the
+    plot is drawn. Both are the pop-out's own (the page's `spot.step`, `spot.when` and `spot.level`) and never move the map: what there is to plot is judged by the click. A
     profile is read in the window's process if that is quick (`read_profile`), about 0.1 s a step, and its axis is of all that has been read (`CellData.span`).
   - Colours, log scale, missing values, sums and Select years follow the map. The heatmaps' limits start as the map's and are then the pop-out's own
     (`ViewerPanel.spotScales`, by variables, file type and plot): they never change the map.
