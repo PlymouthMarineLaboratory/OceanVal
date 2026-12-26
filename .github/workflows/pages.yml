@@ -58,6 +58,18 @@ jobs:
               exit 1
             fi
           done
+      - name: Keep the example report out of search results
+        # Its pages are notebook output with titles like "001_methods". The
+        # report is made by validate(), so this is done to the deployed copy
+        # rather than to files the next one would replace.
+        run: |
+          set -euo pipefail
+          find docs-site/example-report -name '*.html' -print0 \
+            | xargs -0 sed -i '0,/<head>/s##<head><meta name="robots" content="noindex, follow">#'
+          for page in $(find docs-site/example-report -name '*.html'); do
+            grep -q '<meta name="robots" content="noindex, follow">' "$page" \
+              || { echo "$page has no noindex" >&2; exit 1; }
+          done
       - name: Build search index
         # Writes docs-site/pagefind/ (client-side search index + UI), which the
         # header's search bar uses (see docs-site/README.md). --glob "*.html"

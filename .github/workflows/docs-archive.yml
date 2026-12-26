@@ -82,6 +82,7 @@ jobs:
           live_only_pages = [
               "installing.html", "quickstart.html", "browser.html",
               "app.html", "datasets.html",
+              "viewing.html", "analyzing.html",
               "how-to-use.html", "recipes.html",
               "obs-data.html", "qa.html", "about.html",
               "example-report/", "version-history.html",
@@ -115,6 +116,15 @@ jobs:
           # Keep archived snapshots out of search results; the live docs are
           # the canonical version to index.
           sed -i 's#<meta charset="utf-8">#<meta charset="utf-8">\n<meta name="robots" content="noindex, follow">#' "$dest"/*.html
+          # What the live pages tell search engines would contradict that
+          # noindex: the live page's address, the site's Google verification
+          # and its structured data.
+          sed -i \
+            -e '/<link rel="canonical"/d' \
+            -e '/<meta property="og:url"/d' \
+            -e '/<meta name="google-site-verification"/d' \
+            -e '/<script type="application\/ld+json">/,/<\/script>/d' \
+            "$dest"/*.html
 
           echo "changed=true" >> "$GITHUB_OUTPUT"
 

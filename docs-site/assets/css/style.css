@@ -461,15 +461,27 @@ li { margin-bottom: 0.45em; }
 .hero h1 em { font-style: normal; color: var(--teal-200); }
 /* oceanval_wordmark_light.svg is a white/light-teal copy of the brand wordmark, made for this dark hero
    (the canonical dark-on-light oceanval_wordmark.svg, used in the nav/footer, keeps its C2PA manifest untouched). */
-.hero h1.hero-wordmark { margin: 0 auto 1.1rem; max-width: none; text-align: center; }
+.hero h1.hero-title { margin: 0; max-width: none; text-align: center; }
+/* the logo and the tagline are both the page's h1, so it says more than the name */
+.hero-wordmark, .hero-tagline { display: block; }
+.hero-wordmark { margin: 0 auto 1.1rem; }
 .hero-wordmark img { display: block; margin: 0 auto; height: clamp(3.6rem, 10vw, 6.4rem); width: auto; }
 
 .hero-tagline {
   color: var(--teal-200);
+  font-family: var(--font-body);
   font-size: clamp(2.1rem, 3.2vw, 2.5rem);
   font-weight: 600;
+  line-height: 1.6;
   letter-spacing: 0.02em;
   margin: 0 auto 1.1rem;
+}
+
+.hero-intro {
+  color: rgba(255,255,255,0.82);
+  font-size: 1.15rem;
+  max-width: 62ch;
+  margin: 0 auto 1.6rem;
 }
 
 .hero-sub {
@@ -603,6 +615,8 @@ li { margin-bottom: 0.45em; }
   color: var(--teal-600);
   margin-bottom: 1rem;
 }
+
+h2.kicker { font-family: var(--font-body); line-height: 1.6; }
 
 .section-head p { font-size: 1.05rem; }
 

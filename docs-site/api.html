@@ -3,8 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>API Reference — OceanVal</title>
-<meta name="description" content="Function reference for oceanval: add_point_comparison, add_gridded_comparison, matchup, create_recipes, analyze, validate, reset, compare, rebuild and deep_clean.">
+<title>OceanVal Python API reference</title>
+<meta name="description" content="Reference for OceanVal's Python functions, including matchup, validate, analyze, compare, compare_simulations, create_recipes and add_gridded_comparison.">
+<link rel="canonical" href="https://plymouthmarinelaboratory.github.io/OceanVal/api.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="OceanVal">
+<meta property="og:title" content="OceanVal Python API reference">
+<meta property="og:description" content="Reference for OceanVal's Python functions, including matchup, validate, analyze, compare, compare_simulations, create_recipes and add_gridded_comparison.">
+<meta property="og:url" content="https://plymouthmarinelaboratory.github.io/OceanVal/api.html">
+<meta property="og:image" content="https://plymouthmarinelaboratory.github.io/OceanVal/media/oceanval-viewer-demo-poster.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -196,7 +204,7 @@
             <li><code class="param-name">live_validation</code><p>Build an interim validation report, HTML only, as the matchups are made: each matchup&rsquo;s page is added as soon as the matchup is made, and the summary is run again, so the results can be read long before the last matchup is made. <code>True</code> builds it with <a href="#validate"><code>validate</code></a>&rsquo;s defaults; a dict gives <code>validate</code>&rsquo;s report options &mdash; <code>out_dir</code>, <code>lon_lim</code>, <code>lat_lim</code>, <code>subregions</code>, <code>fixed_scale</code>, <code>concise</code>, <code>transect</code>, <code>depth_bins</code>, <code>map_depths</code>, <code>omit</code> and <code>variables</code> (<code>pdf</code>, <code>word</code> and <code>zip</code> are for the full report). Matchups <code>variables</code> leaves out are still made, but have no page in it. It is built in <code>oceanval_interim_report</code> in <code>out_dir</code>, starting at <code>oceanval_report/_build/html/notebooks/summary.html</code>, and <code>matchup</code> waits for it to be finished before returning. Build the full report with <code>validate</code> afterwards, as usual. Default <code>None</code>.</p></li>
             <li><code class="param-name">time_shift</code><p>Number of days to shift every model time by before matching up, e.g. <code>-1</code> for output that dates each time mean at the end of the period it covers (00:00 on 1 February for a January mean): shifted back a day, each mean falls in the period it covers. By default (<code>None</code>) <code>matchup</code> checks whether the times of time means look like the ends of their periods and, if so, asks whether to shift them back a day; with <code>ask=False</code> it only says so, and leaves them as they are. <code>0</code> leaves the times as they are, without checking.</p></li>
             <li><code class="param-name">data_store</code><p>Whether to use your data store: the folder set in the <a href="app.html#data-store">oceanval window&rsquo;s Preferences</a> where the built-in observational data downloaded (WOA23, OC-CCI, NSBC, COBE2, OISST, CoralTemp, OSTIA, NSIDC, GLODAP and ICES) is kept for later matchups, used as the Preferences say. Your own data is never kept in it. By default (<code>None</code>) it is used if one is set; <code>False</code> leaves it out for this run.</p></li>
-            <li><code class="param-name">domain_mask</code><p>Match up only part of the domain: the path of a netCDF file with a single variable at a single time step, 1 in the cells wanted and 0 or missing elsewhere. It is checked before anything is done and copied, as 1 and missing, to <code>oceanval_matchups/domain_mask.nc</code>. Gridded matchups put the model&rsquo;s monthly means on the file&rsquo;s grid by nearest neighbour and keep only the cells of 1; point matchups keep only the locations in a cell of 1. The <a href="app.html#domain-mask">oceanval window</a> asks for it too. Default <code>None</code>, the whole domain.</p></li>
+            <li><code class="param-name">domain_mask</code><p>Match up only part of the domain: the path of a netCDF file with a single variable at a single time step, 1 in the cells wanted and 0 or missing elsewhere. It is checked before anything is done and copied, as 1 and missing, to <code>oceanval_matchups/domain_mask.nc</code>. Gridded matchups put the model&rsquo;s monthly means on the file&rsquo;s grid by nearest neighbour and keep only the cells of 1; point matchups keep only the locations in a cell of 1. The <a href="app.html">oceanval window</a> asks for it too. Default <code>None</code>, the whole domain.</p></li>
           </ul>
         </details>
       </div>

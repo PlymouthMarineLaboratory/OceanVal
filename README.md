@@ -6,15 +6,15 @@
 </p>
 <br clear="left" />
 
-Ocean model analysis and  validation made easy in Python.
+Ocean model validation, analysis and visualization in Python.
 
-To learn more about the package, visit the [OceanVal website](https://PlymouthMarineLaboratory.github.io/OceanVal/). The
+To learn more about the package, visit the [OceanVal website](https://plymouthmarinelaboratory.github.io/OceanVal/).
 
 # Installation 
 
 OceanVal should be used with Python versions 3.10-3.13.
 
-You can install the latest release OceanVal from conda-forge as follows:
+You can install the latest release of OceanVal from conda-forge as follows:
 
 ```sh
 conda install conda-forge::oceanval
@@ -35,7 +35,7 @@ cd oceanval
 ```
 
 
-Second, set up a conda environment. If you want the envionment to called something other than `oceanval`, you can change the name in the oceanval.yml file. 
+Second, set up a conda environment. If you want the environment to be called something other than `oceanval`, you can change the name in the oceanval.yml file. 
 
 ```sh
 conda env create -f oceanval.yml

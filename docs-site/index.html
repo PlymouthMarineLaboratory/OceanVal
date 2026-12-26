@@ -3,8 +3,44 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OceanVal: An ocean model toolkit</title>
-<meta name="description" content="OceanVal matches ocean model output against observational datasets and builds a polished, shareable HTML validation report, from your browser or in Python.">
+<title>OceanVal: ocean model validation and analysis in Python</title>
+<meta name="description" content="OceanVal is a free Python package and browser app that validates ocean model output against observations, and maps, analyzes and compares simulations.">
+<meta name="google-site-verification" content="R-Alh47P1Km0PgbnE4XYEtFYscnuzN1LG69Z3d7zdL0" />
+<link rel="canonical" href="https://plymouthmarinelaboratory.github.io/OceanVal/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="OceanVal">
+<meta property="og:title" content="OceanVal: ocean model validation and analysis in Python">
+<meta property="og:description" content="OceanVal is a free Python package and browser app that validates ocean model output against observations, and maps, analyzes and compares simulations.">
+<meta property="og:url" content="https://plymouthmarinelaboratory.github.io/OceanVal/">
+<meta property="og:image" content="https://plymouthmarinelaboratory.github.io/OceanVal/media/oceanval-viewer-demo-poster.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "OceanVal",
+  "alternateName": "oceanval",
+  "description": "OceanVal is a free Python package and browser app that validates ocean model output against observations, and maps, analyzes and compares simulations.",
+  "url": "https://plymouthmarinelaboratory.github.io/OceanVal/",
+  "codeRepository": "https://github.com/PlymouthMarineLaboratory/OceanVal",
+  "programmingLanguage": "Python",
+  "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+  "author": {
+    "@type": "Person",
+    "name": "Robert J. Wilson",
+    "sameAs": "https://orcid.org/0000-0002-0592-366X"
+  },
+  "sourceOrganization": {
+    "@type": "Organization",
+    "name": "Plymouth Marine Laboratory",
+    "url": "https://pml.ac.uk/"
+  },
+  "sameAs": [
+    "https://pypi.org/project/oceanval/",
+    "https://anaconda.org/conda-forge/oceanval"
+  ]
+}
+</script>
 <link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -70,8 +106,11 @@
 
 <section class="hero">
   <div class="container hero-stack">
-    <h1 class="hero-wordmark"><img src="assets/img/oceanval_wordmark_light.svg" alt="OceanVal"></h1>
-    <p class="hero-tagline">An ocean model toolkit</p>
+    <h1 class="hero-title">
+      <span class="hero-wordmark"><img src="assets/img/oceanval_wordmark_light.svg" alt="OceanVal"></span>
+      <span class="hero-tagline">An ocean model toolkit</span>
+    </h1>
+    <p class="hero-intro">OceanVal is a free, open-source Python package and browser app for visualizing, analyzing and validating ocean model output: NEMO, FVCOM, CMIP-style and any CF-compliant netCDF files.</p>
     <p class="hero-sub hero-pitch" style="margin-bottom: 4.8rem"><strong>Analysis | Visualization | Validation</strong></p>
     <ul class="hero-points">
       <li>
@@ -122,7 +161,7 @@
 <section class="section">
   <div class="container">
     <div class="section-head">
-      <span class="kicker">Visualize simulations</span>
+      <h2 class="kicker">Visualize simulations</h2>
     </div>
     <div class="features-grid">
       <div class="feature-card">
@@ -158,7 +197,7 @@
 <section class="section section-alt">
   <div class="container">
     <div class="section-head">
-      <span class="kicker">Analyze simulations</span>
+      <h2 class="kicker">Analyze simulations</h2>
     </div>
     <div class="features-grid">
       <div class="feature-card">
@@ -184,7 +223,7 @@
       <div class="feature-card">
         <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="18"/><rect x="14" y="3" width="7" height="18"/></svg></div>
         <h3>Compare simulations</h3>
-        <p>See how 2&ndash how compare.</p>
+        <p>See how 2&ndash;5 simulations compare.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></div>
@@ -199,13 +238,13 @@
 <section class="section">
   <div class="container">
     <div class="section-head">
-      <span class="kicker">Validate simulations</span>
+      <h2 class="kicker">Validate simulations</h2>
     </div>
     <div class="features-grid">
       <div class="feature-card">
         <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></div>
         <h3>Fast to first result</h3>
-        <p>Gain insights into your simulation in minutes, with validation reports updated live variable by variable..</p>
+        <p>Gain insights into your simulation in minutes, with validation reports updated live variable by variable.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg></div>
@@ -233,7 +272,7 @@
         <p>Build side-by-side comparison reports for multiple runs</p>
       </div>
     </div>
-    <p style="text-align:center;margin-top:2rem"><a class="btn btn-primary" href="how-to-use.html">Learn about Validate</a></p>
+    <p style="display:flex;flex-wrap:wrap;justify-content:center;gap:0.9rem;margin-top:2rem"><a class="btn btn-primary" href="how-to-use.html">Learn about Validate</a> <a class="btn btn-outline" href="https://plymouthmarinelaboratory.github.io/oceanval_example/index.html" target="_blank" rel="noopener">See an example report</a></p>
   </div>
 </section>
 
