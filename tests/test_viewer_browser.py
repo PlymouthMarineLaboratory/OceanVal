@@ -1043,3 +1043,41 @@ def test_a_panel_opened_in_another_tab_follows_the_first_both_ways(page, simulat
     other.wait_for_selector("#mirror-closed:not([hidden])", timeout=30000)
     assert errors == []
     other.close()
+
+
+def test_the_cross_of_a_plot_goes_back_to_the_choice_of_plots(page, simulation):
+    tab, app = page
+    _open_viewer(tab, simulation)
+    _times_in(tab, app)
+    tab.fill("[data-vw=search]", "chl")
+    tab.keyboard.press("Enter")
+    tab.wait_for_selector("[data-vw=plot-wrap] [class^=bk]", timeout=30000)
+    tab.wait_for_selector("[data-vw=plot-busy][hidden]", state="attached")
+    box = tab.locator("[data-vw=plot-wrap]").bounding_box()
+    tab.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    tab.wait_for_selector("#spot-choices .choice", timeout=30000)
+    # there are several depths and times, so the plots of one say it is the selected one
+    assert tab.inner_text("#spot-choices [data-kind=series]") == "Time series at selected depth"
+    assert tab.inner_text("#spot-choices [data-kind=profile]") == "Depth profile at selected time"
+    tab.click("#spot-choices [data-kind=series]")
+    tab.wait_for_selector("#spot-fig [class^=bk], #spot-fig-b [class^=bk]", timeout=30000)
+    close, card = tab.locator("#spot-close").bounding_box(), tab.locator("#spot-card").bounding_box()
+    # the × is in the top right corner, and there is no other button
+    assert card["x"] + card["width"] - close["x"] - close["width"] < 30 and close["y"] - card["y"] < 30
+    assert tab.get_attribute("#spot-close", "aria-label") == "Back to the choice of plots"
+    tab.click("#spot-close")
+    tab.wait_for_selector("#spot-choices .choice", state="visible")
+    assert tab.is_hidden("#spot-fig") and tab.is_hidden("#spot-count")
+    assert tab.get_attribute("#spot-close", "aria-label") == "Close"
+    # another can be chosen
+    tab.click("#spot-choices [data-kind=seasonal]")
+    tab.wait_for_selector("#spot-fig [class^=bk], #spot-fig-b [class^=bk]", timeout=30000)
+    # the time series at several depths starts with the surface only
+    tab.click("#spot-close")
+    tab.click("#spot-choices [data-kind=depths]")
+    tab.wait_for_selector("#spot-levels li.is-chosen", timeout=30000)
+    assert tab.locator("#spot-levels li.is-chosen").all_text_contents() == ["-1 m"]
+    # the × of the choice of plots closes the pop-out
+    tab.click("#spot-close")
+    tab.click("#spot-close")
+    assert tab.is_hidden("#spot-dialog")

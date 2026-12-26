@@ -1978,7 +1978,6 @@ def extract_variable_mapping(folder, exclude=[], n_check=None):
         random_files.append(ff)
         ds = nc.open_data(ff, checks=False)
         stop = True
-        ds_dict = generate_mapping(ds)
         try:
             ds_dict = generate_mapping(ds)
             stop = False

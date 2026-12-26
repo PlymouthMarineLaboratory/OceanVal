@@ -531,11 +531,11 @@ def test_the_landing_page_has_five_tiles_in_a_browser(browser, app):
     assert len({(tile["width"], tile["height"]) for tile in (analyze, validate, watch, help_)}) == 1
     assert abs(viewer["width"] - analyze["width"]) <= 1
     assert page.inner_text("#home-monitor .choice__title") == "Simulation monitor"
-    # a tile grows 5% and lifts under the pointer, as every tile does
+    # a tile grows 3.2% and lifts under the pointer, as every tile does
     page.hover("#home-monitor")
     page.wait_for_timeout(500)
     grown = page.locator("#home-monitor").bounding_box()
-    assert abs(grown["width"] / tiles[3]["width"] - 1.05) < 0.005
+    assert abs(grown["width"] / tiles[3]["width"] - 1.032) < 0.002
     assert errors == []
 
 

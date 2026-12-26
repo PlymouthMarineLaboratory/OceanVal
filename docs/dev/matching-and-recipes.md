@@ -182,6 +182,9 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
 - `oceanval/create_recipes.py` scans model output directories, maps model variables to
   observational variables via netCDF `long_name` matching, and writes out a matchup script with
   live/commented recipe blocks for built-in datasets (WOA23, NSBC, OCCCI, GLODAP, Hansell, ...).
+  The variables the recipes window lists ("What is the simulation variable name?", and the own data steps' pickers:
+  `_variable_long_names` → `_long_names_in`) are read by `viewer_catalogue.file_variables` (2026-12-24), the reader
+  Analyze uses too: those the viewer lists, so no bounds, `crs` or coordinates (WOA23 gave 18 names; it now gives its nine).
   **`doc` and `poc` ignore the rates named after them**: `_candidate_long_names` drops long_names with a process word (loss,
   uptake, production, release, remineralisation, scavenging, grazing, depth, integrated, ...), and `variable_identify.fitting`
   drops those with flux or per-area units. `poc` finds ERSEM's carbon by `pom`/`particulate organic carbon` and refuses a

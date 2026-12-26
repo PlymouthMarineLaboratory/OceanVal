@@ -21,6 +21,10 @@ To keep things clean, install into a dedicated environment:
    conda create -n oceanval -c conda-forge oceanval
    conda activate oceanval
 
+The ``oceanval`` command needs CDO, which the conda environment provides: run
+it with the ``oceanval`` environment activated. If ``cdo`` is not on the path
+it stops at once and says so.
+
 Development version
 -------------------
 

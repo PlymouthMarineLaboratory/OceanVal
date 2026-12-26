@@ -404,6 +404,51 @@ def open_dataset(path):
         return xr.open_dataset(path, decode_times=False, cache=False, drop_variables=["siglay", "siglev"])
 
 
+def file_variables(path):
+    """The variables of one file, {name: {"long_name", "units", "levels"}},
+    as the viewer lists them (describe_variables: no bounds, crs or other
+    scalars, coordinates, a mesh's longitudes, latitudes and connectivity,
+    or text), or, for a file xarray cannot open, as CDO lists them
+    (nctoolkit's contents). None if neither can read it. The one reading of a
+    file's variables that Analyze, Compare simulations, the monitor and the
+    recipes window (validate) all use. The caller holds LOCK."""
+    import gc
+
+    try:
+        read = file_times.file_times(path)
+        times = [axis.get("dims") or [] for axis in (read, *read.get("others", ()))]
+        with open_dataset(path) as ds:
+            return {
+                str(name): {"long_name": about["long_name"], "units": about["units"], "levels": int(about["levels"])}
+                for name, about in describe_variables(ds, times).items()
+            }
+    except Exception:  # noqa: BLE001 - CDO is asked instead
+        pass
+    try:
+        import warnings
+
+        import pandas as pd
+
+        from oceanval.quiet_nc import nc
+
+        with warnings.catch_warnings(record=True):
+            contents = nc.open_data(path, checks=False).contents
+        return {
+            str(row.variable): {
+                "long_name": "" if pd.isna(row.long_name) else str(row.long_name),
+                "units": "" if pd.isna(row.unit) else str(row.unit),
+                "levels": int(row.nlevels),
+            }
+            for row in contents.itertuples()
+        }
+    except Exception:  # noqa: BLE001 - a file neither can read
+        return None
+    finally:
+        # nctoolkit's contents leaves the file open until it is collected, which
+        # stops its folder being removed on NFS
+        gc.collect()
+
+
 # ---- the scan ----
 
 def _read_times(paths, report, stopped, cores=None, read=None, reading=None):

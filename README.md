@@ -55,6 +55,8 @@ Now, install the package.
 pip install .
 ```
 
+The `oceanval` command needs CDO, which the conda environment provides: run it with the `oceanval` environment activated. If `cdo` is not on the path it stops at once and says so.
+
 Alternatively, install the conda environment and package using the following commands:
 
 ```sh

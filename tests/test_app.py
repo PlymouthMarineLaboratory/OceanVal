@@ -654,8 +654,20 @@ class TestChildProcess:
         assert "file:///run/report.html" in capsys.readouterr().out
 
 
+def test_the_command_stops_with_a_message_when_cdo_is_not_installed(monkeypatch):
+    # nothing is started before the check: a window opened here would be a failure too
+    monkeypatch.setattr(app_module.shutil, "which", lambda name: None if name == "cdo" else "/bin/" + name)
+    monkeypatch.setattr(app_module.App, "__init__", lambda *args, **kwargs: pytest.fail("the app was started"))
+
+    with pytest.raises(SystemExit) as stopped:
+        app_module.main([])
+
+    assert stopped.value.code == app_module.NO_CDO
+    assert "no `cdo` on the path" in stopped.value.code
+
+
 class TestRemoteAccess:
-    SSH = ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY")
+    SSH =("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY")
 
     def _remote(self, monkeypatch, over_ssh):
         for name in self.SSH:

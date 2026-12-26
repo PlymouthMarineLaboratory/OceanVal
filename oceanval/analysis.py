@@ -436,8 +436,8 @@ def looks_like_fvcom(path):
 
 def _variables_of(path):
     """The variables of one file, {name: {"long_name", "units", "levels"}},
-    as CDO reads them (so not coordinates or bounds), or as xarray reads its
-    data variables if CDO cannot read it, None if neither can, and whether
+    as the viewer lists them (oceanval.viewer_catalogue.file_variables: no
+    coordinates, bounds or crs), None if it cannot be read, and whether
     it is raw FVCOM output (see looks_like_fvcom), whose variables are those
     on its mesh (see oceanval.fvcom.variables), as (variables, fvcom)."""
     with _FILE_READ_LOCK:
@@ -456,40 +456,11 @@ def _variables_of(path):
 
 
 def _read_variables_of(path):
-    found = None
-    try:
-        with warnings.catch_warnings(record=True):
-            contents = nc.open_data(path, checks=False).contents
-        found = {
-            str(row.variable): {
-                "long_name": "" if pd.isna(row.long_name) else str(row.long_name),
-                "units": "" if pd.isna(row.unit) else str(row.unit),
-                "levels": int(row.nlevels),
-            }
-            for row in contents.itertuples()
-        }
-    except Exception:
-        try:
-            with xr.open_dataset(path, decode_times=False) as ds:
-                found = {}
-                for name, variable in ds.data_vars.items():
-                    vertical = [
-                        size
-                        for dim, size in zip(variable.dims, variable.shape)
-                        if any(word in dim.lower() for word in ("depth", "lev", "sig", "s_rho", "z"))
-                        and "time" not in dim.lower()
-                    ]
-                    found[str(name)] = {
-                        "long_name": str(variable.attrs.get("long_name", "")),
-                        "units": str(variable.attrs.get("units", "")),
-                        "levels": int(vertical[0]) if vertical else 1,
-                    }
-        except Exception:
-            found = None
-    # nctoolkit's contents leaves the file open until it is collected, which
-    # stops its folder being removed on NFS
-    gc.collect()
-    return found
+    """The variables of one file, as every page lists them (see
+    oceanval.viewer_catalogue.file_variables). The caller holds the lock."""
+    from oceanval import viewer_catalogue
+
+    return viewer_catalogue.file_variables(path)
 
 
 def streams(sim_dir, n_dirs_down, exclude=None, require=None, progress=None, stopped=None, paths=None):

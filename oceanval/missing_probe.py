@@ -16,7 +16,7 @@ MOST_FILES = 10
 # the share of the cells that must hold the same value in every file for it to
 # be offered
 LEAST_SHARE = 0.01
-# the vertical dimensions are found by their names, as analysis._variables_of
+# the vertical dimensions are found by their names
 _VERTICAL = ("depth", "lev", "sig", "s_rho", "z")
 # the horizontal dimension of an unstructured grid: FVCOM's nodes and elements
 _UNSTRUCTURED = ("node", "nele")

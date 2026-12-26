@@ -101,7 +101,7 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
     matching-and-recipes.md, "The model's times"): a change to what `file_times` gives changes validation's dates.
 - **Plots of a location** (2026-12-24, the user's design): a click on a map opens `#spot-dialog`, a pop-out with the plots of the cell under the
   pointer. **The exact cell is read, never a regridded one or the nearest** (the user's rule), and only it. If several plots are possible it asks
-  which; one opens by itself; with none it gives the value; no data is a toast. The ring on the map goes when the pop-out closes (`clearMark`). Five modules, each small and with one job:
+  which (the × of a plot goes back to asking, `leaveSpotView`/`otherSpotPlots`, and the × there closes the pop-out; Escape and a click outside close it from anywhere); one opens by itself; with none it gives the value; no data is a toast. The ring on the map goes when the pop-out closes (`clearMark`). Five modules, each small and with one job:
   - `viewer_cells.py`: which cell a point of the map is. One class for each way `viewer_plots` draws (`AxisCells`, `QuadCells`, `RasterCells`,
     `MeshCells`), each undoing the drawing with no search and no file opened; `axes` says what the drawing's axes are ("lonlat", "metres" or
     None), which also decides the coastline. What is slow to work out of a grid is kept by `viewer_grid.kept_for`. `draw_map` returns it beside the item (`map_plot` is the old

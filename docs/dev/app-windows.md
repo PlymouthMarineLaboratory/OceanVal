@@ -4,6 +4,10 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
 
 ### The `oceanval` command and its browser windows
 
+- **No CDO, no window** (the user's rule, 2026-12-24): `main()` stops with `NO_CDO` (`sys.exit`, status 1) when `shutil.which("cdo")`
+  finds none, after the arguments are read (so `--help` works) and before anything starts. Without CDO nctoolkit gives every
+  file an empty variable list, so a matchup failed at "Identifying files that meet criteria" with no reason given.
+  `tests/test_app.py::test_the_command_stops_with_a_message_when_cdo_is_not_installed`.
 - `oceanval/app.py` is the `oceanval`/`OceanVal` console script (also `python -m oceanval`; `setup.py` defines
   `OceanVal` only where file names are case sensitive, as on macOS/Windows the two are one file and pip
   failed to upgrade over them): a

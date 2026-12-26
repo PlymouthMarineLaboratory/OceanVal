@@ -27,8 +27,8 @@
     cursor: pointer;
     transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
   }
-  /* hovering grows a tile by 5% (scale 1.05); the 2px lift stays */
-  .choice:hover { border-color: var(--teal-200); box-shadow: var(--shadow-lg); transform: translateY(-2px) scale(1.05); }
+  /* hovering grows a tile by 3.2% (scale 1.032) and lifts it 2px */
+  .choice:hover { border-color: var(--teal-200); box-shadow: var(--shadow-lg); transform: translateY(-2px) scale(1.032); }
   /* DARK ONLY: the outline a hovered tile shows is twice as thick (the user's request, 2026-12-24): a 1px ring outside the
      1px border, in the same colour, so nothing inside the tile moves */
   html[data-theme="dark"] .choice:hover { box-shadow: 0 0 0 1px var(--teal-200), var(--shadow-lg); }
@@ -1132,6 +1132,11 @@
   .spot__nav:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
   .spot__count { flex: none; align-self: flex-start; color: var(--muted); font-size: 13px; font-weight: 700; line-height: 24px; white-space: nowrap; }
   .spot .picker__head { flex-wrap: nowrap; }
+  /* the × takes the corner, the title the rest */
+  .spot__close { align-self: flex-start; margin: -2px -8px 0 0; }
+  .spot__count + .spot__close { margin-left: 4px; }
+  .spot .picker__head > div:first-child { flex: 1; min-width: 0; }
+  .picker__card.spot { padding-bottom: 18px; }
   .spot__time { display: flex; align-items: center; gap: 8px; }
   .spot__time span { min-width: 84px; color: var(--ink); font: 13px/1.4 var(--font-mono); text-align: center; }
   .spot__level { display: flex; align-items: center; gap: 10px; }
@@ -1146,7 +1151,6 @@
   .spot__choices .choice__icon { margin-bottom: 2px; }
   .spot__choices .choice__icon svg { width: 24px; height: 24px; }
   .spot__choices .choice__title { font-size: 16px; }
-  .spot__choices .choice__text { font-size: 13px; }
   .choice__icon[data-icon="spot-monthyear"] { color: var(--icon-orange); }
   .choice__icon[data-icon="spot-profile"] { color: var(--icon-cyan); }
   .choice__icon[data-icon="spot-meanprofile"] { color: var(--icon-violet); }
@@ -1596,7 +1600,7 @@
     box-shadow: var(--shadow-sm); cursor: pointer;
     transition: border-color 0.15s, background-color 0.15s, transform 0.15s;
   }
-  .section-card:hover { transform: translateY(-2px) scale(1.05); border-color: var(--line-strong); }
+  .section-card:hover { transform: translateY(-2px) scale(1.032); border-color: var(--line-strong); }
   .section-card.is-ticked { border-color: var(--teal-500); background: var(--row-grey); }
   .section-card .tick { flex: none; }
   .section-card__body { display: grid; gap: 8px; min-width: 0; flex: 1; }
@@ -3506,6 +3510,7 @@
         <p class="example-where" id="spot-where"></p>
       </div>
       <span class="spot__count" id="spot-count" hidden></span>
+      <button type="button" class="server-trouble__close spot__close" id="spot-close" aria-label="Close" title="Close (Esc)"></button>
     </div>
     <p class="spot__ask">Which plot do you want?</p>
     <div class="spot__choices" id="spot-choices" data-in="choices"></div>
@@ -3545,9 +3550,6 @@
       </div>
       <p class="spot__note" id="spot-note" hidden></p>
       <p class="vw-error" id="spot-error" role="alert" hidden></p>
-    </div>
-    <div class="picker__foot">
-      <button type="button" class="btn btn--primary" id="spot-close">Close</button>
     </div>
   </div>
   <button type="button" class="spot__nav" id="spot-next" aria-label="Next plot" title="Next (&rarr;)" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -5531,7 +5533,7 @@
       const picture = { series: "chart", seasonal: "seasonal" }[plot.kind] || `spot-${plot.kind}`;
       return el("button", { type: "button", class: "choice", "data-kind": plot.kind, onclick: () => showSpotPlot(plot.kind) },
         el("span", { class: "choice__icon", "data-icon": picture, "aria-hidden": "true", html: PICTURES[picture] }),
-        el("span", { class: "choice__title", text: plot.title }), el("span", { class: "choice__text", text: plot.text }));
+        el("span", { class: "choice__title", text: plot.title }));
     }));
     focusSpot();
     askSpotAgain();
@@ -5562,6 +5564,10 @@
   function renderSpotPlace() {
     const { plots } = spot.found, at = plots.findIndex((plot) => plot.kind === spot.kind);
     for (const id of ["spot-prev", "spot-next", "spot-count"]) $(id).hidden = at < 0 || plots.length < 2;
+    // the × of a plot with others goes back to the choice of them
+    const back = at >= 0 && plots.length > 1;
+    $("spot-close").setAttribute("aria-label", back ? "Back to the choice of plots" : "Close");
+    $("spot-close").title = back ? "Back to the choice of plots" : "Close (Esc)";
     $("spot-count").textContent = `${at + 1} of ${plots.length}`;
     $("spot-prev").disabled = at === 0;
     $("spot-next").disabled = at === plots.length - 1;
@@ -5571,6 +5577,20 @@
   function nextSpotPlot(by) {
     const { plots } = spot.found, to = plots[plots.findIndex((plot) => plot.kind === spot.kind) + by];
     if (spot.kind !== null && to) showSpotPlot(to.kind);
+  }
+
+  // the ×: from a plot with others, back to the choice of them; otherwise the pop-out closes
+  function leaveSpotView() {
+    if (spot.kind !== null && spot.found.plots.length > 1) otherSpotPlots();
+    else closeSpot();
+  }
+
+  // back from a plot to the choice of plots: what is still being read of the one shown is not
+  function otherSpotPlots() {
+    clearSpot();
+    post("api/viewer/point/close", { viewer: spot.panel.number, page: pageId });
+    spot.kind = null;
+    showSpotChoices();
   }
 
   // a button that is greyed as it is pressed, or goes, would leave the keyboard outside the pop-out
@@ -5829,7 +5849,7 @@
   $("spot-earlier").addEventListener("click", () => moveSpotTime(-1));
   $("spot-later").addEventListener("click", () => moveSpotTime(1));
   $("spot-level").addEventListener("change", () => { spot.level = Number($("spot-level").value); followSpot(); });
-  $("spot-close").addEventListener("click", closeSpot);
+  $("spot-close").addEventListener("click", leaveSpotView);
   $("spot-dialog").addEventListener("click", (event) => {
     if (event.target === $("spot-dialog") && performance.now() - spot.opened > SPOT_DOUBLE) closeSpot();
   });

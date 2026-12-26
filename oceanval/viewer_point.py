@@ -39,18 +39,16 @@ from oceanval.netcdf_lock import LOCK
 from oceanval.transects import format_lat, format_lon
 from oceanval.unit_display import _SUPERSCRIPT
 
-# the most depths of a plot of several, which are told apart by their colours, and how many it starts with
+# the most depths of a plot of several, which are told apart by their colours
 DEPTHS_MOST = 8
-DEPTHS_FIRST = 5
 
 
 class Plot(NamedTuple):
-    """A plot there can be: what it is called, and what is said under that (the pop-out can move to other times and depths,
-    so none is named); the times ("one" or "all") and the depths ("one", "some" or "all") it is of; whether it compares
-    years; and whether it has a colour bar."""
+    """A plot there can be: what it is called (the pop-out can move to other times and depths, so none is named); the
+    times ("one" or "all") and the depths ("one", "some" or "all") it is of; whether it compares years; and whether it
+    has a colour bar."""
 
     title: str
-    text: str
     times: str
     depths: str
     yearly: bool = False
@@ -59,18 +57,28 @@ class Plot(NamedTuple):
 
 # the plots, in the order they are offered
 PLOTS = {
-    "series": Plot("Time series", "Every value through time", "all", "one"),
-    "seasonal": Plot(
-        "Seasonal cycle", "The average of each month, with the range of the years shaded", "all", "one", yearly=True,
-    ),
-    "monthyear": Plot(
-        "Month by year", "Every month of every year, as a heatmap", "all", "one", yearly=True, coloured=True,
-    ),
-    "profile": Plot("Depth profile", "The value at each depth at one time", "one", "all"),
-    "meanprofile": Plot("Mean depth profile", "The average at each depth, with the lowest and highest shaded", "all", "all"),
-    "depths": Plot("Time series at several depths", f"Every value through time at up to {DEPTHS_MOST} depths", "all", "some"),
-    "section": Plot("Depth and time", "Every depth through time, as a heatmap", "all", "all", coloured=True),
+    "series": Plot("Time series", "all", "one"),
+    "seasonal": Plot("Seasonal cycle", "all", "one", yearly=True),
+    "monthyear": Plot("Month by year", "all", "one", yearly=True, coloured=True),
+    "profile": Plot("Depth profile", "one", "all"),
+    "meanprofile": Plot("Mean depth profile", "all", "all"),
+    "depths": Plot("Time series at several depths", "all", "some"),
+    "section": Plot("Depth and time", "all", "all", coloured=True),
 }
+
+
+def offered(kinds):
+    """The plots of these kinds (CellData.plots), each a dict of its "kind" and what a Plot has. A plot of the one depth or
+    time says that it is the selected one where the cell has others, which is where the plot of them all is offered too."""
+    selected = {"series": ("depths", "depth"), "profile": ("meanprofile", "time")}
+    found = [{"kind": kind, **PLOTS[kind]._asdict()} for kind in kinds]
+    for plot in found:
+        other, what = selected.get(plot["kind"], (None, None))
+        if other in kinds:
+            plot["title"] += f" at selected {what}"
+    return found
+
+
 # a cell blank at the time shown is looked at at up to this many others, for at most this long, before it is said to
 # have no data
 OTHER_TIMES = 12
@@ -570,13 +578,10 @@ class CellData:
         above = values[values > 0]
         return float(values.min()), float(values.max()), float(above.min()) if len(above) else None
 
-    def first_depths(self, level):
-        """The depths a plot of some starts with: a few spread over those with data, the one shown among them."""
+    def first_depths(self):
+        """The depth a plot of some starts with: the surface, or the level with data nearest it."""
         low, high = self.depths
-        chosen = np.unique(np.linspace(low, high, min(DEPTHS_FIRST, high - low + 1)).round().astype("int64"))
-        if low <= level <= high:
-            chosen[np.abs(chosen - level).argmin()] = level
-        return tuple(int(level) for level in chosen)
+        return (int(min(max(self.about.get("surface_level") or 0, low), high)),)
 
     def levels(self, want):
         """The depths a plot is of, or None until the depths with data have been looked for."""
@@ -588,7 +593,7 @@ class CellData:
         if self.depths is None:
             return None
         if depths == "some":
-            return list(self.first_depths(want.level))
+            return list(self.first_depths())
         return list(range(self.depths[0], self.depths[1] + 1))
 
     # ---- how far a plot has got, and what is left of it ----

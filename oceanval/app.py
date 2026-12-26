@@ -6784,6 +6784,14 @@ class _Handler(recipes_gui._Handler):
                 page.finish()
 
 
+# what the oceanval command says, and stops, when CDO is not installed
+NO_CDO = (
+    "OceanVal needs CDO, which is not installed here (no `cdo` on the path), so it cannot read any netCDF files. "
+    "Run oceanval from the conda environment made from oceanval.yml (`conda activate oceanval`), "
+    "or install CDO (`conda install -c conda-forge cdo`)."
+)
+
+
 def main(argv=None):
     """The oceanval command."""
     # OCEANVAL_TRACE_SEMAPHORES: where to record what made each semaphore, to
@@ -6816,6 +6824,9 @@ def main(argv=None):
         "opens one anyway)",
     )
     arguments = parser.parse_args(argv)
+    # every file is read and worked on by CDO: without it nothing could be read, and a run would fail later and less clearly
+    if shutil.which("cdo") is None:
+        sys.exit(NO_CDO)
     if arguments.no_browser:
         # the run's own process (reports it opens) reads it too
         os.environ["OCEANVAL_BROWSER"] = "0"

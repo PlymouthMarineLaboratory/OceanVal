@@ -840,7 +840,7 @@ class ViewerSteps:
             "ok": True, "found": True, "cell": cell, "mark": mark,
             "place": viewer_point.place_text(cells, cell, *mark),
             "title": about["long_name"] or about["name"], "units": about["units"],
-            "plots": [{"kind": kind, **viewer_point.PLOTS[kind]._asdict()} for kind in data.plots(want)],
+            "plots": viewer_point.offered(data.plots(want)),
             "value": viewer_point.value_text(look.value, about["units"]),
             "depths_most": viewer_point.DEPTHS_MOST, "pending": pending,
         }

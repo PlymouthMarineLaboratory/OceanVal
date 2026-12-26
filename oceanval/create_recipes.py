@@ -2040,26 +2040,16 @@ def _variable_long_names(simdir, ndown, exclude=None, require=None, paths=None):
 
 
 def _long_names_in(path):
-    """{variable: long_name} of one file, or None if neither xarray nor nctoolkit
-    can read it. The caller holds oceanval.netcdf_lock.LOCK."""
-    # xarray rather than nctoolkit: CDO skips variables on grids it does
-    # not support (e.g. raw FVCOM salinity), which would then be refused
-    try:
-        with xr.open_dataset(path, decode_times=False, decode_cf=False) as ds:
-            return {
-                str(name): str(variable.attrs.get("long_name", ""))
-                for name, variable in ds.variables.items()
-            }
-    except Exception:
-        pass
-    try:
-        contents = nc.open_data(path, checks=False).contents
-        return {
-            str(name): "" if str(long_name) == "nan" else str(long_name)
-            for name, long_name in zip(contents.variable, contents.long_name)
-        }
-    except Exception:
-        return None
+    """{variable: long_name} of one file, as every page lists its variables
+    (see oceanval.viewer_catalogue.file_variables: no coordinates, bounds or
+    crs; xarray first, as CDO skips variables on grids it does not support,
+    e.g. raw FVCOM salinity), or None if it cannot be read. The caller holds
+    oceanval.netcdf_lock.LOCK."""
+    # imported here: viewer_catalogue imports this module
+    from oceanval import viewer_catalogue
+
+    found = viewer_catalogue.file_variables(path)
+    return None if found is None else {name: about["long_name"] for name, about in found.items()}
 
 
 def _available_variables(simdir, ndown, exclude=None, require=None):

@@ -118,6 +118,11 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   has CDO write one level of one time step of one variable first and opens only that, `analysis.peak` reads a band of rows at a time,
   `analysis_series.station_values` a year of times at a time; `tests/test_sim_compare.py::TestSameGridIsLookedAtLightly`
   fails if a data variable is read).
+- **The variables of a stream** (`analysis._variables_of`, which Analyze, Compare simulations, the monitor and the bank's
+  "Number of variables" all use) are read by `viewer_catalogue.file_variables` (2026-12-24), the one reader the recipes
+  window (validate) uses too: those the viewer lists (`describe_variables`: no bounds, `crs`, coordinates or mesh tables),
+  CDO's `contents` only for a file xarray cannot open. Never xarray's raw `data_vars`, which gave WOA23's `crs`,
+  `lat_bnds`, `lon_bnds`, `depth_bnds` and `climatology_bounds` as variables.
 - **Raw FVCOM output in Analyze** (the user's design, 2026-11-13: nctoolkit 1.4.0's `open_fvcom`): `analysis.streams` marks a stream
   `"fvcom"` (`fvcom.is_fvcom`; `_variables_of` → `fvcom.variables`, from the header: the variables on `node`/`nele`, not
   `viewer_mesh.MESH_VARIABLES`), `locate_rows` sets `row["fvcom"]`, reads its times with `index_times(fvcom=True)`, and refuses parts on the

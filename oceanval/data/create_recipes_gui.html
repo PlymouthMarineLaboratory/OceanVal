@@ -35,7 +35,7 @@
   tbody tr:last-child td { border-bottom: 0; }
   tbody tr { transition: background-color 0.15s, transform 0.15s; }
   tbody tr:hover { background: var(--row-grey); }
-  /* hovering a variable's row grows it by 1% and lifts it 2px (the user's rule, 2026-11-13; a tile grows 5%)
+  /* hovering a variable's row grows it by 1% and lifts it 2px (the user's rule, 2026-11-13; a tile grows 3.2%)
      (the user's rule, 2026-11-13); the row saying there are no datasets stays put */
   #rows-gridded tr:hover:not(:has(> td.none)), #rows-point tr:hover:not(:has(> td.none)) { position: relative; transform: translateY(-2px) scale(1.01); }
   /* a row with an open i pop-out is lifted above the rows below it, so the pop-out is not painted under their i buttons
