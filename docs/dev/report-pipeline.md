@@ -231,7 +231,8 @@ concise or detailed, with no option. It is **not a notebook**, so PDF and Word, 
   little-endian numbers (`packed`; `unpack` in the script). `bokeh.min.js` and `bokeh-gl.min.js` are copied there from the bokeh
   installed, which also made the `json_item`s, so the versions always match. `_zip_offline_report` takes the folder.
 - **What a click shows** is worked out in Python (`_view`): `PROFILE` (some time has two or more depths), `SERIES` (several times,
-  never more than one depth at once) or `VALUE` (written below the map, no pop-out). A location is lon/lat to `PLACES` (4) decimals.
+  never more than one depth at once) or `VALUE` (nothing to plot: a click does nothing). Nothing is written below the map
+  (the user's choice, 2026-12-26: it was not useful). A location is lon/lat to `PLACES` (4) decimals.
 - **Months**: `views` gives that for all months and, if there is more than one, for each **calendar** month, whatever the year; what a
   click shows can differ between them. The colour scale (`bias_span`) is one for all of them. The page keeps each matchup's month.
 - **Stratification** has measures, not depths: the pop-out is the cast's temperature from `_profiles.csv.gz`, with its measures in a

@@ -107,7 +107,7 @@ window.OceanValMap = (function () {
     if (what === "place") return place(data, seen.location[i]);
     if (what === "bias") return measured(seen.bias[i], data.units);
     if (what === "counts") return found(data, seen, i);
-    return seen.kind[i] === PROFILE ? "values against depth" : seen.kind[i] === SERIES ? "values against time" : "its values";
+    return seen.kind[i] === PROFILE ? "values against depth" : seen.kind[i] === SERIES ? "values against time" : "no plot (one value)";
   }
 
   // a value's tooltip in the pop-out
@@ -180,7 +180,6 @@ window.OceanValMap = (function () {
 
   function unpick() {
     if (map) model(map, "mm-picked").data = { lon: [], lat: [] };
-    $("ov-map-values").replaceChildren(element("p", { class: "ov-map-hint" }, "Click a point on the map to see its values."));
   }
 
   function monthList(id) {
@@ -193,11 +192,11 @@ window.OceanValMap = (function () {
     $("ov-map-months").value = months[id];
   }
 
-  // The map's box is as tall as its distances need, but never more than the window shows with the values of
-  // a location under it (VALUES). BESIDE and BELOW are what the axes, the colour bar and the tools take of it.
-  var BESIDE = 170, BELOW = 40, VALUES = 110;
+  // The map's box is as tall as its distances need, but never more than the window shows with the report's
+  // wordmark clear of it under it (CLEAR). BESIDE and BELOW are what the axes, the colour bar and the tools take of it.
+  var BESIDE = 170, BELOW = 40, CLEAR = 110;
   function size(data) {
-    var box = $("ov-map-figure"), room = window.innerHeight - box.getBoundingClientRect().top - window.scrollY - VALUES;
+    var box = $("ov-map-figure"), room = window.innerHeight - box.getBoundingClientRect().top - window.scrollY - CLEAR;
     box.style.height = Math.round(Math.max(300, Math.min((box.clientWidth - BESIDE) * data.aspect + BELOW, room))) + "px";
   }
 
@@ -283,11 +282,12 @@ window.OceanValMap = (function () {
 
   async function select(i) {
     var id = shown, month = months[id], data = indexes[id], seen = view(), location = seen.location[i], turn = asked;
+    // one depth and one time: there is nothing to plot
+    if (seen.kind[i] === VALUE) return;
     model(map, "mm-picked").data = { lon: [data.lon[location]], lat: [data.lat[location]] };
     var name = id + "_" + String(data.file[location]).padStart(4, "0");
     if (!files[id + "_" + data.file[location]]) {
-      $("ov-map-values").replaceChildren(element("p", { class: "ov-map-hint" }, "Reading its values",
-        element("span", { class: "ov-map-spinner" })));
+      busy("Reading its values");
       try {
         await load(name);
       } catch (error) {
@@ -295,11 +295,11 @@ window.OceanValMap = (function () {
         return;
       }
     }
-    // another matchup or month was picked meanwhile
-    if (turn !== asked || id !== shown || month !== months[id]) return;
-    var values = rowsOf(id, location);
-    write(data, seen, i, values);
-    if (seen.kind[i] !== VALUE) await popOut(id, data, seen, i, values);
+    // another matchup was picked meanwhile, which says itself what it is doing
+    if (turn !== asked || id !== shown) return;
+    busy(null);
+    if (month !== months[id]) return;
+    await popOut(id, data, seen, i, rowsOf(id, location));
   }
 
   function element(tag, attributes) {
@@ -307,23 +307,6 @@ window.OceanValMap = (function () {
     Object.keys(attributes || {}).forEach(function (key) { node.setAttribute(key, attributes[key]); });
     for (var i = 2; i < arguments.length; i++) node.append(arguments[i]);
     return node;
-  }
-
-  // below the map: the values themselves, or what there is of a location with a pop-out
-  function write(data, seen, i, values) {
-    var lines = [["Location", place(data, seen.location[i])]];
-    if (seen.kind[i] === VALUE) {
-      var when = data.times.label[values.time[0]];
-      if (when) lines.push(["Date", when]);
-      if (data.hasDepth) lines.push(["Depth", measured(values.depth[0], "m")]);
-      lines.push(["Model", measured(values.model[0], data.units)], ["Observation", measured(values.observation[0], data.units)],
-        ["Bias", measured(values.model[0] - values.observation[0], data.units)]);
-    } else {
-      lines.push(["Matched up", found(data, seen, i)], [data.bias, measured(seen.bias[i], data.units)]);
-    }
-    var list = element("dl");
-    lines.forEach(function (line) { list.append(element("div", {}, element("dt", {}, line[0]), element("dd", {}, line[1]))); });
-    $("ov-map-values").replaceChildren(element("h2", {}, data.name), list);
   }
 
   // ---- the pop-out ----

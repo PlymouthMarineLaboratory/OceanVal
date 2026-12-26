@@ -3,7 +3,7 @@ variable and source of point observations, with an interactive map of where
 the model and the observations were matched up.
 
 A row of buttons picks the matchup shown. Its locations are coloured by their
-mean bias (model minus observation), and a click on one shows what was matched
+mean bias (model minus observation), and a click on one plots what was matched
 there (the user's choices, 2026-12-26):
 
     PROFILE  some time has two or more depths: a pop-out of the model and the
@@ -11,8 +11,8 @@ there (the user's choices, 2026-12-26):
              keys) and a list to go through the times
     SERIES   several times, but never more than one depth at once: a pop-out
              of the model and the observations against time
-    VALUE    one depth and one time: no pop-out, the values are written below
-             the map
+    VALUE    one depth and one time: there is nothing to plot, and a click does
+             nothing
 
 If the matchup has more than one calendar month, a drop-down at the top picks
 the month looked at (the user's wish, 2026-12-26), or all of them, as it starts;
@@ -381,7 +381,7 @@ def map_figure(locations, bias, bar_title):
         "lon", "lat", source=source, size=_point_size(len(locations)), fill_color={"field": "bias", "transform": mapper},
         line_color="#203047", line_width=0.7, line_alpha=0.65,
     )
-    # the location whose values are shown
+    # the location clicked
     picked = ColumnDataSource({"lon": [], "lat": []}, name="mm-picked")
     plot.scatter("lon", "lat", source=picked, size=_point_size(len(locations)) + 9, fill_color=None, line_color="#0b0b0b",
                  line_width=2.5)
@@ -664,13 +664,12 @@ def page(entries):
 </head><body><main class="ov-map-page" data-folder="{DATA_FOLDER}">
 <h1>{TITLE}</h1>
 <p class="ov-map-lede">Each point is a location where the model and point observations were matched up, coloured by the mean model bias
-(model minus observation). Click a point to see the values matched up there.</p>
+(model minus observation). Click a point with more than one depth or time to plot its values.</p>
 <div class="ov-map-picks" role="group" aria-label="Variable and source">{buttons}</div>
 <label class="ov-map-month" id="ov-map-month" hidden>Month <select id="ov-map-months"></select></label>
 <p class="ov-map-about" id="ov-map-about" aria-live="polite"></p>
 <div class="ov-map-box" id="ov-map-box" tabindex="-1"><div class="ov-map-figure" id="ov-map-figure"></div>
 <div class="ov-map-busy" id="ov-map-busy" role="status"><span class="ov-map-spinner"></span><span id="ov-map-busy-text">Reading the matchups</span></div></div>
-<section class="ov-map-values" id="ov-map-values" aria-live="polite"></section>
 </main>
 <div class="ov-dialog" id="ov-map-dialog" role="dialog" aria-modal="true" aria-labelledby="ov-map-dialog-title" hidden>
 <button type="button" class="ov-dialog__nav ov-dialog__nav--prev" id="ov-map-prev" aria-label="Previous time" title="Previous time (←)">{chevron.format("M15 5l-7 7 7 7")}</button>

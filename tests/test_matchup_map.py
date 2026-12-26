@@ -393,23 +393,17 @@ def test_a_profile_is_stepped_through_its_times(opened):
     assert page.is_hidden("#ov-map-time") and page.is_hidden("#ov-map-next")
 
 
-def test_a_series_pops_out_and_a_single_value_is_written(opened):
+def test_a_series_pops_out_and_a_single_value_does_nothing(opened):
     page = opened
     ready(page, "m01")
     # by variable: nitrate at the surface comes first
     assert state(page)["kinds"] == [SERIES, VALUE]
+    assert page.evaluate("OceanValMap.about(1, 'click')") == "no plot (one value)"
     click(page, 1)
-    page.wait_for_selector("#ov-map-values dd")
-    assert page.is_hidden("#ov-map-dialog")
-    values = page.inner_text("#ov-map-values").split("\n")
-    assert [x for x in values if x] == [
-        "Nitrate concentration", "Location", "55°N, 2°E", "Date", "August 2001", "Model", "1.5 mmol m⁻³",
-        "Observation", "2 mmol m⁻³", "Bias", "−0.5 mmol m⁻³",
-    ]
-    # below the map, from its left edge, and in the window without scrolling
-    chart, below = page.locator("#ov-map-figure").bounding_box(), page.locator("#ov-map-values").bounding_box()
-    assert below["y"] >= chart["y"] + chart["height"] and below["x"] == pytest.approx(chart["x"], abs=1)
-    assert page.evaluate("window.scrollY") == 0 and below["y"] + below["height"] <= 900
+    page.wait_for_timeout(400)
+    assert page.is_hidden("#ov-map-dialog") and state(page)["drawn"] is None
+    # nothing is written below the map
+    assert page.locator("main").inner_text().strip().endswith("2001")
     # at once after the last click, which Bokeh takes for a double one
     click(page, 0)
     assert pop_out(page)["model"] == [6.0, 0.5]
@@ -433,12 +427,12 @@ def test_the_month_is_chosen_for_each_matchup(opened):
     ready(page, "m01")
     assert page.locator("#ov-map-months option").all_inner_texts() == ["All months", "February", "August"]
     page.select_option("#ov-map-months", "8")
-    # August alone: the place of two months now has one value, which is written
+    # August alone: the place of two months now has one value
     assert state(page)["kinds"] == [VALUE, VALUE]
     assert page.inner_text("#ov-map-about") == "2 locations, 2 matchups at the surface, 2001"
     click(page, 0)
-    page.wait_for_selector("#ov-map-values dd")
-    assert "August 2001" in page.inner_text("#ov-map-values") and page.is_hidden("#ov-map-dialog")
+    page.wait_for_timeout(400)
+    assert page.is_hidden("#ov-map-dialog")
     # another matchup starts at all of its own months
     page.get_by_role("button", name="Temperature (ICES, all depths)").click()
     ready(page, "m02")

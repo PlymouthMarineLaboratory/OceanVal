@@ -28,13 +28,6 @@
   border-radius:50%;animation:ov-map-turn 0.9s linear infinite}
 .ov-map-busy.is-problem .ov-map-spinner{display:none}
 @keyframes ov-map-turn{to{transform:rotate(360deg)}}
-/* the values of the location clicked, below the map, clear of the wordmark at the bottom right */
-.ov-map-values{padding:12px 220px 0 0;line-height:1.4}
-.ov-map-values h2{margin:0 0 8px;font-size:16px;font-weight:500}
-.ov-map-values dl{display:flex;flex-wrap:wrap;gap:8px 34px;margin:0}
-.ov-map-values dt{color:#52514e;font-size:13px}
-.ov-map-values dd{margin:1px 0 0;font-weight:700;overflow-wrap:anywhere}
-.ov-map-hint{display:flex;align-items:center;gap:10px;margin:0;color:#3f4f55}
 /* the pop-out */
 .ov-map-time{flex:none;line-height:36px}
 .ov-map-plot{height:min(64vh,640px)}
@@ -42,5 +35,5 @@
 .ov-map-table th,.ov-map-table td{padding:6px 14px;border-bottom:1px solid #dfe6e8;text-align:right}
 .ov-map-table th:first-child{text-align:left}
 .ov-map-table tbody th{font-weight:400}
-@media(max-width:720px){.ov-map-page{margin:0 16px}.ov-map-values{padding-right:0}}
+@media(max-width:720px){.ov-map-page{margin:0 16px}}
 @media(prefers-reduced-motion:reduce){.ov-map-spinner{animation-duration:3s}}

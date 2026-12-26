@@ -124,7 +124,7 @@ def test_the_map_of_point_matchups_has_the_font_of_the_other_pages(report, brows
         page.wait_for_function("OceanValMap.state().ready")
         assert page.evaluate(look, ".ov-map-page h1") == heading
         assert page.evaluate(look, ".ov-map-lede") == text
-        for part in (".ov-map-pick", ".ov-map-about", ".ov-map-values", ".ov-map-month select"):
+        for part in (".ov-map-pick", ".ov-map-about", ".ov-map-month select"):
             assert page.evaluate(look, part)[0] == text[0], part
         figure = page.evaluate("Bokeh.documents[Bokeh.documents.length - 1].roots()[0].below[0].major_label_text_font")
         assert figure.lower().replace("'", '"').split(", ") == text[0]
