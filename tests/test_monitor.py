@@ -440,6 +440,24 @@ class TestNothingIsReadTwice:
         folder = run(sim, tmp_path / "out")
         assert sim_monitor.load(folder)["variables"][0]["files"] == {"found": 4, "read": 4, "failed": 0}
 
+    def test_a_file_an_older_reader_could_not_read_is_tried_again(self, sim, tmp_path, reads):
+        folder = run(sim, tmp_path / "out")
+        path = os.path.join(folder, "cache", "files.json")
+        with open(path) as file:
+            index = json.load(file)
+        del index["reader"]
+        key = sim_monitor.load(folder)["variables"][0]["key"]
+        name = sorted(index["variables"][key]["files"])[0]
+        index["variables"][key]["files"][name].append("ValueError: its times")
+        with open(path, "w") as file:
+            json.dump(index, file)
+        del reads[:]
+
+        folder = run(sim, tmp_path / "out")
+
+        assert len(reads) == 1
+        assert sim_monitor.load(folder)["variables"][0]["files"]["failed"] == 0
+
     def test_the_cache_of_another_simulation_is_not_used(self, sim, tmp_path, reads):
         run(sim, tmp_path / "out")
         other = str(tmp_path / "other")

@@ -55,6 +55,8 @@ REPORT_LINK = "report.html"
 # what the cache holds and how it was worked out: raise it when the same
 # files would give other numbers, and everything is read again
 RULE = 1
+# how much of a file can be read: raise it when files that could not be read may be now, and they are tried again
+READER = 2
 COLUMNS = ["file", "step", "time", "mean", "min", "max", "cells", "nonfinite"]
 
 # seconds between two looks for new files
@@ -399,6 +401,11 @@ class Cache:
         variables = index.get("variables")
         if isinstance(variables, dict):
             self.variables = variables
+            if index.get("reader") != READER:
+                for kept in variables.values():
+                    files = kept.get("files") if isinstance(kept, dict) else None
+                    if isinstance(files, dict):
+                        kept["files"] = {name: entry for name, entry in files.items() if len(entry) < 3}
 
     def _csv(self, key):
         return os.path.join(self.folder, f"{key}.csv")
@@ -468,7 +475,7 @@ class Cache:
             # by file and time step, whatever order the workers read the files in
             self.frames[key] = self.frames[key].sort_values(["file", "step"], kind="stable", ignore_index=True)
             _write(self._csv(key), self.frames[key].to_csv(index=False))
-        index = {"rule": RULE, "sim_dir": self.sim_dir, "variables": {key: self.variables[key] for key in self.frames}}
+        index = {"rule": RULE, "reader": READER, "sim_dir": self.sim_dir, "variables": {key: self.variables[key] for key in self.frames}}
         _write(os.path.join(self.folder, INDEX), json.dumps(index))
         self.changed = set()
 

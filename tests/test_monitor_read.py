@@ -702,3 +702,22 @@ class TestOnlyATimeStepIsEverHeld:
         path = write(tmp_path / "t.nc", {"votemper": ocean(), "zos": ocean()[:, 0]})
 
         assert monitor_read.step_bytes(path, ["zos", "votemper"]) == LEVELS * ROWS * COLUMNS * 4
+
+
+@pytest.mark.parametrize("fmt", ["NETCDF4", "NETCDF3_CLASSIC"])
+def test_months_since_a_date_are_read_as_the_viewer_reads_them(tmp_path, fmt):
+    """The World Ocean Atlas dates its climatology in months, which cftime refuses."""
+    path = str(tmp_path / "woa.nc")
+    with netCDF4.Dataset(path, "w", format=fmt) as out:
+        for name, size in (("time", 2), ("lat", 2), ("lon", 2)):
+            out.createDimension(name, size)
+        time = out.createVariable("time", "f4", ("time",))
+        time.units = "months since 1965-01-01 00:00:00"
+        time[:] = [0.5, 13]
+        out.createVariable("n_an", "f4", ("time", "lat", "lon"))[:] = np.ones((2, 2, 2))
+    source = monitor_read.open_file(path)
+    try:
+        times = monitor_read.times_of(source, source.variable("n_an"))
+    finally:
+        source.close()
+    assert times == ["1965-01-16T12:00:00", "1966-02-01T00:00:00"]

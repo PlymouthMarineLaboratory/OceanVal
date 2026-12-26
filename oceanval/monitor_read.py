@@ -17,14 +17,16 @@ held (of each of its parts, for a sum or a formula), as the file holds it, and
 what is worked out from it is made a few levels at a time (_slabs): never read
 a whole variable here, and never make 64-bit copies of a whole step.
 
-This module imports nothing of OceanVal's when it is imported, so a worker
-process reading files starts quickly; a sum or a formula of model variables is
+The times are read as the viewer reads them (oceanval.viewer_times, which
+imports nothing else of OceanVal's); a sum or a formula of model variables is
 worked out by oceanval.model_expr, imported when one is met.
 """
 
 import os
 
 import numpy as np
+
+from oceanval import viewer_times
 
 _HDF5 = b"\x89HDF\r\n\x1a\n"
 # what netCDF-4 calls a dimension that no variable is the coordinate of
@@ -101,6 +103,7 @@ class _H5File:
     def __init__(self, path):
         import h5py
 
+        self.path = path
         self.file = h5py.File(path, "r")
 
     def close(self):
@@ -141,6 +144,7 @@ class _ClassicFile:
     def __init__(self, path):
         import netCDF4
 
+        self.path = path
         self.file = netCDF4.Dataset(path)
 
     def close(self):
@@ -160,13 +164,6 @@ def open_file(path):
 
 
 # ---- the times ----
-
-
-def _is_time(source, variable):
-    name = variable.dims[0] if variable.dims else None
-    if not source.has(name):
-        return False
-    return " since " in str(source.variable(name).attrs.get("units", ""))
 
 
 def _fvcom_days(source, coordinate):
@@ -190,27 +187,33 @@ def _fvcom_days(source, coordinate):
 
 
 def times_of(source, variable):
-    """The time of each step of variable, as "YYYY-MM-DDTHH:MM:SS", from the
-    coordinate of its first dimension (from Itime and Itime2 in raw FVCOM
-    output, see _fvcom_days). Raises ValueError if that is not time."""
-    if not _is_time(source, variable):
+    """The time of each step of variable, as "YYYY-MM-DDTHH:MM:SS", read as the
+    viewer, matchup and Analyze read them (oceanval.viewer_times.file_times,
+    whose oceanval.cf_times knows every form of time CF allows, where cftime
+    refuses months since a date, as the World Ocean Atlas has). Raw FVCOM
+    output's are from its Itime and Itime2 (see _fvcom_days). Raises
+    ValueError if the first dimension of variable has no date for each step."""
+    dim = variable.dims[0] if variable.dims else None
+    found = None
+    if source.has(dim):
+        coordinate = source.variable(dim)
+        days = _fvcom_days(source, coordinate)
+        if days is not None:
+            attrs = coordinate.attrs
+            found = viewer_times.decode(dim, days, {key: attrs[key] for key in ("units", "calendar") if key in attrs})
+            found["dims"] = [dim]
+    if found is None:
+        read = viewer_times.file_times(source.path)
+        if read.get("error"):
+            raise ValueError(f"its times could not be read: {read['error']}")
+        found = viewer_times.axis(read, [dim])
+    times = found.get("times") or []
+    if found.get("dims") != [dim] or not times:
         raise ValueError("its first dimension is not time")
-    import cftime
-
-    coordinate = source.variable(variable.dims[0])
-    values = _fvcom_days(source, coordinate)
-    if values is None:
-        values = np.asarray(coordinate.values(), dtype="float64").ravel()
-    dates = cftime.num2date(
-        values,
-        str(coordinate.attrs["units"]),
-        str(coordinate.attrs.get("calendar", "standard")),
-        only_use_cftime_datetimes=True,
-    )
-    return [
-        f"{date.year:04d}-{date.month:02d}-{date.day:02d}T{date.hour:02d}:{date.minute:02d}:{date.second:02d}"
-        for date in dates
-    ]
+    if found["index"] != list(range(variable.shape[0])):
+        raise ValueError("not every one of its time steps has a date")
+    # without any fraction of a second
+    return [time.split(".")[0].replace(" ", "T") for time in times]
 
 
 # ---- what is missing ----

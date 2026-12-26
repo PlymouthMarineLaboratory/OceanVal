@@ -45,6 +45,9 @@ The rule's point is kept, and must be:
   to date, one takes 0.56 GB and is quicker (12 s against 19 s for five pages). Each page's kernel client is stopped
   after it runs: nbclient leaves open a client it made for a kernel it was given (some ten open files and a thread a
   page, every build), which ran a monitor out of open files ("Too many open files", 2026-12-11).
+- **The times are the viewer's** (`monitor_read.times_of`): `viewer_times.file_times` and `cf_times`, as matchup and
+  Analyze read them, not cftime, which refuses months since a date (World Ocean Atlas). Raw FVCOM's come from `Itime` and
+  `Itime2` (below).
 - Sums and formulas go through `model_expr.tree`/`evaluate` (rule 1).
 - The surface (rule 10): `surface_plan` decides once per set of files, from `surface.first_level_is_surface` and
   `matchall.is_z_up`: the first level where it is the surface, else the top value of each column from the surface end. The
@@ -89,7 +92,7 @@ files (`monitor_app._monitor_ersem`).
 - `cache/<key>.csv`: `file, step, time, mean, min, max, cells, nonfinite`, a row per time step.
 - `cache/files.json`: per variable its definition (model variable, set of files, how the surface is read, what is missing)
   and each file's size and modification time. A file that changed is read again, a variable defined another way is read
-  again whole, a file that could not be read is not tried again until it changes, and another simulation's cache is not
+  again whole, a file that could not be read is not tried again until it changes (or until OceanVal reads more, `READER`), and another simulation's cache is not
   used. `RULE` is for a change in what the numbers mean in a released version.
 - `monitor.json` (what the report reads: settings, state, and each variable's files read, `steps`, `first` and `latest`), `report/`, `report.html`.
 
