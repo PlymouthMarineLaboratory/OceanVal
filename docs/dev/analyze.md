@@ -107,6 +107,11 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   **It breaks CDO 2.4.1's regridding too** (`remapbil`, `remapnn`: nothing at all from a field with missing cells; CDO 2.5 is fine):
   `sim_unify._regrid` asks for it before `to_latlon`/`regrid` (FVCOM output put on a grid by OceanVal has a NaN missing value),
   as `sim_fvcom` does; `tests/test_sim_unify.py::TestBox::test_a_missing_value_of_nan_regrids_as_a_finite_one_does` checks it (2026-12-23).
+  **And its spatial means and sums** (`fldmean`, `fldsum`: missing for a field with missing cells, so a surface read from the first
+  level of a file xarray wrote had no series for its regions, or for a domain with land): `analysis_series` and
+  `totals.field_series` ask for it before each mean, sum and regrid, and `domain_mask.mask_gridded` before its regrid. `matchup()` too, before
+  it puts the model on the observations' grid (`gridded._regrid_onto_common_grid`) or gives it to `match_points` (`matchall`): with a model
+  with land its matchups were empty. `tests/test_nan_missing.py` checks them all, which only shows a fault with CDO 2.4.1 (2026-12-26).
   **A file a month**: when each file holds the times of one month of one year and no month is in two files
   (`time_res.one_month_per_file`, on the shifted times; `row["month_per_file"]` set in `locate_rows`, `month_per_file` in
   `gridded_matchup` from its final `paths`), `monthly_means_of`/`gridded.model_dataset` end the chain with `tmean(align="left")`,

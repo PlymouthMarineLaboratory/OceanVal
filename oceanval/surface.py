@@ -62,10 +62,11 @@ FINITE_MISSING = 1e20
 
 def finite_missing(ds):
     """Make the missing value of ds a finite one (FINITE_MISSING). CDO 2.4.1's topvalue and bottomvalue find
-    nothing, vertmean gives wrong values, and its regridding (remapbil, remapnn) gives nothing for a field
-    with missing cells, when the missing value is NaN, as in a file xarray wrote or in FVCOM output
-    regridded by OceanVal; CDO 2.5 and 2.6 are right with either. Ask for it just before the operator
-    (nctoolkit applies the last one asked for last). The values are not changed. Returns ds."""
+    nothing, vertmean gives wrong values, and its regridding (remapbil, remapnn) and its spatial means and
+    sums (fldmean, fldsum) give nothing for a field with missing cells, when the missing value is NaN, as in
+    a file xarray wrote or in FVCOM output regridded by OceanVal; CDO 2.5 and 2.6 are right with either. Ask
+    for it just before the operator (nctoolkit applies the last one asked for last). The values are not
+    changed. Returns ds."""
     ds.cdo_command(f"setmissval,{FINITE_MISSING}")
     return ds
 

@@ -19,7 +19,7 @@ from oceanval.quiet_nc import nc
 import numpy as np
 import xarray as xr
 
-from oceanval import extent, sim_unify
+from oceanval import extent, sim_unify, surface
 
 # what the mask is called in the oceanval_matchups folder
 FILE = "domain_mask.nc"
@@ -156,6 +156,7 @@ def mask_gridded(ds, info, fvcom=False):
                 target = extent.valid_lonlat(data)
             if not fvcom and target is not None:
                 sim_unify.crop_to(ds, sim_unify.padded_box(*target))
+            surface.finite_missing(ds)
             ds.regrid(info["path"], method=info["method"])
         ds * nc.open_data(info["path"], checks=False)
         ds.run()

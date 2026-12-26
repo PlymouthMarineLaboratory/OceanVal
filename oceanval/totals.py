@@ -25,7 +25,7 @@ import importlib.resources
 import numpy as np
 import pandas as pd
 
-from oceanval import skill, unit_conversion
+from oceanval import skill, surface, unit_conversion
 
 # the units totals are given in, as the reference table writes them, and pint's names for them
 TARGETS = {
@@ -183,6 +183,8 @@ def field_series(ds, key):
     observations."""
     ds = ds.copy()
     ds.subset(variables=key)
+    # CDO 2.4.1's sum of a field with missing cells is missing too if the missing value is NaN
+    surface.finite_missing(ds)
     expr = f"_v=isMissval({key})?missval({key}):1;area={{area}}*_v;total={key}*area;"
     ds_try = ds.copy()
     try:

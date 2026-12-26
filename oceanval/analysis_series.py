@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from oceanval import extent
+from oceanval import extent, surface
 from oceanval.analysis import (
     BOTTOM,
     SHOW_ABSOLUTE,
@@ -283,6 +283,8 @@ def _mean_once(ds, key, n_times):
     _forget_pending_warnings()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
+        # CDO 2.4.1's mean of a field with missing cells is missing too if the missing value is NaN
+        surface.finite_missing(work)
         work.spatial_mean()
         work.run()
     # so that this mean's warnings are not given again for the next
@@ -384,6 +386,7 @@ def robust_spatial_mean(ds, key, n_times):
     for method in ("nn", "bil"):
         regridded = ds.copy()
         try:
+            surface.finite_missing(regridded)
             regridded.to_latlon(lon=grid["lon"], lat=grid["lat"], res=grid["res"], method=method)
             regridded.run()
         except Exception as error:
@@ -463,6 +466,7 @@ def region_values(ds, key, times, region_file, lon_lim, lat_lim, masks_for):
         masks_for[region_file] = region_masks(region_file)
     ds_regions, names = masks_for[region_file]
     ds_on_regions = ds.copy()
+    surface.finite_missing(ds_on_regions)
     ds_on_regions.regrid(region_file, method="bil")
     ds_on_regions.run()
     for variable, name in names.items():

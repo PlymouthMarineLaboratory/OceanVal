@@ -18,7 +18,7 @@ from oceanval import domain_mask, sim_unify
 from oceanval.app import App
 from oceanval.session import session_info
 
-from test_app import build_report, get_json, leftover_dir, output_continue, post, stub_pattern_checks, through_output, wait_for  # noqa: F401 (leftover_dir and stub_pattern_checks are autouse)
+from test_app import build_report, get_json, leftover_dir, output_continue, pick_cores, post, stub_pattern_checks, through_output, wait_for  # noqa: F401 (leftover_dir and stub_pattern_checks are autouse)
 
 
 def lonlat(lon, lat):
@@ -411,7 +411,7 @@ def test_the_question_in_a_browser(browser, tmp_path, user_mask, monkeypatch):
         page.click("#actions button:has-text('Yes')")
         through_output(page)
         page.wait_for_selector("#view-validate:not([hidden])")
-        page.select_option("#v-cores", "1")
+        pick_cores(page)
         page.fill("#v-missing_from", "-1e20")
         assert page.is_visible("#v-group-domain-mask")
         assert page.is_checked("#v-dm-no") and page.is_hidden("#v-dm-detail")

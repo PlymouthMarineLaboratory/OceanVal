@@ -2,6 +2,8 @@
 
 import glob
 import os
+import re
+import subprocess
 
 import nctoolkit as nc
 import numpy as np
@@ -14,6 +16,12 @@ from oceanval.session import session_info
 from simulations import ANALYSIS_LATS, ANALYSIS_LONS, write_analysis_simulation, write_month_files
 
 DAYS = [(2013, 1, 5), (2013, 3, 20), (2013, 7, 11)]
+
+
+def cdo_version():
+    """The CDO on the PATH, as (major, minor)."""
+    told = subprocess.run(["cdo", "--version"], capture_output=True, text=True)
+    return tuple(int(x) for x in re.search(r"version (\d+)\.(\d+)", told.stdout + told.stderr).groups())
 
 
 def write_pair(path, positive="down", compress=False, hole=False, days=6):
@@ -90,8 +98,6 @@ class TestChoose:
 
     def test_cdo_is_asked_about_the_cache_under_both_names(self, tmp_path, monkeypatch):
         """CDO 2.6 renamed CDI_CHUNK_CACHE(_INFO) to CDI_CACHESIZE_IN and CDI_CACHE_INFO: the check gives both."""
-        import subprocess
-
         given = {}
 
         def run(command, env, **kwargs):
@@ -124,7 +130,9 @@ class TestFirstLevelIsSurface:
         assert found is False and why in reason
 
     def test_the_small_cache_is_given_for_an_uncompressed_file(self, tmp_path):
-        assert surface.small_cache_helps(write_pair(str(tmp_path / "f.nc")), ["a", "b"], self.NLEVELS) is True
+        """If the CDO takes one: 2.5 and later do, and 2.4.1 does not."""
+        path = write_pair(str(tmp_path / "f.nc"))
+        assert surface.small_cache_helps(path, ["a", "b"], self.NLEVELS) is (cdo_version() >= (2, 5))
 
     def test_a_compressed_file_is_read_from_its_first_level_with_hdf5s_own_cache(self, tmp_path):
         """A compressed chunk is read whole: a small cache would decompress it again for every level."""
@@ -342,6 +350,8 @@ class TestGriddedMatchups:
         else:
             ds.subset(years=years)
         ds.subset(variables=selection)
+        # CDO 2.4.1's topvalue finds nothing in a file whose missing value is NaN, as this one's is
+        ds.cdo_command("setmissval,1e20")
         ds.cdo_command("topvalue")
         if as_missing is not None:
             ds.as_missing(as_missing)

@@ -380,9 +380,11 @@ def _regrid_onto_common_grid(ds_model, ds_obs):
             # found nothing): 720 cells, on the same lattice as before
             west = lon_min - COMMON_RES * math.floor((lon_min + 180) / COMMON_RES + 1e-9)
             lons = [west, west + 360 - COMMON_RES]
-        ds_model.to_latlon(lon=lons, lat=[lat_min, lat_max], res=COMMON_RES)
-        ds_obs.to_latlon(lon=lons, lat=[lat_min, lat_max], res=COMMON_RES)
+        for ds in (ds_model, ds_obs):
+            surface.finite_missing(ds)
+            ds.to_latlon(lon=lons, lat=[lat_min, lat_max], res=COMMON_RES)
     else:
+        surface.finite_missing(ds_model)
         ds_model.regrid(ds_obs, method="bil")
 
 

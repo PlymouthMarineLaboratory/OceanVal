@@ -1377,6 +1377,8 @@ def mm_match(
                     ds.shift(days=session_info["time_shift"])
                 if session_info["as_missing"] is not None:
                     ds.as_missing(session_info["as_missing"])
+                # match_points remaps the model to the observations
+                surface.finite_missing(ds)
                 with surface.chunk_cache(fast and bool(small_cache)):
                     ds.run()
 
