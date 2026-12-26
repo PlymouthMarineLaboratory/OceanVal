@@ -22,6 +22,7 @@ from oceanval.sim_monitor import monitor
 import dill
 
 from oceanval import depths
+from oceanval import matchup_map
 from oceanval import prompts
 from oceanval import regions
 from oceanval import release_figures
@@ -216,8 +217,22 @@ def _build_book_pages(book_dir, validation_links=None, pdf=False, word=False):
         os.path.join(output_dir, "notebooks", "oceanval_wordmark.svg"),
     )
     _write_offline_report_pages(
-        output_dir, notebooks, validation_links=validation_links, pdf=pdf, word=word, gallery=True
+        output_dir, notebooks, validation_links=validation_links, pdf=pdf, word=word, gallery=True,
+        map_page=_write_matchup_map(book_dir, os.path.join(output_dir, "notebooks")),
     )
+
+
+def _write_matchup_map(book_dir, pages_dir):
+    """Write the page of the point matchups' map (oceanval.matchup_map), if
+    the report has any, among its other pages. Returns its path, or None. The
+    report is built without it, saying so, if it cannot be written."""
+    try:
+        return matchup_map.write(book_dir, pages_dir)
+    except Exception as error:
+        warnings.warn(
+            f"The report has no map of the point matchups, as it could not be made: {error!r}"
+        )
+        return None
 
 
 def _remove_diagnostic_outputs(notebooks):
@@ -284,14 +299,18 @@ def _offline_report_title(notebook_path):
 def _zip_offline_report(build_html_dir, zip_path):
     """Zip up a built offline report (the HTML pages, wordmark, and any PDFs -
     all of which live together in build_html_dir/notebooks) into a single
-    self-contained archive with no subfolders, so the report can be copied
-    elsewhere and viewed by just extracting and opening it."""
+    self-contained archive, so the report can be copied elsewhere and viewed
+    by just extracting and opening it. Its only subfolder is that of the data
+    of the point matchups' map (oceanval.matchup_map), if it has one."""
     if os.path.exists(zip_path):
         os.remove(zip_path)
     pages_dir = os.path.join(build_html_dir, "notebooks")
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        for name in sorted(os.listdir(pages_dir)):
-            zf.write(os.path.join(pages_dir, name), os.path.join("oceanval_report", name))
+        for folder, folders, names in os.walk(pages_dir):
+            folders.sort()
+            for name in sorted(names):
+                path = os.path.join(folder, name)
+                zf.write(path, os.path.join("oceanval_report", os.path.relpath(path, pages_dir)))
 
 
 def _summary_report_page(build_html_dir):
@@ -306,10 +325,10 @@ def _summary_report_page(build_html_dir):
 
 def _offline_report_navigation(
     output_dir, notebooks, pdf_href, validation_links=None,
-    wordmark_path=None, word_href=None,
+    wordmark_path=None, word_href=None, map_page=None,
 ):
     sections = []
-    for title, section_notebooks in _offline_report_sections(output_dir, notebooks):
+    for number, (title, section_notebooks) in enumerate(_offline_report_sections(output_dir, notebooks)):
         items = []
         for notebook in section_notebooks:
             stem = os.path.splitext(os.path.basename(notebook))[0]
@@ -321,6 +340,13 @@ def _offline_report_navigation(
         if items:
             heading = f"<h2>{html.escape(title)}</h2>" if title else ""
             sections.append(f"<section>{heading}<ul>{''.join(items)}</ul></section>")
+        if map_page and number == 0:
+            # the map of the point matchups, of them all, has a section of its own after the summaries
+            sections.append(
+                f"<section><h2>{html.escape(matchup_map.SECTION)}</h2>"
+                f'<ul><li><a href="{html.escape(os.path.basename(map_page))}">'
+                f"{html.escape(matchup_map.TITLE)}</a></li></ul></section>"
+            )
 
     validation_block = ""
     if validation_links:
@@ -947,7 +973,7 @@ def _write_atomically(path, text):
 
 def _write_offline_report_pages(
     output_dir, notebooks, validation_links=None, pdf=False, word=False,
-    raw_dir=None, banner=None, gallery=False,
+    raw_dir=None, banner=None, gallery=False, map_page=None,
 ):
     """Add the navigation (and the download buttons) to each notebook's HTML
     page in output_dir/notebooks. With gallery, the report's pages can also
@@ -957,7 +983,10 @@ def _write_offline_report_pages(
     The pages are read from raw_dir, if given, rather than rewritten where
     they are, so that the navigation can be put in again as pages are
     added, as it is for the interim report (see oceanval.live). banner, an
-    HTML snippet, goes at the top of every page.
+    HTML snippet, goes at the top of every page. map_page is the path of the
+    page of the point matchups' map (oceanval.matchup_map), just written, if
+    the report has one: it gets the navigation too, but has no gallery, PDF
+    or Word file.
     """
     validation_links = validation_links or []
     page_validation_links = [
@@ -969,7 +998,7 @@ def _write_offline_report_pages(
     page_navigation = _offline_report_navigation(
         output_dir, notebooks, "oceanval_report.pdf" if pdf else None,
         validation_links=page_validation_links, wordmark_path="oceanval_wordmark.svg",
-        word_href="oceanval_report.docx" if word else None,
+        word_href="oceanval_report.docx" if word else None, map_page=map_page,
     )
 
     pdf_jobs = []
@@ -1048,6 +1077,13 @@ def _write_offline_report_pages(
             "</head>", f"{style}{_offline_report_sidebar_script()}{views}</head>", 1
         )
         page_updates.append((page, page_html))
+
+    if map_page:
+        with open(map_page, "r", encoding="utf-8") as report_page:
+            map_html = report_page.read()
+        map_html = map_html.replace("<body>", f"<body>{page_navigation}{banner or ''}", 1)
+        map_html = map_html.replace("</head>", f"{style}{_offline_report_sidebar_script()}</head>", 1)
+        page_updates.append((map_page, map_html))
 
     if pdf and notebook_bodies:
         combined_source = _combined_report_pdf_source(
@@ -1696,6 +1732,8 @@ def validate(
         # what each matchup's page leaves out (omit), by its notebook's name
         # before it is numbered
         page_removed = {}
+        # the point matchups with a page, which are on the map of them all
+        mapped = []
 
         # loop through the point matchups and generate notebooks
 
@@ -1738,6 +1776,7 @@ def validate(
                     == 0
                 ):
                     out = f"{book_dir}/notebooks/{source}_{layer}_{variable}.ipynb"
+                    mapped.append({"path": pp, "variable": variable, "source": source, "layer": layer})
                     page_removed[os.path.basename(out)] = report_items.removed_for(
                         omit, report_items.POINT, variable, source, layer
                     )
@@ -1763,6 +1802,8 @@ def validate(
                             }
                         )
                     )
+
+        matchup_map.save_config(book_dir, mapped, lon_lim, lat_lim)
 
         # Loop through the gridded matchups and generate notebooks
         # identify gridded variables in matched data

@@ -308,6 +308,18 @@ Each page of the HTML report has two buttons at the top of its sidebar. **Report
 
 The reports of ``oceanval.analyze`` and ``oceanval.compare_simulations`` have the same two views. Their gallery is grouped by the analyses you picked: each one (for example Map climatologies, Map phenologies, Long-term time series or Seasonal cycles) is a coloured group named as the OceanVal app names it, even when it has only one figure, and each tile's short description says which layer or transect it shows (for example “Surface: annual mean”).
 
+**Map of point matchups**
+
+A report with point matchups has one page, **Map of point matchups**, with an interactive map of every location where the model and point observations were matched up. It is under **Interactive maps**, after Summaries, in the sidebar of every page. The buttons at the top choose the variable and source, and, if that has more than one month, a drop-down chooses the calendar month to look at, or all of them. Each variable and source keeps its own month.
+
+Each location is coloured by its mean model bias (model minus observation), on one scale for every month. Zoom and move the map, and click a location to see what was matched up there:
+
+- With several depths, the model and the observations are plotted against depth. The arrows either side (or the ← and → keys) and the list of times go through its times.
+- With several times at one depth, such as a surface matchup, they are plotted against time.
+- With one depth and one time, the values are written below the map.
+
+A stratification matchup shows the temperature of each cast, with its measures below, and its map is coloured by the bias in surface minus bottom temperature. The page works without an internet connection, but needs the folder ``matchup_map_data`` beside it: if you copy the report elsewhere, copy the whole ``notebooks`` folder, or use ``zip=True``. The page is not in the Word and PDF versions, or in the interim report.
+
 **The figures from global studies**
 
 A gridded matchup's page also has the figures that global ocean biogeochemistry papers use to judge a model. Each can be left out by its id (`omit`), and each uses only the grid cells and months with both model and observational data. Chlorophyll and kd490 are shown as log10 values.

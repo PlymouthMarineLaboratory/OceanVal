@@ -215,6 +215,36 @@ the focused arrow is the one greyed, the focus moves to the other (or ×), never
 A wide table's body, once tabbed to, keeps ←/→ to scroll sideways. Escape returns the focus to the tile of the item last shown.
 The arrows are direct children of the overlay, so a backdrop click (`event.target === dialog`) still closes it.
 
+## Map of point matchups (2026-12-26)
+
+`oceanval/matchup_map.py` writes one page, `matchup_map.html`, for every point matchup in a `validate()` report (the user's request),
+concise or detailed, with no option. It is **not a notebook**, so PDF and Word, made from the notebooks, never have it.
+
+- `validate()` saves the point matchups it made pages for, and `lon_lim`/`lat_lim`, as `oceanval_report/matchup_map.json`
+  (`save_config`; no file, no page). `_build_book_pages` calls `_write_matchup_map` if it is there, so `rebuild()` makes the page
+  too and `compare()` never does. `_write_offline_report_pages(map_page=)` gives it the sidebar (no gallery buttons), and the
+  navigation links it in a section of its own, **Interactive maps** (`matchup_map.SECTION`), after the first (Summaries). If it
+  fails, the report is built without it, with a warning. The interim report (`live.py`) does not have it.
+- **The data are scripts** in `matchup_map_data/` beside the page, as a page opened from disk cannot `fetch`: `m01.js` (one a matchup:
+  the Bokeh figures as `json_item`, and what there is at each location) calls `OceanValMap.index`, and `m01_0000.js`... (its rows,
+  `ROWS_MOST` a file, a location never in two) call `OceanValMap.rows`. Each is loaded when first needed. Arrays are base64 of
+  little-endian numbers (`packed`; `unpack` in the script). `bokeh.min.js` and `bokeh-gl.min.js` are copied there from the bokeh
+  installed, which also made the `json_item`s, so the versions always match. `_zip_offline_report` takes the folder.
+- **What a click shows** is worked out in Python (`_view`): `PROFILE` (some time has two or more depths), `SERIES` (several times,
+  never more than one depth at once) or `VALUE` (written below the map, no pop-out). A location is lon/lat to `PLACES` (4) decimals.
+- **Months**: `views` gives that for all months and, if there is more than one, for each **calendar** month, whatever the year; what a
+  click shows can differ between them. The colour scale (`bias_span`) is one for all of them. The page keeps each matchup's month.
+- **Stratification** has measures, not depths: the pop-out is the cast's temperature from `_profiles.csv.gz`, with its measures in a
+  table, and the map is the bias of `dt`.
+- `data/matchup_map.js` and `.css` are the page's script and style; the pop-out has `report_gallery`'s classes. The page is not made by
+  nbconvert, so its style copies the font, sizes, weights and colour the other pages' text has (`matchup_map.FONT`, in the figures too;
+  `tests/test_stratification_report.py` compares them with a page of the same report). The colour bar follows
+  the rule above: Bokeh takes its height in pixels only, so the script sets it to 80% of the frame, and its title is the
+  label of an axis with no ticks, as Bokeh's own colour bar title is on top (never hide an axis's numbers with a text size of 0:
+  Safari ignores it and draws them at 10px). The map's axes write nothing past 180° or 90° (`OceanValMap.tick`), which a wide window
+  shows. Bokeh takes two clicks in 0.3 s for a double one wherever they are, so the map listens for both `Tap` and `DoubleTap`.
+  `OceanValMap.where` and `state` are for the tests (`tests/test_matchup_map.py`).
+
 ## Figure code (2026-11-17)
 
 `validate(figure_code=True)` and `compare(figure_code=True)` (the window's required Yes/No "Do you want the report to contain

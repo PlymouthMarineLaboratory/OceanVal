@@ -140,6 +140,8 @@ def test_build_book_runs_the_notebooks_with_nbconvert():
         word=False,
         # a validation report's pages also have the gallery view (oceanval.report_gallery)
         gallery=True,
+        # and one with point matchups their map (oceanval.matchup_map), which this one does not have
+        map_page=None,
     )
     remove_diagnostics.assert_called_once_with(
         ["report/notebooks/example.ipynb", "report/notebooks/summary.ipynb"]

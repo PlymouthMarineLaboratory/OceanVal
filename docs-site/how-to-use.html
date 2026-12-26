@@ -91,6 +91,7 @@
       <li class="docs-toc-sub"><a href="#statistics">The statistics in the report</a></li>
       <li class="docs-toc-sub"><a href="#figures">The figures from global studies</a></li>
       <li class="docs-toc-sub"><a href="#totals">Totals over the area matched up</a></li>
+      <li class="docs-toc-sub"><a href="#matchup-map">Map of point matchups</a></li>
       <li class="docs-toc-sub"><a href="#formats">Word and PDF versions</a></li>
       <li class="docs-toc-sub"><a href="#live">Results while the matchups run</a></li>
       <li><a href="#compare">Comparing simulations</a></li>
@@ -480,6 +481,16 @@ oceanval.<a href="api.html#validate"><span class="tok-fn">validate</span></a>(ma
     <h3 id="views">Report view and Gallery view</h3>
     <p>Each page of the HTML report has two buttons at the top of its sidebar. <strong>Report view</strong> shows the page as it is, its text, figures and tables in order. <strong>Gallery view</strong> shows a tile for each figure and table, with a small picture of it and a short description of what it shows; where a section has several figures and tables, its question (for example “How well does the model reproduce vertical profiles of nitrate concentration?”) comes once before them and their tiles share a colour. Clicking a tile opens the figure or table with its caption, and a tall figure or wide table scrolls within it. The arrows either side of it (or the &larr; and &rarr; keys) go to the previous or next figure or table on the page, in the order of the tiles; at the first and the last, the arrow that would go further is greyed out, and &ldquo;7 of 15&rdquo; beside the close button says where you are. A page opens in Gallery view (a page with no figures or tables opens in Report view); the view you choose is kept as you go from page to page.</p>
     <p>The reports of <a href="analyzing.html">Analyze and Compare simulations</a> have the same two views. Their gallery is grouped by the analyses you picked: each one (for example Map climatologies, Map phenologies, Long-term time series or Seasonal cycles) is a coloured group named as the app names it, even when it has only one figure, and each tile&rsquo;s short description says which layer or transect it shows (for example &ldquo;Surface: annual mean&rdquo;).</p>
+
+    <h3 id="matchup-map">Map of point matchups</h3>
+    <p>A report with point matchups has one page, <strong>Map of point matchups</strong>, with an interactive map of every location where the model and point observations were matched up. It is under <strong>Interactive maps</strong>, after Summaries, in the sidebar of every page. The buttons at the top choose the variable and source, and, if that has more than one month, a drop-down chooses the calendar month to look at, or all of them. Each variable and source keeps its own month.</p>
+    <p>Each location is coloured by its mean model bias (model minus observation), on one scale for every month. Zoom and move the map, and click a location to see what was matched up there:</p>
+    <ul class="param-list">
+      <li><p>With several depths, the model and the observations are plotted against depth. The arrows either side (or the &larr; and &rarr; keys) and the list of times go through its times.</p></li>
+      <li><p>With several times at one depth, such as a surface matchup, they are plotted against time.</p></li>
+      <li><p>With one depth and one time, the values are written below the map.</p></li>
+    </ul>
+    <p>A stratification matchup shows the temperature of each cast, with its measures below, and its map is coloured by the bias in surface minus bottom temperature. The page works without an internet connection, but needs the folder <code>matchup_map_data</code> beside it: if you copy the report elsewhere, copy the whole <code>notebooks</code> folder, or use <code>zip=True</code>. The page is not in the Word and PDF versions, or in the interim report.</p>
 
     <h3 id="formats">Word and PDF versions of the report</h3>
     <p>The report is HTML by default. If you need something to edit, circulate or drop into a deliverable, ask for a Word version as well:</p>
