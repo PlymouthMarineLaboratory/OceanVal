@@ -1174,8 +1174,9 @@ const OceanValGUI = (() => {
     }
   });
   document.addEventListener("input", (event) => { if (choicesOpen() && event.target === choiceOwner) closeChoices(); });
-  // a list left behind when the box moves
-  document.addEventListener("scroll", (event) => { if (choicesOpen() && event.target !== choiceList) closeChoices(); }, true);
+  // a list left behind when the box moves: only by a scroll of something the box is in, as a box with a long
+  // path scrolls back to its start when it loses the focus
+  document.addEventListener("scroll", (event) => { if (choicesOpen() && event.target.contains(choiceOwner)) closeChoices(); }, true);
   window.addEventListener("resize", closeChoices);
 
   // ---- the browser never offers what was typed before ----
