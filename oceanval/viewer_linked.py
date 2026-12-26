@@ -1,0 +1,217 @@
+"""The oceanval window's linked maps of View simulation output: the maps of
+several panels at one time, on one colour scale, in one map's longitudes and
+units, and the difference between two of them (see oceanval.viewer_compare).
+
+The page (LinkedMaps in oceanval_app.html) matches the simulations: which
+variable, file type, time step and level of each goes with the first's, and
+sends them as "maps", JSON of [{"viewer", "stream", "vars", "step", "level"},
+...], the first of which leads: the others are put in its units and
+longitudes. "difference" is JSON of the two panels' numbers, [one, two], for
+one minus two. LinkedSteps is a part of oceanval.viewer_app.ViewerSteps, whose
+panels and drawing it shares.
+"""
+
+import functools
+import json
+import threading
+import traceback
+
+import numpy as np
+
+from oceanval import unit_display, viewer_compare, viewer_point
+from oceanval.transects import format_lat, format_lon
+
+
+def _number(text):
+    try:
+        value = float(text)
+    except (TypeError, ValueError):
+        return None
+    return value if np.isfinite(value) else None
+
+
+def _said(reply):
+    """What an endpoint answers the page with, or what went wrong, in words."""
+    @functools.wraps(reply)
+    def answered(self, query):
+        try:
+            return reply(self, query)
+        except (ValueError, KeyError) as error:
+            return {"ok": False, "error": str(error.args[0]) if error.args else str(error)}
+        except Exception as error:  # noqa: BLE001 - told to the page
+            traceback.print_exc()
+            return {"ok": False, "error": f"{type(error).__name__}: {error}"}
+    return answered
+
+
+def _title(slot):
+    """What a panel is called, as the page's panelTitle: its name in the bank, else its folder or file."""
+    name = str(slot.form.get("name") or "").strip()
+    parts = [part for part in str(slot.form.get("simdir") or "").replace("\\", "/").split("/") if part]
+    return name or (parts[-1] if parts else f"Simulation {slot.number}")
+
+
+class LinkedSteps:
+    """The linked maps of the viewer's panels."""
+
+    def _init_linked(self):
+        self._differences = viewer_compare.Differences()
+        # the difference maps drawn last, as each panel keeps its own (viewer_point.Points)
+        self._difference_points = viewer_point.Points()
+
+    def _linked_drop(self):
+        """Let go of the differences worked out. Whatever is working one out is let finish, not waited for: called with
+        the lock held."""
+        old, self._differences = self._differences, viewer_compare.Differences()
+        self._difference_points.close()
+        threading.Thread(target=old.close, daemon=True).start()
+
+    def _linked_sides(self, query):
+        """The maps a request is of, in order, the one that leads first: [(slot, viewer_compare.Side)]."""
+        sides = []
+        for asked in json.loads(query.get("maps") or "[]"):
+            slot = self._viewer_slot_of(asked["viewer"])
+            catalogue = slot.catalogue if slot is not None else None
+            if catalogue is None:
+                raise ValueError("One of the simulations is no longer there.")
+            sides.append((slot, viewer_compare.Side(
+                catalogue, int(asked["stream"]), tuple(asked["vars"]), int(asked.get("step") or 0),
+                int(asked.get("level") or 0), tuple(slot.missing), str(asked.get("label") or _title(slot)),
+            )))
+        if not sides:
+            raise ValueError("There is nothing to map.")
+        return sides
+
+    @staticmethod
+    def _linked_pair(sides, query):
+        """The two Sides a difference is of, or None if none is asked for."""
+        wanted = json.loads(query.get("difference") or "[]")
+        if len(wanted) != 2:
+            return None
+        by_number = {slot.number: side for slot, side in sides}
+        return tuple(by_number[int(number)] for number in wanted)
+
+    @_said
+    def viewer_linked(self, query):
+        """The maps of the panels asked for, on one colour scale: {"ok", "maps" ({panel number: what viewer_plot gives, or
+        {"ok": False, "error"}}), "clim", "units" (the first's, and "units_text" as they are written), "notes" (what was converted), and, if two are to be
+        subtracted, "difference" (as a map, with "note", how it was worked out)}."""
+        from oceanval import viewer_plots
+
+        sides = self._linked_sides(query)
+        lead = sides[0][1]
+        units = lead.about["units"]
+        read, notes, maps = {}, [], {}
+        for slot, side in sides:
+            try:
+                data, when = side.catalogue.field(side.stream, side.names, side.step, side.level, side.missing)
+                attrs = data.attrs
+                if side is not lead:
+                    convert = viewer_compare.conversion(units, side.about, side.label)
+                    if convert.note:
+                        notes.append(convert.note)
+                    if convert.changes:
+                        data = data * convert.multiplier + convert.adder
+                        data.attrs = attrs
+                read[slot.number] = (slot, side, data, when)
+            except ValueError as error:
+                maps[slot.number] = {"ok": False, "error": str(error)}
+        log = query.get("log") == "1"
+        ends = [value for _, _, data, _ in read.values() for value in _ends(data.values)]
+        limits, symmetric = viewer_plots.colour_limits(ends, _number(query.get("vmin")), _number(query.get("vmax")), log)
+        style = {
+            "cmap": query.get("cmap") or ("RdBu_r" if symmetric else "viridis"), "vmin": limits[0], "vmax": limits[1],
+            "log": query.get("log"), "coast": query.get("coast"),
+        }
+        centre = None
+        for number, (slot, side, data, when) in read.items():
+            about = side.about
+            maps[number] = self._viewer_map(
+                slot, side.catalogue, side.stream, side.step, about, data, when, style,
+                centre=None if side is lead else centre, keep=True,
+            )
+            if side is lead:
+                centre = viewer_plots.middle_longitude(data, about, about["name"], side.mesh)
+            # sent back with a click on the map
+            maps[number]["centre"] = None if side is lead else centre
+        reply = {"ok": True, "maps": maps, "clim": list(limits), "units": units, "units_text": unit_display.plain(units), "notes": notes}
+        try:
+            pair = self._linked_pair(sides, query)
+            if pair is not None:
+                reply["difference"] = self._linked_difference(pair, centre, query)
+        except (ValueError, KeyError) as error:
+            reply["difference"] = {"ok": False, "error": str(error.args[0])}
+        return reply
+
+    def _linked_difference(self, pair, centre, query):
+        """The map of a difference, symmetric about 0 unless its limits are given."""
+        from oceanval import viewer_plots
+
+        found = self._differences.get(*pair)
+        if not np.isfinite(found.data.values).any():
+            raise ValueError("The two simulations have no place where both have a value.")
+        vmin, vmax = _number(query.get("dmin")), _number(query.get("dmax"))
+        if vmin is None and vmax is None:
+            top = float(np.nanmax(np.abs(found.data.values))) or 1.0
+            vmin, vmax = -top, top
+        with self._viewer_drawing:
+            item, _, clim, cells = viewer_plots.draw_map(
+                found.data, found.about, viewer_compare.NAME, cmap=query.get("dcmap") or "RdBu_r", vmin=vmin, vmax=vmax,
+                coast=query.get("coast") == "1", mesh=found.mesh, mark=True, centre=centre,
+            )
+        return {
+            "ok": True, "item": item, "clim": clim, "note": found.note,
+            "drawn": self._difference_points.drew(cells, found.data), "units": pair[0].about["units"],
+        }
+
+    @_said
+    def viewer_linked_limits(self, query):
+        """The range of every map asked for over its steps "first" to "last" (each map's own), in the first's units:
+        {"ok", "vmin", "vmax", "symmetric"}, for an animation to keep."""
+        from oceanval import viewer_plots
+
+        sides = self._linked_sides(query)
+        units = sides[0][1].about["units"]
+        ends = []
+        for (_, side), asked in zip(sides, json.loads(query["maps"])):
+            found = side.catalogue.limits(
+                side.stream, side.names, side.level, side.missing, first=asked.get("first") or 0, last=asked.get("last"),
+            )
+            if found is not None:
+                convert = viewer_compare.conversion(units, side.about, side.label)
+                ends += [value * convert.multiplier + convert.adder for value in found[:2]]
+        if not ends:
+            return {"ok": False, "error": "Every cell is missing, so there is nothing to show. Check the missing values."}
+        (low, high), symmetric = viewer_plots.colour_limits(ends)
+        return {"ok": True, "vmin": low, "vmax": high, "symmetric": symmetric}
+
+    @_said
+    def viewer_linked_stats(self, query):
+        """The mean and RMSD of a difference in the area shown ("box": JSON of west, east, south, north):
+        {"ok", "mean", "rmsd"}, both None where there is no value."""
+        pair = self._linked_pair(self._linked_sides(query), query)
+        if pair is None:
+            raise ValueError("There is no difference to work them out of.")
+        found = self._differences.get(*pair).statistics(json.loads(query.get("box") or "null"))
+        return {"ok": True, **(found or {"mean": None, "rmsd": None})}
+
+    @_said
+    def viewer_linked_values(self, query):
+        """What the maps have at x and y of them: {"ok", "place" (in words), "values" ({panel number, or "difference":
+        value or None})}. "drawn" is JSON of {panel number, or "difference": the number of its map}."""
+        x, y = float(query["x"]), float(query["y"])
+        values = {}
+        for name, number in json.loads(query.get("drawn") or "{}").items():
+            slot = None if name == "difference" else self._viewer_slot_of(name)
+            points = self._difference_points if name == "difference" else slot.points if slot is not None else None
+            values[name] = None if points is None or number is None else points.value_at(int(number), x, y)
+        return {"ok": True, "place": f"{format_lon(x, 1)}, {format_lat(y, 1)}", "values": values}
+
+
+def _ends(values):
+    """The least, the greatest and the least positive value of an array (none, if it has none): all that a colour scale
+    is made from (viewer_plots.colour_limits)."""
+    finite = np.asarray(values, dtype="float64")
+    finite = finite[np.isfinite(finite)]
+    positive = finite[finite > 0]
+    return [float(value) for value in (*((finite.min(), finite.max()) if finite.size else ()), *((positive.min(),) if positive.size else ()))]

@@ -150,8 +150,10 @@ def frame_aspect(x_range, y_range, axes):
     return yspan / xspan
 
 
-# the name of the layer of a map that the page marks a cell in (see _marked), and of its source
+# the name of the layer of a map that the page marks a cell in (see _marked), and of its source; and of the one it has a
+# cross in, where the pointer is on a map linked to it
 MARK = "vw-mark"
+CROSS = "vw-cross"
 
 
 def _marked(figure):
@@ -168,12 +170,15 @@ def _marked(figure):
         figure.scatter(
             "x", "y", source=source, size=15, fill_color=None, line_color=colour, line_width=width, level="overlay",
         )
+    cross = ColumnDataSource({"x": [], "y": []}, name=CROSS)
+    for colour, width in (("#ffffff", 4), ("#0b2530", 1.5)):
+        figure.scatter("x", "y", source=cross, size=17, marker="cross", line_color=colour, line_width=width, level="overlay")
 
 
 def _render(plot, axes=None, mark=False):
     """The figure as a json_item, with "aspect": its frame's height / width
     (frame_aspect), which the page sizes the frame by, or None to fill the
-    space. With mark, it has the layer the page marks a cell in (_marked)."""
+    space, "axes", what they are (viewer_cells), and "extent", from where to where they go (x, then y). With mark, it has the layer the page marks a cell in (_marked)."""
     import holoviews as hv
     from bokeh.embed import json_item
     from bokeh.models import BoxZoomTool
@@ -194,6 +199,12 @@ def _render(plot, axes=None, mark=False):
             tool.match_aspect = True
     item = json_item(figure)
     item["aspect"] = aspect
+    item["axes"] = axes
+    item["extent"] = None
+    try:
+        item["extent"] = [float(end) for end in (figure.x_range.start, figure.x_range.end, figure.y_range.start, figure.y_range.end)]
+    except (AttributeError, TypeError, ValueError):
+        pass
     return item
 
 
@@ -467,9 +478,47 @@ def _lay_out(data, about, name, mesh=None):
     return _Layout(data, x, y, kind, cells, notes)
 
 
-def cells_of(data, about, name, mesh=None):
+def moved_to(layout, centre):
+    """layout with its longitudes about the longitude centre, moved by whole turns: those of an image or a rectilinear
+    mesh each on its own, so that a map of 0 to 360 is one of -180 to 180; those of a curvilinear mesh, whose cells must
+    stay beside each other, all together. As it was if it is on them already, or is not on longitudes."""
+    data, x = layout.data, layout.x
+    if centre is None or layout.cells.axes != "lonlat" or x not in data.coords:
+        return layout
+    lons = np.asarray(data[x].values, dtype="float64")
+    if lons.ndim == 1:
+        turns = 360 * np.floor((centre + 180 - lons) / 360)
+        gaps = np.diff(np.sort(lons + turns))
+        if gaps.size and gaps.max() > 3 * np.median(gaps):
+            # part of the globe, which would come apart
+            turns = np.full(lons.shape, 360 * np.round((centre - (lons.min() + lons.max()) / 2) / 360))
+    else:
+        turns = 360 * np.round((centre - (np.nanmin(lons) + np.nanmax(lons)) / 2) / 360)
+    if not np.any(turns):
+        return layout
+    data = data.assign_coords({x: (data[x].dims, lons + turns, data[x].attrs)})
+    kind = layout.kind
+    if lons.ndim == 1:
+        data = data.sortby(x)
+        # what were its two ends meet in the middle, not always a cell apart
+        if kind == "image" and _uneven(data[x].values):
+            kind = "quadmesh"
+            data, _ = _thin(data, MAX_QUADS)
+    return layout._replace(data=data, kind=kind, cells=viewer_cells.MovedCells(layout.cells, centre))
+
+
+def middle_longitude(data, about, name, mesh=None):
+    """The longitude half way across a map (see draw_map), for moved_to, or None if it is not on longitudes."""
+    layout = _lay_out(data, about, name, mesh)
+    if layout.cells.axes != "lonlat" or layout.x not in layout.data.coords:
+        return None
+    lons = layout.data[layout.x].values
+    return float((np.nanmin(lons) + np.nanmax(lons)) / 2)
+
+
+def cells_of(data, about, name, mesh=None, centre=None):
     """The viewer_cells of a map (see draw_map), which is not drawn."""
-    return _lay_out(data, about, name, mesh).cells
+    return moved_to(_lay_out(data, about, name, mesh), centre).cells
 
 
 def map_plot(data, about, name, **options):
@@ -477,14 +526,15 @@ def map_plot(data, about, name, **options):
     return draw_map(data, about, name, **options)[:3]
 
 
-def draw_map(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coast=False, mesh=None, mark=False):
+def draw_map(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coast=False, mesh=None, mark=False, centre=None):
     """The map of a 2-D slice (see viewer_catalogue.Catalogue.field), as (json_item, with
     its frame's "aspect" (see _render), notes, the colour scale's limits, which cell of the grid is where on it (see
     viewer_cells)). A slice of a variable on an FVCOM mesh is drawn as an image of the mesh (mesh_image), and needs its
-    mesh. mark: with the layer the page marks a cell in (_marked)."""
+    mesh. mark: with the layers the page marks a cell in (_marked). centre: the longitude its own are moved to be about
+    (moved_to)."""
     import hvplot.xarray  # noqa: F401 - registers .hvplot
 
-    data, x, y, kind, cells, notes = _lay_out(data, about, name, mesh)
+    data, x, y, kind, cells, notes = moved_to(_lay_out(data, about, name, mesh), centre)
     (low, high), symmetric = colour_limits(data.values, vmin, vmax, log)
     if log and high <= 0:
         log = False
@@ -509,7 +559,7 @@ def draw_map(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coas
         plot = draw(**options)
         # every coastline is drawn over the map in its own axes (coastline_overlay), never by geoviews, whose
         # shared coastline, once one map has been drawn, refuses many of the maps after it
-        if coast and about.get("mesh"):
+        if coast and about.get("mesh") and not isinstance(cells, viewer_cells.MovedCells):
             line, coast_notes = mesh_coastline(mesh, x, y)
         elif coast and cells.axes:
             line, coast_notes = _grid_coastline(data, x, y, kind)

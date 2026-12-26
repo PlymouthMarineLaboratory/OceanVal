@@ -42,6 +42,7 @@ import time
 import traceback
 
 from oceanval import user_cache, viewer_catalogue, viewer_cells, viewer_point
+from oceanval.viewer_linked import LinkedSteps
 
 # the action of these steps, which the landing page's tile chooses
 VIEWER = "viewer"
@@ -317,7 +318,7 @@ def _panel_number(value):
     return number if 1 <= number <= VIEWERS_MOST else None
 
 
-class ViewerSteps:
+class ViewerSteps(LinkedSteps):
     """The View simulation output steps of oceanval.app.App: its lock,
     _notify, view, action and the rest are the App's own. The viewer's
     panels (ViewerSlot) are kept in self.viewers by number."""
@@ -331,6 +332,7 @@ class ViewerSteps:
         self._viewer_turn = threading.Lock()
         # one map is drawn at a time: geoviews keeps state of its own between maps
         self._viewer_drawing = threading.Lock()
+        self._init_linked()
 
     def _viewer_state(self):
         return {
@@ -378,6 +380,7 @@ class ViewerSteps:
     def _viewer_drop_all(self):
         """Stop every panel's reading and let go of their files. Called with
         the lock held; returns the catalogues, which the caller closes."""
+        self._linked_drop()
         dropped = [self._viewer_drop(slot) for slot in self.viewers.values()]
         return [catalogue for catalogue in dropped if catalogue is not None]
 
@@ -753,14 +756,19 @@ class ViewerSteps:
         """The map the page asks for: {"ok", "item" (a Bokeh json_item),
         "notes", "clim" (the colour scale's limits), "when", "file", "drawn" (its number, for a click on it: see
         viewer_point)}."""
-        from oceanval import viewer_plots
-
         stream = query.get("stream", "0")
         step, level = int(query.get("step") or 0), int(query.get("level") or 0)
         names = parse_names(query.get("vars"))
         about = found.combined(stream, names)
-        name = about["name"]
         data, when = found.field(stream, names, step, level, slot.missing)
+        return self._viewer_map(slot, found, stream, step, about, data, when, query)
+
+    def _viewer_map(self, slot, found, stream, step, about, data, when, query, centre=None, keep=False):
+        """The reply of viewer_plot for a slice read (see Catalogue.field) of a panel's simulation. centre: the longitude
+        the map's are moved to be about (viewer_plots.moved_to). keep: its values too, for Points.value_at."""
+        from oceanval import viewer_plots
+
+        name = about["name"]
         n_missing = data.attrs.get("n_missing", 0)
         with self._viewer_drawing:
             item, notes, clim, cells = viewer_plots.draw_map(
@@ -771,6 +779,7 @@ class ViewerSteps:
                 log=query.get("log") == "1",
                 coast=query.get("coast") == "1",
                 mesh=found.mesh(stream) if about.get("mesh") else None,
+                centre=centre,
             )
         if about["units_differ"]:
             notes.append(
@@ -784,7 +793,7 @@ class ViewerSteps:
         warning = next((note for note in notes if note.startswith(viewer_plots.COAST_FAILED)), None)
         return {
             "ok": True, "item": item, "notes": notes, "clim": clim, "when": when, "n_missing": n_missing,
-            "warning": warning, "drawn": slot.points.drew(cells),
+            "warning": warning, "drawn": slot.points.drew(cells, data if keep else None),
             "file": viewer_catalogue.relative(record["files"][index], found.simdir),
         }
 
@@ -821,7 +830,9 @@ class ViewerSteps:
         if cells is None:
             # a map drawn too long ago for its cells to be kept: laid out again
             data, _ = found.field(stream, names, _whole(query.get("step")) or 0, _whole(query.get("level")) or 0, slot.missing)
-            cells = viewer_plots.cells_of(data, about, about["name"], found.mesh(stream) if about.get("mesh") else None)
+            cells = viewer_plots.cells_of(
+                data, about, about["name"], found.mesh(stream) if about.get("mesh") else None, _number(query.get("centre")),
+            )
         cell = cells.at(x, y)
         if cell is None:
             return nothing
@@ -834,7 +845,8 @@ class ViewerSteps:
         if pending:
             data.read_ends()
         # (the others know it themselves)
-        lon, lat = found.position(stream, names, cell) if isinstance(cells, viewer_cells.RasterCells) else (None, None)
+        kind = getattr(cells, "inner", cells)
+        lon, lat = found.position(stream, names, cell) if isinstance(kind, viewer_cells.RasterCells) else (None, None)
         mark = cells.centre(cell, lon, lat)
         return {
             "ok": True, "found": True, "cell": cell, "mark": mark,

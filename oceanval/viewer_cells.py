@@ -10,6 +10,8 @@ found is the one whose colour is under the pointer:
     QuadCells    a curvilinear mesh: the quadrilateral drawn that the point is in
     RasterCells  a grid drawn on a regular one (viewer_grid.Raster): the cell the
                  map took the pixel's colour from
+    MovedCells   any of the others, on a map drawn 360 degrees from its file's
+                 longitudes, all of it or in part (viewer_plots.moved_to)
     MeshCells    an FVCOM mesh (viewer_mesh.Raster): the triangle the pixel is
                  in, or for values on the nodes, which are shaded across it, the
                  one of its corners that weighs most at the pixel
@@ -207,3 +209,26 @@ class MeshCells(_Pixels):
             corners = mesh.triangles[cell["nele"]]
             return float(mesh.x[corners].mean()), float(mesh.y[corners].mean())
         return float(mesh.x[cell["node"]]), float(mesh.y[cell["node"]])
+
+
+class MovedCells:
+    """The cells of a map whose longitudes are moved by whole turns to be about the longitude centre, as linked maps are
+    so that all are on one map's longitudes: inner is what the cells were before."""
+
+    def __init__(self, inner, centre):
+        self.inner = inner
+        self.middle = centre
+        self.axes = inner.axes
+        self.dims = inner.dims
+
+    def at(self, x, y):
+        # the longitude the file's own way of having them has: this one, or a turn either way
+        for turn in (0, 360, -360, 720, -720):
+            cell = self.inner.at(x + turn, y)
+            if cell is not None:
+                return cell
+        return None
+
+    def centre(self, cell, lon=None, lat=None):
+        x, y = self.inner.centre(cell, lon, lat)
+        return x + 360 * float(np.floor((self.middle + 180 - x) / 360)), y

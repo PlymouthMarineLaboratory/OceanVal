@@ -141,4 +141,22 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   redraws and starts or stops Play, held in `mirrorPending` until the catalogue is loaded. A new tab sends `hello` and the other answers.
   Zoom is not mirrored. When the panel's slot goes (Back/Restart), `#mirror-closed` covers the page.
 
+- **Maps moving together** (2026-12-26, the user's choices: one shared column while linked; all are linked, two are compared). The page's `LinkedMaps`
+  (the one `linked`) and the server's `viewer_linked.LinkedSteps` (a base of `ViewerSteps`) and `viewer_compare.py` (no window code).
+  - **One panel leads** (`linked.lead`): its variable column is *moved* to `#vw-shared-side`, so its controls and listeners are used as they are. Hence a
+    panel finds its parts by `this.parts`, kept when it is made, never by a query of its root. Its `requestPlot`, `fetchFrame` and `ensureScale` ask
+    `/api/viewer/linked` for every map in one reply; a follower's `requestPlot` goes to the lead. `giveBack` returns all that was lent (columns, missing
+    value boxes, titles) and must be called before a panel goes (`linked.leaving`). Unlinking goes on from where the maps were (`lend`).
+  - **`MapFigures`** is the two stacked figures of a box (drawing, fitting, letting go); `ViewerPanel` extends it, and the difference is one by itself.
+  - **What goes with what is worked out in the page** (`match`: `asks` for the variable and file type, `stepOf`, `levelOf`). Times are matched by the text of
+    their month, day or year (`TIME_PARTS`), never by `stepAt`, which pairs the wrong month where two models stamp months on different days. A time a run lacks is said,
+    not replaced. Depths are matched by the nearest, in metres (CESM's are in centimetres), never interpolated.
+  - **The difference** is on the coarser grid (`viewer_compare.spacing`), by nctoolkit, with `finite_missing` before regridding and before the means; `Differences` keeps the
+    last few as files, so a zoom asks only for `statistics` (`sellonlatbox`, then `robust_spatial_mean`). One is worked out at a time (`_working`).
+  - **Longitudes**: `viewer_plots.moved_to` puts a map about the lead's middle longitude, and its cells become `viewer_cells.MovedCells`, so a click still finds
+    the file's own cell. The page sends `centre` back with a click, for a map whose cells are no longer kept.
+  - `Points.value_at` gives the value under the pointer from the last `VALUES_KEPT` maps drawn. The layers `vw-mark` (the ring) and `vw-cross` are in every viewer map.
+  - A swipe is two panels in one grid cell, the upper with no background and its plot clipped (`clip-path`, which also cuts off its pointer events).
+  - Tests: `tests/test_viewer_compare.py` (xarray and numpy check it), `test_viewer_linked_app.py` (HTTP), `test_viewer_linked.py` (browser).
+
 - `viewer_remove` (`/api/viewer/remove`): panel 1's × empties it (a fresh `ViewerSlot(1)`, its box reopens blank via `ViewerPanel.justEmptied` in `renderViewers`); panels 2–4 are removed. Panel 1's × shows only while it has a simulation.

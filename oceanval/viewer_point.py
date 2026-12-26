@@ -94,6 +94,8 @@ FORGOTTEN = 120
 # the maps whose cells are kept for a panel (an animation's are drawn ahead, for each tab that shows the panel), and
 # the cells whose data are
 MAPS_KEPT = 32
+# of how many linked maps, which can be large, the values are kept
+VALUES_KEPT = 3
 CELLS_KEPT = 6
 
 
@@ -853,17 +855,35 @@ class Points:
         self._lock = threading.Lock()
         self._numbers = itertools.count(1)
         self._drawn = OrderedDict()
+        # the values of the linked maps drawn last (see viewer_linked), by the same numbers
+        self._values = OrderedDict()
         self._cells = OrderedDict()
         self._jobs = {}
 
-    def drew(self, cells):
-        """Keep the viewer_cells of a map: returns the number the page names the map by."""
+    def drew(self, cells, values=None):
+        """Keep the viewer_cells of a map, and its values (a DataArray) if they are given: returns the number the page
+        names the map by."""
         with self._lock:
             number = next(self._numbers)
             self._drawn[number] = cells
             while len(self._drawn) > MAPS_KEPT:
                 self._drawn.popitem(last=False)
+            if values is not None:
+                self._values[number] = values
+                while len(self._values) > VALUES_KEPT:
+                    self._values.popitem(last=False)
         return number
+
+    def value_at(self, number, x, y):
+        """The value of a map drawn, whose values were kept, at x and y of it: None where it has none, or if they are no
+        longer kept."""
+        with self._lock:
+            cells, values = self._drawn.get(number), self._values.get(number)
+        cell = None if cells is None or values is None else cells.at(x, y)
+        if cell is None:
+            return None
+        value = float(values.isel({dim: at for dim, at in cell.items() if dim in values.dims}).values)
+        return value if np.isfinite(value) else None
 
     def cells_of(self, number):
         """The viewer_cells of a map drawn, or None if they are no longer kept."""
@@ -911,6 +931,7 @@ class Points:
             if page is None:
                 self._jobs.clear()
                 self._drawn.clear()
+                self._values.clear()
                 self._cells.clear()
             else:
                 self._jobs.pop(page, None)

@@ -6421,6 +6421,10 @@ class _Handler(recipes_gui._Handler):
             "/api/viewer/catalogue",
             "/api/viewer/plot",
             "/api/viewer/limits",
+            "/api/viewer/linked",
+            "/api/viewer/linked/limits",
+            "/api/viewer/linked/stats",
+            "/api/viewer/linked/values",
             "/api/viewer/missing",
             "/api/viewer/point",
             "/api/viewer/point/plot",
@@ -6487,6 +6491,14 @@ class _Handler(recipes_gui._Handler):
             self._reply_json(200, self.app.transect_map(query.get("lines", "")))
         elif url.path == "/api/viewer/limits":
             self._reply_json(200, self.app.viewer_limits(query))
+        elif url.path == "/api/viewer/linked":
+            self._reply_json(200, self.app.viewer_linked(query))
+        elif url.path == "/api/viewer/linked/limits":
+            self._reply_json(200, self.app.viewer_linked_limits(query))
+        elif url.path == "/api/viewer/linked/stats":
+            self._reply_json(200, self.app.viewer_linked_stats(query))
+        elif url.path == "/api/viewer/linked/values":
+            self._reply_json(200, self.app.viewer_linked_values(query))
         elif url.path == "/api/viewer/missing":
             self._reply_json(200, self.app.viewer_missing_guess(query))
         elif url.path == "/api/viewer/point":
