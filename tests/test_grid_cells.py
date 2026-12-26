@@ -126,15 +126,13 @@ def test_the_first_columns_are_cut_from_files_with_times_and_without(tmp_path):
 
 
 class TestInterpolation:
-    """The values at the observed depths, as match_points gave them (nctoolkit's interp, max_extrap=0)"""
+    """The values at the observed depths, as match_points gave them: scipy's interp1d, and nothing outside the levels"""
 
     @staticmethod
     def _as_match_points(depths, values, wanted):
-        from nctoolkit.mp_matchups import interp
+        from scipy.interpolate import interp1d
 
-        return np.array([
-            float(np.asarray(interp(list(d), v, [w], max_extrap=0)).ravel()[0]) for d, v, w in zip(depths, values, wanted)
-        ])
+        return np.array([float(interp1d(d, v, bounds_error=False)(w)) for d, v, w in zip(depths, values, wanted)])
 
     def test_between_levels_it_is_linear(self):
         depths = np.array([[1.0, 3.0, 7.0, 15.0]] * 5)
