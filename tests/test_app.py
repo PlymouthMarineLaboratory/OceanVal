@@ -6874,7 +6874,7 @@ def test_a_transect_in_a_browser(browser, tmp_path, monkeypatch):
     north-south or east-west, each row says what it is or what is wrong with it, and the
     report cannot be asked for until it can be used. A model not known to be global has
     no named sections."""
-    ink_bold = ["rgb(11, 37, 48)", "700"]
+    ink_bold = ["rgb(29, 29, 31)", "700"]
     app, validated = report_options_app(tmp_path, monkeypatch, gridded=True)
     url = app.start()
     try:
@@ -6962,7 +6962,7 @@ def test_depth_bins_in_a_browser(browser, tmp_path, monkeypatch):
     with the depth bins: OceanVal's own to start with, each removed with its
     x, more added with +, and the report not asked for while they cannot be
     used."""
-    ink_bold = ["rgb(11, 37, 48)", "700"]
+    ink_bold = ["rgb(29, 29, 31)", "700"]
     app, validated = report_options_app(tmp_path, monkeypatch, gridded=False, vertical=True)
     url = app.start()
     try:
@@ -7128,7 +7128,7 @@ def test_comparing_validations_in_a_browser(browser, tmp_path, monkeypatch):
         problem = page.locator("#cm-rows .group__line.is-error")
         assert problem.text_content() == "Simulation 2: There is no directory at this path."
         assert problem.evaluate("node => [getComputedStyle(node).color, getComputedStyle(node).fontWeight]") == [
-            "rgb(11, 37, 48)", "700",
+            "rgb(29, 29, 31)", "700",
         ]
         assert "is-invalid" in page.get_attribute("#c-dir_2", "class")
         assert compared == []
@@ -7669,7 +7669,7 @@ def test_no_files_in_the_simulation_is_bold_and_large(browser, tmp_path):
             "node => [getComputedStyle(node).color, getComputedStyle(node).fontWeight, getComputedStyle(node).fontSize]"
         )
         # in the ink colour (errors are bold ink; red is for boxes and bars)
-        assert body == ["rgb(11, 37, 48)", "700", "25px"]
+        assert body == ["rgb(29, 29, 31)", "700", "25px"]
     finally:
         app.close()
 
@@ -8133,7 +8133,7 @@ def test_the_units_step_in_a_browser(browser, tmp_path, monkeypatch):
                 "node => [getComputedStyle(node).color, getComputedStyle(node).fontWeight]"
             )
 
-        ink_bold = ["rgb(11, 37, 48)", "700"]
+        ink_bold = ["rgb(29, 29, 31)", "700"]
         oceanval = nitrate.locator('input[data-units-box="multiplier"]')
         oceanval_note = nitrate.locator(f"{below}//*[contains(@class, 'group__line')]")
         assert look(oceanval) == ink_bold
@@ -8295,7 +8295,7 @@ def test_going_back_keeps_what_was_entered_in_a_browser(browser, tmp_path, monke
         else start_run([args[0], str(stand_in)], label),
     )
     url = app.start()
-    ink_bold = ["rgb(11, 37, 48)", "700"]
+    ink_bold = ["rgb(29, 29, 31)", "700"]
     # (WOA23, ticked here, as NSBC has no temperature any more)
     woa23 = 'input[aria-label="WOA23, Global, for Temperature"]'
     woa23_start = 'input[aria-label="First year of WOA23 observations for Temperature"]'
@@ -8460,7 +8460,7 @@ def test_the_recipes_window_after_the_simulation_changes_in_a_browser(browser, t
     app = App(cwd=str(tmp_path))
     app.choose("validate_menu")
     url = app.start()
-    ink_bold = ["rgb(11, 37, 48)", "700"]
+    ink_bold = ["rgb(29, 29, 31)", "700"]
     try:
         app.choose("matchup")
         app.choose_model_type("biogeochemistry")

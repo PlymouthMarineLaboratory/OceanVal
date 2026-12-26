@@ -6285,7 +6285,6 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps):
             if self.closed.is_set():
                 return
             self.closed_reason = reason
-            self.closed.set()
             run, page = self.run, self.recipes_page
             self._cancel_register_check()
             self._drop_model_check()
@@ -6295,6 +6294,8 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps):
             self._drop_bank_extract()
             self._drop_store_expand()
             viewed = self._viewer_drop_all()
+            # only once everything is let go of: whoever waits for it reads the app without the lock
+            self.closed.set()
             self._notify()
         for catalogue in viewed:
             catalogue.close()

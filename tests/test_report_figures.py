@@ -140,8 +140,10 @@ def test_every_figure_has_the_code_that_draws_it_again(reports, tmp_path):
     _, detailed = reports
     html_dir = str(detailed / "oceanval_report/_build/html/notebooks")
     shown = check_every_figure_has_its_code(html_dir, str(detailed / "oceanval_results"))
-    # the point page and the summary as well as the gridded pages
-    assert all(shown[page][0] > 0 for page in shown if "methods" not in page), shown
+    # the point page and the summary as well as the gridded pages; the methods and the interactive map of the point
+    # matchups have no figures of this kind
+    without = ("methods", "matchup_map")
+    assert all(shown[page][0] > 0 for page in shown if not any(name in page for name in without)), shown
     assert check_the_code_draws_each_figure(html_dir, str(tmp_path)) == sum(n for n, _ in shown.values())
 
 
