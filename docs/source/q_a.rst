@@ -12,6 +12,9 @@ Python ``matchup``, ``analyze`` and ``compare_simulations`` stop with an error n
 A segmentation fault on ``cdo sinfo`` indicates that the data could potentially not be CF-compliant.
 Try changing the CDO version: https://anaconda.org/conda-forge/cdo
 
+If you have CDO 2.6, try CDO 2.5 first: ``conda install -c conda-forge "cdo<2.6"``. CDO 2.6.1 and 2.6.5
+crash on some files that are CF-compliant: those with a depth variable that differs from grid cell to grid cell.
+
 How do I validate multiple simulations?
 ---------------------------------------
 

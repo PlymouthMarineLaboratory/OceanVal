@@ -19,7 +19,9 @@ dependencies:
   # the non-MPI builds of the netCDF libraries (the MPI ones made report builds several times slower)
   - libnetcdf=*=nompi_*
   - hdf5=*=nompi_*
-  - cdo>2.1.0
+  # not 2.6: 2.6.1 and 2.6.5 segfault opening a file with a variable whose coordinates name a depth (standard_name
+  # "depth") that differs from cell to cell (tests/test_viewer_compare.py, test_levels_written_bottom_first)
+  - cdo>2.1.0,<2.6
   - nco
   - notebook
   - ipykernel
