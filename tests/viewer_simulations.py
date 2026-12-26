@@ -105,15 +105,16 @@ def regular_file(path, nt=3):
     return path
 
 
-def levels_file(path, nz=5, nt=2, height=None, stacking="even", land=-1e20):
+def levels_file(path, nz=5, nt=2, height=None, stacking="even", land=-1e20, depth_name="depth"):
     """Output whose levels have no depths of their own (a dimension z with no
     variable), as GETM writes: temp(time, z, y, x). With height "up", temp's
     coordinates name zc(time, z, y, x), a height positive up rising from the
     bottom (GETM's, level 0 the bottom), with land as GETM's land value; with
-    "down", a depth positive down rising from the surface; None, no vertical
-    coordinate. stacking says where the sea is: "even" every level of every
-    sea cell, "surface_first" fewer cells at each later level (a z-level
-    model), "surface_last" the reverse."""
+    "down", a depth positive down rising from the surface, with the
+    standard_name depth_name; None, no vertical coordinate. stacking says
+    where the sea is: "even" every level of every sea cell, "surface_first"
+    fewer cells at each later level (a z-level model), "surface_last" the
+    reverse."""
     ny, nx = 12, 10
     lon, lat = np.meshgrid(np.linspace(-4, 8, nx), np.linspace(50, 58, ny))
     sea = np.ones((ny, nx), bool)
@@ -136,7 +137,7 @@ def levels_file(path, nz=5, nt=2, height=None, stacking="even", land=-1e20):
         zc = np.broadcast_to(column[None, :, None, None], (nt, nz, ny, nx)).copy()
         zc[:, :, ~sea] = land
         attrs = {"units": "m", "positive": height, "axis": "Z",
-                 "standard_name": "height_above_mean_sea_level" if height == "up" else "depth"}
+                 "standard_name": "height_above_mean_sea_level" if height == "up" else depth_name}
         variables["zc"] = (("time", "z", "y", "x"), zc, attrs)
         variables["temp"][2]["coordinates"] = "lon lat zc"
     ds = xr.Dataset(

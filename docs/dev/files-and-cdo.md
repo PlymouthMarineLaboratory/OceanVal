@@ -14,13 +14,6 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   used by `output_years.signature`, `model_check.save_times_index`/`load_times_index` and the bank's size sum. A new loop of `os.stat`/`getsize`
   over a simulation's files must use it.
 
-### CDO 2.6 is kept out (`oceanval.yml`, 2026-12-26)
-
-- CDO 2.6.1 and 2.6.5 segfault as they open a file in which a variable's `coordinates` names a depth with `standard_name = "depth"`
-  that differs from cell to cell (3D or 4D; not a 1D one, and not GETM's `zct`, a height). Every command on the file crashes, `sinfo`
-  included, so it cannot be worked round in the code. 2.4.1 and 2.5.0 read them. Before allowing a newer CDO, run
-  `tests/test_viewer_compare.py::test_levels_written_bottom_first` with it: that is the test that failed in CI.
-
 ### `cdo sinfo` on every model file (`oceanval/cdo_check.py`)
 
 - `cdo sinfo file.nc` must never segfault; a file it crashes on means OceanVal **cannot work with the data** (everything reads model files

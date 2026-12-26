@@ -138,7 +138,8 @@ def test_sums_and_missing_values(tmp_path, side, differences):
 def test_levels_written_bottom_first(tmp_path, side, differences):
     for name, height in (("up", "up"), ("down", "down")):
         os.makedirs(tmp_path / name)
-        levels_file(str(tmp_path / name / "model.nc"), height=height)
+        # (CDO 2.6 crashes on a depth that differs from cell to cell if its standard_name is "depth")
+        levels_file(str(tmp_path / name / "model.nc"), height=height, depth_name="depth_below_geoid")
     # temp is 10 + the level's number: the surface is the last of one, and the first of the other
     up, down = side(str(tmp_path / "up"), names=("temp",), level=4), side(str(tmp_path / "down"), names=("temp",), level=0)
     found = differences.get(up, down)

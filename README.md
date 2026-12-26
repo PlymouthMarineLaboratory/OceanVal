@@ -55,7 +55,7 @@ Now, install the package.
 pip install .
 ```
 
-The `oceanval` command needs CDO, which the conda environment provides: run it with the `oceanval` environment activated. If `cdo` is not on the path it stops at once and says so. Use a CDO older than 2.6, as `oceanval.yml` does: CDO 2.6.1 and 2.6.5 crash on some model files whose depths differ from grid cell to grid cell.
+The `oceanval` command needs CDO, which the conda environment provides: run it with the `oceanval` environment activated. If `cdo` is not on the path it stops at once and says so.
 
 Alternatively, install the conda environment and package using the following commands:
 
