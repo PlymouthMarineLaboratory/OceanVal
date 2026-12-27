@@ -159,12 +159,11 @@ def _periods_text(what, found):
     return ", ".join(MONTHS[a - 1] if a == b else f"{MONTHS[a - 1]}–{MONTHS[b - 1]}" for a, b in _runs(found))
 
 
-def _missing(name, recipe, mine):
-    """What of a gridded dataset the pieces of the store lack: {"text" (a
-    sentence for each thing), "periods" (the years or decades not held, in
-    words, None if there are none), "held" (those that are, None if it is not
-    made of any), "areas" ([{"when", "area"}], where they are not the same for
-    every period held)}."""
+def _by_period(name, recipe, mine):
+    """The pieces of a gridded dataset by its periods, as (what those are (see
+    periods), [(period, the widest piece of each of its units, every piece of
+    each)] for the periods held, [(period, whether some of it is held)] for the
+    others)."""
     what, every = periods(name, recipe)
     by_unit = {}
     for piece in mine:
@@ -178,6 +177,38 @@ def _missing(name, recipe, mine):
             held.append((period, [max(pieces, key=lambda p: data_store.area_fraction(p["box"])) for pieces in found], found))
         else:
             lacking.append((period, any(found)))
+    return what, held, lacking
+
+
+def _by_area(held):
+    """The (period, piece) of each area asked for, of the periods held (see
+    _by_period)."""
+    areas = {}
+    for period, widest, _ in held:
+        for piece in widest:
+            areas.setdefault(tuple(piece["box"]), []).append((period, piece))
+    return areas
+
+
+def _area_of_each(name, recipe, mine):
+    """The area of each period of a gridded dataset, [{"when", "area"}], where
+    they are not the same for every one held, else []. A file of each is read."""
+    what, held, _ = _by_period(name, recipe, mine)
+    areas = _by_area(held)
+    if len(areas) < 2 or what is None:
+        return []
+    return [
+        {"when": _periods_text(what, list(dict.fromkeys(period for period, _ in members))), "area": _extent([members[0][1]])}
+        for members in areas.values()
+    ]
+
+
+def _missing(name, recipe, mine):
+    """What of a gridded dataset the pieces of the store lack: {"text" (a
+    sentence for each thing), "periods" (the years or decades not held, in
+    words, None if there are none), "held" (those that are, None if it is not
+    made of any)}. No file is read."""
+    what, held, lacking = _by_period(name, recipe, mine)
     text, not_held = [], None
     if lacking and what is not None:
         not_held = _periods_text(what, [period for period, _ in lacking])
@@ -186,25 +217,17 @@ def _missing(name, recipe, mine):
             f" Only some months of {_periods_text(what, some)} are held." if some and what != "Months" else ""
         ))
     domain = data_store.DOMAINS.get(recipe, data_store.GLOBAL)
-    areas = {}
-    for period, widest, _ in held:
-        for piece in widest:
-            areas.setdefault(tuple(piece["box"]), []).append((period, piece))
+    areas = _by_area(held)
     if any(not data_store.contains(list(box), domain) for box in areas):
         whole = "the globe" if domain == data_store.GLOBAL else "its area"
         text.append(f"Only part of {whole} is held" + (", and not the same part for each time." if len(areas) > 1 else "."))
-    by_area = []
-    if len(areas) > 1 and what is not None:
-        for box, members in areas.items():
-            when = list(dict.fromkeys(period for period, _ in members))
-            by_area.append({"when": _periods_text(what, when), "area": _extent([members[0][1]])})
     if store_expand.needs_levels(recipe):
         top = [period for period, _, found in held if not all(any(p.get("levels") == "all" for p in pieces) for pieces in found)]
         if top:
             of = "" if len(top) == len(held) or what is None else f" for {_periods_text(what, top)}"
             text.append(f"Only the surface is held{of}, not the water column.")
     has = _periods_text(what, [period for period, _, _ in held]) if held and what is not None else None
-    return {"text": text, "periods": not_held, "held": has, "areas": by_area}
+    return {"text": text, "periods": not_held, "held": has}
 
 
 def recipe_of(name, recipe):
@@ -440,6 +463,8 @@ def view(datasets, settings):
     it is held ("state") and what is not ("missing"); counts is how many of the
     gridded and of the point ones are in each state, and bytes the size of the
     files downloaded for each.
+    No stored file is opened, so that the pages come at once: area says where a
+    dataset is held, which only its files tell.
     The folder is the one saved in settings, never one the page names."""
     held, root, note = store_of(settings)
     datasets = [row for row in datasets if store_expand.kept(row["recipe"])]
@@ -447,14 +472,14 @@ def view(datasets, settings):
     for row in datasets:
         if row["name"] in WORKED_OUT:
             continue
-        year, column, extent, all_years, whole = _stored(row, held)
+        year, column, _, all_years, whole = _stored(row, held, extent=False)
         covered = (_point_coverage if row["point"] else _coverage).get((row["name"], row["recipe"]))
         mine = pieces_of(row, held) if year is not None else []
         # (what is held whole has every period: its "years_complete")
-        missing = {"text": [], "periods": None, "held": None, "areas": []}
+        missing = {"text": [], "periods": None, "held": None}
         if mine and not whole:
             missing = (
-                {"text": [LIVE_WORDS[row["recipe"]]], "periods": None, "held": year, "areas": []} if row["recipe"] in LIVE
+                {"text": [LIVE_WORDS[row["recipe"]]], "periods": None, "held": year} if row["recipe"] in LIVE
                 else _missing(row["name"], row["recipe"], mine)
             )
         rows.append(
@@ -472,7 +497,6 @@ def view(datasets, settings):
                 "downloaded": year is not None,
                 "water_column": column or ("Yes" if row["water_column"] else "No"),
                 "water_column_stored": column is not None,
-                "extent": extent or "—",
                 # "All years" (decades, months) when every one is held, else None
                 "years_complete": all_years,
                 "complete": whole,
@@ -482,8 +506,8 @@ def view(datasets, settings):
                 "missing_periods": missing["periods"],
                 # the years, decades or months held, of a dataset held in part
                 "periods": missing["held"],
-                # the area of each time, where they are not the same
-                "areas": missing["areas"],
+                # what it is made of: another list means there is something else to show, such as a wider area
+                "pieces": sorted(str(p.get("id")) for p in mine),
                 # whether there is anything to map (a year can have been looked for and have nothing)
                 "mappable": any(p.get("path") for p in mine),
             }
@@ -513,4 +537,22 @@ def view(datasets, settings):
     return {
         "ok": True, "has_store": bool((settings or {}).get("data_store")), "root": root, "note": note, "rows": rows,
         "counts": counts, "bytes": sizes, "datasets": fetchable,
+    }
+
+
+def area(datasets, settings, name, recipe):
+    """Where one of datasets is held, from its stored files themselves, as {"ok",
+    "extent", "areas"}: the area they cover together ("—" if there is nothing),
+    and that of each time where they are not the same ([{"when", "area"}]). Asked
+    for the dataset on show alone, as reading every dataset's files takes
+    seconds. The folder is the one saved in settings, as in view."""
+    row = next((x for x in datasets if (x["name"], x["recipe"]) == (name, recipe)), None)
+    if row is None or not store_expand.kept(recipe):
+        return {"ok": False, "error": "The data store does not keep that dataset."}
+    held, _, _ = store_of(settings)
+    _, _, extent, _, whole = _stored(row, held)
+    each = extent is not None and not whole and not row["point"]
+    return {
+        "ok": True, "extent": extent or "—",
+        "areas": _area_of_each(name, recipe, pieces_of(row, held)) if each else [],
     }

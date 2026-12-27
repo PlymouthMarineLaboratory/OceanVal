@@ -69,7 +69,10 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   `POST /api/data_store_view` (`App.view_data_store`, `store_view.view`) has a row for every built-in dataset the store keeps: not EN4 (`store_expand.kept`), nor stratification
   (`WORKED_OUT`: it is worked out from temperature and salinity, though Expand still offers it). `view` only looks (`data_store.pieces`: read-only, nothing written or locked).
   A row's `state` is `empty`, `partial` or `complete`; `missing` is what is lacking in sentences, `periods` and `missing_periods` the years, decades or months held and not (`store_view.periods` says what a
-  dataset is made of), `areas` the area of each where they differ.
+  dataset is made of), `pieces` the ids of what it is made of (the page draws a
+  dataset again when its row changes, so a wider area must change the row).
+  **`view` opens no stored file** (2026-12-27: reading every dataset's area took 2 s of a new session, and the tiles do not show it). `POST /api/data_store_area` (`App.view_data_store_area`, `store_view.area`) reads the
+  area of the one dataset on show: `extent`, and `areas`, that of each time where they differ. The page asks once for each `pieces` (`areaOf`), with a turning circle until it comes.
   **The extent is read from the stored files themselves** (`_box_of_file`: netCDF lon/lat, ICES csv columns; longitudes above 180 wrapped), never the index's `box`,
   which is what was asked for (NSBC's file is lon -15..13, the index says -20..13). A file under a netCDF read holds `netcdf_lock.LOCK`. The folder is the one saved in the settings,
   never one the request names.

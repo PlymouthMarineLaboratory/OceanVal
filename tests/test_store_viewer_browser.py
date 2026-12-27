@@ -6,6 +6,7 @@ tests/test_store_expand.py the Expand form."""
 import json
 import os
 import re
+import threading
 
 import numpy as np
 import pandas as pd
@@ -160,6 +161,55 @@ def test_a_click_plots_every_year_that_has_the_place(page):
     assert tab.is_hidden("#spot-error") and "Temperature" in tab.inner_text("#spot-title")
     tab.keyboard.press("Escape")
     tab.wait_for_selector("#spot-dialog", state="hidden")
+
+
+def _area_read(tab, id_="mg-held"):
+    tab.wait_for_function("(id) => !document.getElementById(id).textContent.includes('Reading the area')", arg=id_)
+    return tab.inner_text(f"#{id_}")
+
+
+def test_the_area_comes_after_the_rest_and_only_on_its_own_dataset(page, monkeypatch):
+    """Its files are read for it, which can take a while: the lists and the map do not wait for it."""
+    tab, app = page
+    let_go, really = threading.Event(), app.view_data_store_area
+
+    def slow(name, recipe):
+        if recipe == "cobe2":
+            let_go.wait(20)
+        return really(name, recipe)
+
+    monkeypatch.setattr(app, "view_data_store_area", slow)
+    try:
+        _gridded(tab, "temperature", "cobe2")
+        said = tab.inner_text("#mg-held")
+        assert "Held: 2000–2002; surface only." in said and "Reading the area" in said and _maps(tab)
+        # another dataset has its own, whatever that of the first is doing
+        tab.select_option("#mg-variable", "nitrate")
+        tab.select_option("#mg-source", "nsbc")
+        _settled(tab)
+        own = _area_read(tab)
+        assert "Complete" in own and "lat 48.5" in own
+        let_go.set()
+        tab.wait_for_timeout(500)
+        assert tab.inner_text("#mg-held") == own
+    finally:
+        let_go.set()
+    _gridded(tab, "temperature", "cobe2")
+    said = _area_read(tab)
+    assert tab.locator("#mg-held li").count() == 3 and "2001: lon 0.5 to 19.5, lat 50.5 to 64.5" in said
+
+
+def test_an_area_that_cannot_be_read_is_said_so(page, monkeypatch):
+    tab, app = page
+    really = app.view_data_store_area
+    monkeypatch.setattr(app, "view_data_store_area", lambda name, recipe: (200, {"ok": False, "error": "no"}))
+    _points(tab, "nitrate", "glodapv3")
+    assert "area could not be read" in _area_read(tab, "mp-held")
+    # and it is asked for again the next time
+    monkeypatch.setattr(app, "view_data_store_area", really)
+    _points(tab, "macrobenthos", "nsbs")
+    _points(tab, "nitrate", "glodapv3")
+    assert "lon -40 to -20, lat 40 to 50" in _area_read(tab, "mp-held")
 
 
 def test_a_month_without_the_depth_says_so(page):
@@ -508,6 +558,7 @@ def test_the_pages_in_the_dark(page):
     tab.wait_for_function("() => document.documentElement.dataset.theme === 'dark'")
     _gridded(tab, "temperature", "cobe2")
     light = lambda selector: tab.evaluate("(s) => getComputedStyle(document.querySelector(s)).color.match(/\\d+/g).slice(0, 3).reduce((a, b) => a + Number(b), 0) / 3", selector)
+    tab.wait_for_selector("#mg-held li")
     for selector in ("#mg-held .is-state", "#mg-held p", "#mg-held li", "#mg-source-label"):
         assert light(selector) > 150, selector
     tab.click("#appearance-toggle")

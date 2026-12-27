@@ -61,6 +61,10 @@ def held_of(folder, name, recipe):
     return next(row for row in reply["rows"] if (row["name"], row["recipe"]) == (name, recipe))
 
 
+def area_of(folder, name, recipe):
+    return store_view.area(app_module.BUILTIN_DATASETS, {"data_store": str(folder)}, name, recipe)
+
+
 def ask(app, call, **query):
     """What an endpoint answers a page with, which sends text."""
     reply = getattr(app, call)({key: str(value) for key, value in query.items()})
@@ -103,9 +107,46 @@ def test_a_dataset_is_empty_partial_or_complete(store):
     assert held_of(store, "nitrate", "glodapv3")["state"] == "complete"
     row = held_of(store, "temperature", "cobe2")
     assert row["state"] == "partial" and row["missing_periods"].startswith("1850–1999, 2003–") and row["periods"] == "2000–2002"
-    assert [one["when"] for one in row["areas"]] == ["2000", "2001", "2002"]
-    assert row["areas"][1]["area"] == "lon 0.5 to 19.5, lat 50.5 to 64.5"
+    areas = area_of(store, "temperature", "cobe2")["areas"]
+    assert [one["when"] for one in areas] == ["2000", "2001", "2002"]
+    assert areas[1]["area"] == "lon 0.5 to 19.5, lat 50.5 to 64.5"
     assert any("not the same part for each time" in text for text in row["missing"])
+
+
+def test_the_view_opens_no_stored_file(store, monkeypatch):
+    """The page came seconds late when it read every dataset's area from its files."""
+    def opened(path, kind):
+        raise AssertionError(f"{path} was opened")
+    monkeypatch.setattr(store_view, "_box_of_file", opened)
+    row = held_of(store, "temperature", "cobe2")
+    assert row["mappable"] and "extent" not in row and "areas" not in row
+
+
+def test_the_area_is_read_from_the_files_of_that_dataset_alone(store, monkeypatch):
+    read, really = [], store_view._box_of_file
+    monkeypatch.setattr(store_view, "_box_of_file", lambda path, kind: read.append(path) or really(path, kind))
+    before = files(store)
+    assert area_of(store, "nitrate", "glodapv3") == {"ok": True, "extent": "lon -40 to -20, lat 40 to 50", "areas": []}
+    assert len(read) == 1 and "glodapv3" in read[0]
+    # a file for each year of ICES, as their stations are not in the same places
+    assert area_of(store, "temperature", "ices")["extent"] == "lon -4 to 2, lat 50 to 56"
+    assert len(read) == 3
+    assert area_of(store, "phosphate", "woa23") == {"ok": True, "extent": "—", "areas": []}
+    assert not area_of(store, "nitrate", "nothing")["ok"] and not area_of(store, "temperature", "en4")["ok"]
+    assert len(read) == 3 and files(store) == before
+
+
+def test_a_dataset_whose_area_is_widened_is_another_row(tmp_path, monkeypatch):
+    """The page draws a dataset again when its row changes, and the row does not have its area."""
+    root = data_store.prepare(str(tmp_path))
+    made.cobe2(root, (2000,))
+    before = held_of(tmp_path, "temperature", "cobe2")
+    monkeypatch.setitem(made.AREAS, 2000, (-20, 10, 40, 65))
+    monkeypatch.setattr(made, "keep", lambda root, entry, write, extension: data_store._save(root, entry, write, extension, lambda old: True))
+    made.cobe2(root, (2000,))
+    after = held_of(tmp_path, "temperature", "cobe2")
+    assert before != after and {k: v for k, v in before.items() if k != "pieces"} == {k: v for k, v in after.items() if k != "pieces"}
+    assert area_of(tmp_path, "temperature", "cobe2")["extent"] == "lon -19.5 to 9.5, lat 40.5 to 64.5"
 
 
 def test_what_a_climatology_lacks_is_said(store):
@@ -183,7 +224,7 @@ def test_a_map_is_its_own_files_and_every_one_is_in_the_same_frame(maps, year):
     beyond = value_of(maps, COBE2, -120.5, 10.5, drawn["drawn"])
     assert (beyond is None) == (year != 2002)
     # (the area is said as the list of them has it)
-    area = next(one["area"] for one in held_of(maps.settings["data_store"], "temperature", "cobe2")["areas"] if one["when"] == str(year))
+    area = next(one["area"] for one in area_of(maps.settings["data_store"], "temperature", "cobe2")["areas"] if one["when"] == str(year))
     assert f"July {year} is held for {area}. The area held is not the same at every time." in reply["notes"]
 
 

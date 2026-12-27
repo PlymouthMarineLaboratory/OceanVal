@@ -7187,20 +7187,48 @@
     return sources.find((one) => one.value === pick.source).row;
   }
 
-  // what is held of a dataset: its years (decades, months), area (unless each has its own, which are listed) and depths
-  function heldWords(row) {
+  // what is held of a dataset: its years (decades, months), area ("" until it is read, and where each time has its own,
+  // which are listed) and depths
+  function heldWords(row, area = "") {
     const inside = (text) => text[0].toLowerCase() + text.slice(1);
-    return [row.years_complete ? inside(row.years_complete) : row.periods, row.areas.length ? "" : row.extent, row.water_column_stored ? inside(row.water_column) : ""]
+    return [row.years_complete ? inside(row.years_complete) : row.periods, area, row.water_column_stored ? inside(row.water_column) : ""]
       .filter((text) => text && text !== "—").join("; ");
+  }
+
+  // where a dataset is held ({ok, extent, areas}), which its files are read for: asked for once for the pieces it is made of
+  function areaOf(row) {
+    const key = `${sxKey(row)} ${row.pieces.join(" ")}`;
+    if (!storeView.areas.has(key)) {
+      storeView.areas.set(key, post("api/data_store_area", { name: row.name, recipe: row.recipe }).then((reply) => {
+        if (!reply.ok) storeView.areas.delete(key);
+        return reply;
+      }));
+    }
+    return storeView.areas.get(key);
+  }
+
+  // what is held and what is not, with a turning circle until the area is in it. (Another dataset picked replaces these
+  // elements, so an answer that comes late is not on its page)
+  function heldLines(row) {
+    const held = el("p", { text: `Held: ${heldWords(row)}.` });
+    const missing = row.missing.map((text) => el("p", { text }));
+    if (!row.mappable) return [held, ...missing];
+    const reading = el("span", { class: "group__line is-finding" }, el("span", { class: "identify__spinner", "aria-hidden": "true" }), el("span", { text: "Reading the area" }));
+    const each = document.createComment("");  // (where the list of the areas goes, if they differ)
+    areaOf(row).then((reply) => {
+      reading.remove();
+      const areas = (reply.ok && reply.areas) || [];
+      held.textContent = `Held: ${heldWords(row, !reply.ok ? "area could not be read" : areas.length ? "" : reply.extent)}.`;
+      if (areas.length) each.replaceWith(el("ul", { "aria-label": "The area held of each time" }, ...areas.map(({ when, area }) => el("li", { text: `${when}: ${area}` }))));
+    });
+    return [held, reading, ...missing, each];
   }
 
   // how much of the dataset picked is in the data store, what is not, and the button that adds to it
   function showHeld(id, row) {
     const note = (text) => el("span", { class: "group__line is-state" }, icon("info"), el("span", { text }));
     const lines = row.state === "empty" ? [note("Not downloaded"), row.covers && el("p", { text: `Covers ${row.covers}.` })]
-      : [row.state === "complete" ? line("Complete", "ok") : note("Partial"), el("p", { text: `Held: ${heldWords(row)}.` }),
-        ...row.missing.map((text) => el("p", { text })),
-        row.areas.length ? el("ul", { "aria-label": "The area held of each time" }, ...row.areas.map(({ when, area }) => el("li", { text: `${when}: ${area}` }))) : null];
+      : [row.state === "complete" ? line("Complete", "ok") : note("Partial"), ...heldLines(row)];
     if (row.state !== "complete") {
       lines.push(el("button", { type: "button", class: "btn btn--primary", text: "Expand", "aria-haspopup": "dialog", onclick: (event) => openStoreExpand(event.currentTarget, row) }));
     }
@@ -16473,7 +16501,7 @@
   // What the data store holds of each built-in dataset, asked for as one of its three pages is entered (the server only
   // looks) and as something has been added to it. The token guards a page that was left before the answer came.
   const STORE_VIEWS = ["datastore", "store_maps", "store_points"];
-  const storeView = { token: 0, reply: null };
+  const storeView = { token: 0, reply: null, areas: new Map() };
   // quiet: what is shown stays until the answer comes (a job has ended, and the page is not left)
   async function fillDataStoreView(quiet = false) {
     const token = ++storeView.token;

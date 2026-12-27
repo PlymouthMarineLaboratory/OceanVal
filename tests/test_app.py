@@ -9477,7 +9477,7 @@ class TestSettings:
     @staticmethod
     def _stored(folder):
         """A data store holding COBE2 for 2000 and 2001, WOA23 nitrate (surface only) and ICES CTD for 1999: real,
-        small files, as the page reads the extent from them."""
+        small files, as the area of each is read from them."""
         import numpy as np
         import pandas as pd
         import xarray as xr
@@ -9515,6 +9515,12 @@ class TestSettings:
         """What the store keeps, but for stratification, which is worked out from temperature and salinity."""
         return {(x["name"], x["recipe"]) for x in app_module.BUILTIN_DATASETS if x["recipe"] != "en4" and x["name"] != "stratification"}
 
+    @staticmethod
+    def _area(app, name, recipe, **more):
+        status, reply = post(app, "/api/data_store_area", {"name": name, "recipe": recipe, **more})
+        assert status == 200 and reply["ok"]
+        return reply["extent"]
+
     def test_the_data_store_view_lists_every_built_in_dataset(self, app, oceanvalrc, tmp_path):
         status, reply = post(app, "/api/data_store_view")
         assert status == 200 and reply["ok"] and not reply["has_store"]
@@ -9522,7 +9528,7 @@ class TestSettings:
         assert {(x["name"], x["recipe"]) for x in reply["rows"]} == self._listed()
         assert len(reply["rows"]) == len(self._listed())
         assert {x["year"] for x in reply["rows"]} == {"Not downloaded"}
-        assert {x["extent"] for x in reply["rows"]} == {"—"}
+        assert self._area(app, "temperature", "cobe2") == "—"
         assert not any(x["downloaded"] or x["water_column_stored"] or x["complete"] or x["years_complete"]
                        for x in reply["rows"])
         sources = {x["source"] for x in reply["rows"]}
@@ -9539,18 +9545,18 @@ class TestSettings:
         assert reply["root"] == str(tmp_path / "store" / "oceanval_datastore")
         by = {(x["variable"], x["source"]): x for x in reply["rows"]}
         cobe = by["Sea water temperature", "COBE-SST 2"]
-        assert (cobe["year"], cobe["water_column"], cobe["extent"]) == (
+        assert (cobe["year"], cobe["water_column"], self._area(app, "temperature", "cobe2")) == (
             "2000–2001", "Surface only", "lon -10 to 5, lat 45 to 60")
         assert cobe["downloaded"] and cobe["year_covered"] == "1850 to the present"
         woa = by["Nitrate concentration in sea water", "World Ocean Atlas 2023"]
-        assert (woa["year"], woa["water_column"], woa["extent"]) == ("1 file", "Surface only", "lon -179.5 to 175.5, lat -89.5 to 85.5")
+        assert (woa["year"], woa["water_column"], self._area(app, "nitrate", "woa23")) == ("1 file", "Surface only", "lon -179.5 to 175.5, lat -89.5 to 85.5")
         assert woa["water_column_stored"]
         # neither is held whole (two of COBE2's years, of an area; one month of WOA23's surface), so both can be expanded
         for row in (cobe, woa):
             assert not row["complete"] and row["years_complete"] is None
         # one export of ICES CTD serves every variable from it; the year with no data is not listed
         temperature = by["Sea water temperature", "ICES Oceanographic database"]
-        assert (temperature["year"], temperature["water_column"], temperature["extent"]) == (
+        assert (temperature["year"], temperature["water_column"], self._area(app, "temperature", "ices")) == (
             "1999", "All depths", "lon -4 to 2, lat 50 to 56")
         # ICES's years keep gaining observations: it is never complete
         assert not temperature["complete"] and temperature["years_complete"] is None
@@ -9566,6 +9572,9 @@ class TestSettings:
         before = sorted((str(p), p.stat().st_mtime_ns) for p in (tmp_path / "store").rglob("*"))
         status, reply = post(app, "/api/data_store_view", {"data_store": "/", "folder": str(tmp_path)})
         assert status == 200 and reply["root"] == str(tmp_path / "store" / "oceanval_datastore")
+        assert self._area(app, "temperature", "cobe2", data_store="/", folder=str(tmp_path)) == "lon -10 to 5, lat 45 to 60"
+        status, reply = post(app, "/api/data_store_area", {"name": "../nitrate", "recipe": "nothing"})
+        assert status == 400 and not reply["ok"]
         assert sorted((str(p), p.stat().st_mtime_ns) for p in (tmp_path / "store").rglob("*")) == before
 
     def test_the_data_store_view_with_nothing_in_it_or_a_bad_index(self, app, oceanvalrc, tmp_path):
@@ -9581,8 +9590,9 @@ class TestSettings:
         assert len(reply["rows"]) == len(self._listed())
 
     def test_the_data_store_view_needs_the_token(self, app):
-        status, _ = post(app, "/api/data_store_view", token="wrong")
-        assert status == 403
+        for path in ("/api/data_store_view", "/api/data_store_area"):
+            status, _ = post(app, path, token="wrong")
+            assert status == 403
 
     def test_a_settings_problem_is_shown_in_the_panel(self, browser, oceanvalrc, tmp_path):
         app = App(cwd=str(tmp_path))

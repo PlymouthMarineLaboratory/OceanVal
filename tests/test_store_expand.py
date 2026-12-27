@@ -347,7 +347,8 @@ class TestRun:
         row = next(x for x in view["rows"] if (x["name"], x["recipe"]) == ("nitrate", "woa23"))
         assert row["downloaded"] and row["water_column"] == "Surface only"
         assert row["year"] == "12 files"
-        assert row["extent"].startswith("lon 3") and "lat 5" in row["extent"]
+        extent = store_view.area(BUILTIN, {"data_store": str(folder)}, "nitrate", "woa23")["extent"]
+        assert extent.startswith("lon 3") and "lat 5" in extent
 
 
 class TestEverything:

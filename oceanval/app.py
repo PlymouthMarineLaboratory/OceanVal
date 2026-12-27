@@ -3407,6 +3407,18 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
         except Exception as error:
             return 400, {"ok": False, "error": f"The data store could not be read: {error}"}
 
+    def view_data_store_area(self, name, recipe):
+        """Where one dataset is held in the data store, for the page that shows it,
+        read from its files (see store_view.area). It only looks. Returns the HTTP
+        status and the reply."""
+        with self._lock:
+            settings = dict(self.settings)
+        try:
+            reply = store_view.area(BUILTIN_DATASETS, settings, name, recipe)
+        except Exception as error:
+            reply = {"ok": False, "error": f"The data store could not be read: {error}"}
+        return (200 if reply["ok"] else 400), reply
+
     def store_edit(self):
         """What the data store holds, for the dialog that removes from it (see
         oceanval.store_edit). It only looks. Returns the HTTP status and the
@@ -6768,6 +6780,9 @@ class _Handler(recipes_gui._Handler):
             return
         if path == "/api/data_store_view":
             self._reply_json(*app.view_data_store())
+            return
+        if path == "/api/data_store_area":
+            self._reply_json(*app.view_data_store_area(payload.get("name"), payload.get("recipe")))
             return
         if path == "/api/store_expand":
             self._reply_json(*app.store_expand(payload.get("form")))
