@@ -227,9 +227,7 @@ const OceanValGUI = (() => {
     const cancel = el("button", { type: "button", class: "btn btn--ghost", id: "restart-cancel", text: "Cancel" });
     const confirm = el("button", { type: "button", class: "btn btn--primary", id: "restart-go", text: "Restart" });
     const dialog = el("div", { class: "picker", id: "restart-confirm", hidden: "" },
-      el("div", { class: "picker__card restart__card", role: "dialog", "aria-modal": "true", "aria-labelledby": "restart-title" },
-        el("div", { class: "restart__body" },
-          el("h2", { id: "restart-title", text: "Begin again with a clean slate" })),
+      el("div", { class: "picker__card restart__card", role: "dialog", "aria-modal": "true", "aria-label": "Restart" },
         el("div", { class: "picker__foot" }, cancel, confirm)));
     document.body.append(dialog);
 

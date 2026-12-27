@@ -9666,8 +9666,8 @@ class TestInfo:
             assert page.is_hidden("#restart-confirm")
             page.click("#restart-open")
             assert page.is_visible("#restart-confirm")
-            assert page.text_content("#restart-title") == "Begin again with a clean slate"
-            assert page.locator("#restart-confirm .restart__body *").count() == 1
+            assert page.locator("#restart-confirm h2").count() == 0
+            assert page.locator("#restart-confirm .picker__foot button").count() == 2
             assert page.evaluate("document.activeElement.id") == "restart-cancel"
             # Cancel and Escape change nothing
             page.click("#restart-cancel")
