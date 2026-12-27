@@ -24,6 +24,10 @@ their levels at standard depths), so that the whole of a year is never held
 as rows. What is kept of a year is put in a temporary folder, not in memory.
 A run tells what it will ask of EN4 first (expect), so that a year's zip is
 read once for all of it.
+
+Years kept in the data store (they are only if asked for in the window: see
+data_store.en4) are read from there, and not downloaded. Those files are the
+store's, and are never removed here.
 """
 
 import atexit
@@ -96,11 +100,12 @@ def year_mb(year):
     return MB_PER_YEAR[max(known)] if known else 0
 
 
-def total_gb(start_year, end_year):
-    """Roughly how many GB downloading the years start_year to end_year takes."""
+def total_gb(start_year, end_year, held=()):
+    """Roughly how many GB downloading the years start_year to end_year takes,
+    but for those held."""
     if start_year is None or end_year is None or int(start_year) > int(end_year):
         return 0.0
-    return sum(year_mb(x) for x in range(int(start_year), int(end_year) + 1)) / 1000
+    return sum(year_mb(x) for x in range(int(start_year), int(end_year) + 1) if x not in held) / 1000
 
 
 def sizes():
@@ -326,6 +331,21 @@ def read_zip(path, lon_lim=None, lat_lim=None, on_month=None, uses=None, water_d
     return found if several else found[0][0]
 
 
+def months_in(path):
+    """How many monthly files a year's zip has."""
+    with zipfile.ZipFile(path) as archive:
+        return sum(name.endswith(".nc") for name in archive.namelist())
+
+
+def map_rows(path):
+    """The levels of a year's zip that the window's maps show, as a dataframe
+    of COLUMNS: those of the whole ocean's profiles, thinned by the defaults
+    (oceanval.thinning) with no model to give the water depth, as a year can
+    have 30 million levels. A matchup reads the zip itself."""
+    ((rows, _, _),) = read_zip(path, uses=[(thinning_mod.check(None), False)])
+    return rows.loc[:, COLUMNS]
+
+
 def fetch(year, path):
     """Download a year's zip to path, showing the MB downloaded."""
     import requests
@@ -383,6 +403,43 @@ def expect(uses):
                 os.remove(_kept.pop(kept))
 
 
+def _drop_zip(year):
+    """Remove the zip downloaded for a year, if there is one."""
+    path = _zips.pop(year, None)
+    if path is not None:
+        with contextlib.suppress(OSError):
+            os.remove(path)
+
+
+def _stored(year):
+    """The path of a year's zip in the data store, if the run is to use it
+    before downloading, else None."""
+    from oceanval import data_store
+
+    store, found = data_store.active(), data_store.en4_zip(year)
+    return found[0] if found is not None and store["use"] != "fallback" else None
+
+
+def _download(year):
+    """(the path of a year's zip, whether it is the data store's): downloaded to
+    this run's folder, or if that fails, the one the store has."""
+    from oceanval import data_store
+
+    path = os.path.join(_folder[0], f"en4_{year}.zip")
+    print(f"Downloading EN4 profiles for {year} (about {year_mb(year)} MB, the whole ocean)")
+    try:
+        fetch(year, path)
+    except BaseException as error:
+        with contextlib.suppress(OSError):
+            os.remove(path)
+        found = data_store.en4_zip(year) if isinstance(error, Exception) else None
+        if found is None:
+            raise
+        data_store._fallen_back(f"EN4 profiles for {year}", error, [found[1]])
+        return found[0], True
+    return path, False
+
+
 def _year_rows(year, lon_lim, lat_lim, thin=None, surface_only=False, water_depth=None):
     """A year's levels in the box, downloaded once per process for each box,
     thinned as read_month does it."""
@@ -393,17 +450,16 @@ def _year_rows(year, lon_lim, lat_lim, thin=None, surface_only=False, water_dept
             return pd.read_pickle(_kept[(year, box, _use_key(asked))])
         if not _folder:
             _folder.append(tempfile.mkdtemp(prefix="oceanval_en4_"))
+        # (_zips has only what was downloaded here, as those files are removed: never the data store's)
         path = _zips.get(year)
         if path is None:
-            path = os.path.join(_folder[0], f"en4_{year}.zip")
-            print(f"Downloading EN4 profiles for {year} (about {year_mb(year)} MB, the whole ocean)")
-            try:
-                fetch(year, path)
-            except BaseException:
-                with contextlib.suppress(OSError):
-                    os.remove(path)
-                raise
-            _zips[year] = path
+            path = _stored(year)
+            if path is not None:
+                print(f"EN4 profiles for {year}: taken from your data store")
+            else:
+                path, stores = _download(year)
+                if not stores:
+                    _zips[year] = path
         # with what else the run expects of this year, where it can be made now
         uses = [asked] + [
             x for x in _expected
@@ -417,8 +473,7 @@ def _year_rows(year, lon_lim, lat_lim, thin=None, surface_only=False, water_dept
                 on_month=lambda done, total: print(f"EN4 {year}: {done}/{total} months read"),
             )
         except BaseException:
-            with contextlib.suppress(OSError):
-                os.remove(_zips.pop(year))
+            _drop_zip(year)
             raise
         for use, (rows, count, total) in zip(uses, found):
             kept = os.path.join(_folder[0], f"en4_{year}_{len(_kept)}.pkl")
@@ -431,8 +486,7 @@ def _year_rows(year, lon_lim, lat_lim, thin=None, surface_only=False, water_dept
                 )
         # the zip is kept only while something expected of the year is still to be read from it
         if all((year, box, _use_key(x)) in _kept for x in _expected):
-            with contextlib.suppress(OSError):
-                os.remove(_zips.pop(year))
+            _drop_zip(year)
         return found[0][0]
 
 
@@ -476,10 +530,12 @@ def _levels(start_year, end_year, lon_lim, lat_lim, thin=None, surface_only=Fals
         return pd.DataFrame(columns=COLUMNS)
     start_year = max(int(start_year), FIRST_YEAR)
     years = range(start_year, int(end_year) + 1)
-    print(
-        f"EN4 is downloaded a year at a time, for the whole ocean: about {total_gb(start_year, end_year):.1f} GB "
-        f"for {start_year}-{int(end_year)}"
-    )
+    held = {year for year in years if _stored(year) is not None}
+    if len(held) < len(years):
+        print(
+            f"EN4 is downloaded a year at a time, for the whole ocean: about {total_gb(start_year, end_year, held):.1f} GB "
+            f"for {start_year}-{int(end_year)}" + (f" ({len(held)} of the years are in your data store)" if held else "")
+        )
     frames = [_year_rows(year, lon_lim, lat_lim, thin, surface_only, water_depth) for year in years]
     frames = [x for x in frames if len(x) > 0]
     if len(frames) == 0:

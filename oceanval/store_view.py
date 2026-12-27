@@ -41,6 +41,11 @@ LIVE_WORDS = {
     "ices": "ICES keeps adding observations to past years, so this is never marked complete.",
     "wod": "The World Ocean Database keeps gaining observations of past years, so this is never marked complete.",
 }
+# what the maps of a dataset are of, where that is not all that is held
+MAPS_OF = {
+    "en4": "The map shows EN4's profiles thinned: at most 5 in each 1° cell in each month, at standard depths. "
+           "A matchup reads the whole files.",
+}
 # what is not a variable of its own but worked out from others, so the pages do not list it: ICES's stratification is made
 # from the exports of its temperature and salinity (Expand can still be asked for it)
 WORKED_OUT = ("stratification",)
@@ -59,6 +64,11 @@ def _last_full_year():
     """The last year a dataset that runs to the present can have all 12 months
     of: the year now is never kept, as it has not got them yet."""
     return datetime.date.today().year - 1
+
+
+def en4_years():
+    """The years of EN4 the store can keep: to the last full one, as the year now has not got all of its months."""
+    return list(range(store_expand.FIRST_POINT_YEAR, _last_full_year() + 1))
 
 
 def _urls(name, recipe):
@@ -230,6 +240,13 @@ def _missing(name, recipe, mine):
     return {"text": text, "periods": not_held, "held": has}
 
 
+def _missing_en4(held):
+    """What of EN4 the store lacks, as _missing gives it."""
+    years = data_store.en4_years(held)
+    lacking = years_text(set(en4_years()) - set(years))
+    return {"text": [f"Years not in the data store: {lacking}."], "periods": lacking, "held": years_text(years)}
+
+
 def recipe_of(name, recipe):
     """What find_recipe says of a built-in (no network is used), kept. That of
     WOA23's temperature and salinity, which are published for each decade, is
@@ -365,6 +382,10 @@ def pieces_of(row, held):
     if not row["point"]:
         variable = _recipe(row["name"], recipe)[0]
         return [p for p in held if p["kind"] == "gridded" and p["dataset"] == recipe and p["variable"] == variable]
+    if recipe == "en4":
+        # one zip of a year serves every variable. A year is held once both of its pieces are
+        years = set(data_store.en4_years(held))
+        return [p for p in held if p["kind"] == "en4" and p["year"] in years]
     if recipe == "ices":
         # one export of an ICES dataset and year serves every variable from it
         return [p for p in held if p["kind"] == "ices" and p["dataset"] in _recipe(row["name"], recipe)[1]]
@@ -390,6 +411,13 @@ def _stored(row, held, extent=True):
             years = "1972–2023"
         column = "Sea bed" if row["recipe"] == "nsbs" else "All depths"
         return years if mine[0].get("rows") else "No data found", column, area(mine), "All years", True
+    if row["point"] and row["recipe"] == "en4":
+        years = data_store.en4_years(held)
+        if not years:
+            return None, None, None, None, False
+        whole = set(en4_years()) <= set(years)
+        # (each file is of the whole ocean, so none is read to say where)
+        return years_text(years), "All depths", "whole ocean" if extent else None, "All years" if whole else None, whole
     if row["point"] and row["recipe"] == "wod":
         # a piece for each variable and year; NCEI's files keep gaining bottle data,
         # so it is never complete (LIVE)
@@ -480,6 +508,7 @@ def view(datasets, settings):
         if mine and not whole:
             missing = (
                 {"text": [LIVE_WORDS[row["recipe"]]], "periods": None, "held": year} if row["recipe"] in LIVE
+                else _missing_en4(held) if row["recipe"] == "en4"
                 else _missing(row["name"], row["recipe"], mine)
             )
         rows.append(
@@ -506,6 +535,8 @@ def view(datasets, settings):
                 "missing_periods": missing["periods"],
                 # the years, decades or months held, of a dataset held in part
                 "periods": missing["held"],
+                # what its maps are of, if not of all that is held
+                "maps_of": MAPS_OF.get(row["recipe"]) if mine else None,
                 # what it is made of: another list means there is something else to show, such as a wider area
                 "pieces": sorted(str(p.get("id")) for p in mine),
                 # whether there is anything to map (a year can have been looked for and have nothing)

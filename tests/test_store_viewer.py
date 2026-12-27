@@ -132,7 +132,7 @@ def test_the_area_is_read_from_the_files_of_that_dataset_alone(store, monkeypatc
     assert area_of(store, "temperature", "ices")["extent"] == "lon -4 to 2, lat 50 to 56"
     assert len(read) == 3
     assert area_of(store, "phosphate", "woa23") == {"ok": True, "extent": "—", "areas": []}
-    assert not area_of(store, "nitrate", "nothing")["ok"] and not area_of(store, "temperature", "en4")["ok"]
+    assert not area_of(store, "nitrate", "nothing")["ok"] and not area_of(store, "nitrate", "en4")["ok"]
     assert len(read) == 3 and files(store) == before
 
 
@@ -186,16 +186,13 @@ def test_the_size_of_each_kind_is_that_of_its_files(store):
         assert reply["bytes"][kind] == sum(path.stat().st_size for path in files) > 0
 
 
-def test_en4_is_not_the_stores_and_stratification_is_not_listed(store):
+def test_en4_is_listed_and_stratification_is_not(store):
     reply = store_view.view(app_module.BUILTIN_DATASETS, {"data_store": str(store)})
-    assert "en4" not in {row["recipe"] for row in reply["rows"] + reply["datasets"]}
+    assert {row["name"]: row["state"] for row in reply["rows"] if row["recipe"] == "en4"} == {"temperature": "empty", "salinity": "empty"}
     assert "stratification" not in {row["name"] for row in reply["rows"]}
     # (its casts can still be asked for)
     assert "stratification" in {row["name"] for row in reply["datasets"]}
-    _, errors = store_expand.check(
-        {"datasets": [{"name": "temperature", "recipe": "en4"}], "start": "2000", "end": "2000", "lon_min": "0", "lon_max": "5",
-         "lat_min": "50", "lat_max": "55"}, app_module.BUILTIN_DATASETS)
-    assert errors.get("datasets")
+    assert {row["name"] for row in reply["datasets"] if row["recipe"] == "en4"} == {"temperature", "salinity", "stratification"}
 
 
 # ---- the gridded maps ----

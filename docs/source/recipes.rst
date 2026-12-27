@@ -237,7 +237,9 @@ it saved, without matching again.
 
 **EN4** (EN.4.2.2, g10) is downloaded a year at a time for the whole ocean, about
 0.5 to 0.9 GB a year since 2012, so give a few years; one download a year serves
-stratification, temperature and salinity. Only profiles and levels that passed
+stratification, temperature and salinity. Years added to a data store in the window
+(see :doc:`quickstart`) are read from it instead; a matchup does not add them itself.
+Only profiles and levels that passed
 EN4's quality control, and are not duplicates, are used.
 
 EN4 holds far more than a validation needs (about 358,000 such profiles of 30 million

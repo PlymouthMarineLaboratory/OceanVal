@@ -12,6 +12,7 @@ process of its own (oceanval.app_child, "expand"), as matchup is, as CDO and
 nctoolkit's pools are not for the window's own process.
 """
 
+import contextlib
 import datetime
 
 from oceanval import data_store, prompts, server_trouble
@@ -20,13 +21,14 @@ from oceanval.parsers import find_recipe
 from oceanval.recipes_gui import check_limits
 
 # the datasets kept a year at a time, or by the files of a year
-YEARLY = ("cobe2", "oisst", "coraltemp", "ostia", "occci", "ices", "wod")
+YEARLY = ("cobe2", "oisst", "coraltemp", "ostia", "occci", "ices", "wod", "en4")
 # whose files have levels, so that only the top may be kept (as a matchup does)
 LEVELLED = ("woa23",)
 # a plain file, which is downloaded and kept whole, whatever the area: the
 # GLODAPv3 and Hansell bottle data are one file of every variable, kept a variable at a time,
-# the North Sea Benthos Survey one archive, and NSIDC's sea ice both polar regions in one file
-WHOLE = ("glodap", "glodapv3", "hansell", "nsbs", "geotraces", "mpisom", "socat", "copepod", "nsidc")
+# the North Sea Benthos Survey one archive, and NSIDC's sea ice both polar regions in one file. EN4's years
+# are each a file of the whole ocean
+WHOLE = ("glodap", "glodapv3", "hansell", "nsbs", "geotraces", "mpisom", "socat", "copepod", "nsidc", "en4")
 
 # the first year ICES and the World Ocean Database are asked for, when no first year is given
 FIRST_POINT_YEAR = 1900
@@ -51,8 +53,8 @@ def needs_area(recipe):
 
 
 def kept(recipe):
-    """Whether the data store keeps a built-in recipe's data: it does not keep EN4's, whose files of profiles are read
-    for one matchup and let go."""
+    """Whether the data store keeps a built-in recipe's data. (EN4's is kept only when it is asked for here: a matchup
+    does not add it.)"""
     return recipe in data_store.GRIDDED + data_store.POINT_KINDS
 
 
@@ -196,6 +198,9 @@ def years_of(name, recipe, asked):
     if recipe in ("ices", "wod"):
         # ICES says no first year: its database has little before the World Ocean Database's
         first, last = FIRST_POINT_YEAR, datetime.date.today().year
+    elif recipe == "en4":
+        every = store_view.en4_years()
+        first, last = every[0], every[-1]
     else:
         every = [period for period, _ in store_view.periods(name, recipe)[1]]
         first, last = every[0], every[-1]
@@ -248,8 +253,17 @@ def size_of(request, held, builtin):
 
     rows = {(x["name"], x["recipe"]): x for x in builtin}
     total, unknown, whole = 0, [], set()
+    if any(x["recipe"] == "en4" for x in request["datasets"]):
+        # one zip a year has all of its variables
+        from oceanval import en4
+
+        with contextlib.suppress(ValueError):
+            first, last = years_of(None, "en4", request["years"])
+            total += int(en4.total_gb(first, last, data_store.en4_years(held)) * 1e9)
     for each in request["datasets"]:
         name, recipe = each["name"], each["recipe"]
+        if recipe == "en4":
+            continue
         mine = store_view.pieces_of(rows[name, recipe], held)
         if store_view._stored(rows[name, recipe], mine, extent=False)[4]:
             continue
@@ -422,6 +436,7 @@ def run(datasets, years, lon_lim, lat_lim, levels, builtin=None, progress=None):
     n_point = point_years[1] - point_years[0] + 1 if point_years else 0
 
     items, codes, glodapv3, hansell_names, nsbs_names, iron_names, wod_names = [], {}, [], [], [], [], []
+    en4_asked = any(x["recipe"] == "en4" for x in datasets)
     for each in datasets:
         name, recipe = each["name"], each["recipe"]
         if recipe == "ices":
@@ -438,6 +453,9 @@ def run(datasets, years, lon_lim, lat_lim, levels, builtin=None, progress=None):
         if recipe == "wod":
             # each year's file is read once for all of them
             wod_names.append(name)
+            continue
+        if recipe == "en4":
+            # each year's zip has all of its variables
             continue
         if recipe == "nsbs":
             nsbs_names.append(name)
@@ -463,6 +481,14 @@ def run(datasets, years, lon_lim, lat_lim, levels, builtin=None, progress=None):
     if wod_names:
         items.append({"key": "wod", "label": "World Ocean Database bottle data", "wod": wod_names,
                       "total": n_point * len(wod_names), "jobs": [], "error": point_problem})
+    if en4_asked:
+        item = {"key": "en4", "label": "EN4 temperature and salinity profiles", "jobs": [], "total": 0}
+        try:
+            item["en4"] = years_of(None, "en4", years)
+            item["total"] = item["en4"][1] - item["en4"][0] + 1
+        except ValueError as error:
+            item["error"] = _problem(error)
+        items.append(item)
     if hansell_names:
         from oceanval.hansell import VARIABLES as HANSELL_VARIABLES
 
@@ -528,6 +554,20 @@ def run(datasets, years, lon_lim, lat_lim, levels, builtin=None, progress=None):
                     raise ValueError("The data store could not keep that area.")
                 # the years downloaded are kept, whichever others could not be
                 failed += sum(x["failed"] for x in counts.values())
+            elif "en4" in item:
+                counts = data_store.en4(*item["en4"], _en4_download(), on_piece=on_piece)
+                if counts is None:
+                    raise ValueError("The data store could not be used for it.")
+                said = []
+                if counts["failed"]:
+                    said.append(f"{counts['failed']} of the years could not be downloaded, and the others were kept. "
+                                f"{_problem(counts['error'], _en4_site())}")
+                if counts["incomplete"]:
+                    said.append(f"{', '.join(map(str, counts['incomplete']))} does not have all of its months yet, so it was not kept.")
+                if said:
+                    news("failed", error=" ".join(said))
+                    everything = False
+                    continue
             elif "hansell" in item:
                 counts = data_store.hansell(
                     item["hansell"], _hansell_download(), store_only=True, on_piece=on_piece,
@@ -634,6 +674,18 @@ def _wod_waves(requests):
     years = sorted({x[1] for x in each})
     groups = [set(years[i:i + WOD_YEARS]) for i in range(0, len(years), WOD_YEARS)]
     return [[x for x in each if x[1] in group] for group in groups]
+
+
+def _en4_download():
+    from oceanval import en4
+
+    return en4.fetch
+
+
+def _en4_site():
+    from oceanval import en4
+
+    return en4.SITE
 
 
 def _hansell_download():

@@ -62,11 +62,19 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   else puts it in `failed` and counts it (`counts[key]["failed"]`, `on_piece(..., "failed")`, Expand's "N could not be
   downloaded").
 
+- **EN4** (`data_store.en4`, `en4.py`; the user's choice, 2026-12-27): **kept only when asked for in Expand; a matchup reads the years held and never adds one**, as a
+  year is up to 0.9 GB. A year is two pieces of kind `en4`, box `GLOBAL`: `profiles`, the Met Office's zip as it is (the only `.zip` `PIECE_NAME` allows), as thinning depends on
+  the user's options and the model's water depth; and `map`, a csv.gz thinned by `thinning.DEFAULTS` with no water depth, for the viewer. It is held once both are there
+  (`en4_years`). `en4._year_rows` reads the stored zip in place (`en4_zip`): **its path never goes in `en4._zips`, whose files are deleted**. In "fallback" it is downloaded, and the
+  stored zip used if that fails. Years are 1900 to the last full year (`store_view.en4_years`), so EN4 can be Complete; a zip without 12 months is not kept. After
+  `EN4_GIVE_UP_AFTER` years fail in a row the rest are not asked for, and a full disk stops the job. The point map (`store_viewer._en4_points`) reads only the years asked for, the
+  last at first. Edit lists it once, and a year goes with both files. Picking it in the form opens Fetch only part (`sxShowYears`). Tests: `tests/test_store_en4.py`.
+
 ### The data store page and Expand (`oceanval/store_view.py`, `store_expand.py`)
 
 - **View the observational datastore** (the landing page's fourth tile, bottom left, `#home-datastore`, view `datastore`, 2026-12-27; it replaced "View the data store", two tables in Tools & info): two tiles,
   **Gridded data** and **Point data**, with how many datasets are complete, partial and not downloaded, and the size of the files downloaded for each (the reply's `bytes`), then the maps (`store_viewer.py`, see [tools-and-viewer.md](tools-and-viewer.md)).
-  `POST /api/data_store_view` (`App.view_data_store`, `store_view.view`) has a row for every built-in dataset the store keeps: not EN4 (`store_expand.kept`), nor stratification
+  `POST /api/data_store_view` (`App.view_data_store`, `store_view.view`) has a row for every built-in dataset the store keeps, but not stratification
   (`WORKED_OUT`: it is worked out from temperature and salinity, though Expand still offers it). `view` only looks (`data_store.pieces`: read-only, nothing written or locked).
   A row's `state` is `empty`, `partial` or `complete`; `missing` is what is lacking in sentences, `periods` and `missing_periods` the years, decades or months held and not (`store_view.periods` says what a
   dataset is made of), `pieces` the ids of what it is made of (the page draws a

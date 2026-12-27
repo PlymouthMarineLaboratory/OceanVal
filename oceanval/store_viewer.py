@@ -533,6 +533,30 @@ class StoredGrid:
 # ---- a point dataset ----
 
 
+def _en4_maps(row, held):
+    """The files of EN4 its maps read, {year: path}."""
+    return {
+        piece["year"]: piece["path"] for piece in store_view.pieces_of(row, held)
+        if piece["variable"] == "map" and piece["path"]
+    }
+
+
+def _en4_points(row, held, years):
+    """The thinned profiles of the years of EN4 from years[0] to years[1] that are held, as stored_points gives them."""
+    import pandas as pd
+
+    column = "observation" if row["name"] == "temperature" else "salinity"
+    names = ["lon", "lat", "year", "month", "day", "depth"]
+    frames = [
+        pd.read_csv(path, usecols=[*names, column]).rename(columns={column: "observation"}).dropna(subset=["observation"])
+        for year, path in sorted(_en4_maps(row, held).items()) if years[0] <= year <= years[1]
+    ]
+    frames = [frame for frame in frames if len(frame)]
+    if not frames:
+        return pd.DataFrame(columns=[*names, "observation"])
+    return pd.concat(frames, ignore_index=True)
+
+
 def stored_points(row, held):
     """The observations the store holds of a point dataset, as a table of lon, lat, year, month (day, depth) and
     observation. ICES's exports are read as a matchup reads them: good quality flags alone, and no cast twice."""
@@ -738,31 +762,43 @@ class StoreSteps:
 
     # ---- a point dataset ----
 
-    def _store_observations(self, key):
-        """(the dataset, what the observations are of, the observations) of a point dataset, kept while it is looked at."""
+    def _store_observations(self, key, years=None):
+        """(the dataset, what the observations are of, the observations, the years there are) of a point dataset, kept
+        while it is looked at. Only the years asked for are read of EN4, which has millions of rows a year: the last one
+        held, if none are."""
+        from oceanval import matchup_map
+
         row, held, _ = self._store_row("point", key)
         name = key, tuple(piece["path"] for piece in store_view.pieces_of(row, held) if piece["path"])
+        there = None
+        if row["recipe"] == "en4":
+            there = sorted(_en4_maps(row, held))
+            if there:
+                years = years or (there[-1], there[-1])
+                name = (*name, tuple(years))
         with self._lock:
             kept = self._store_points
         if kept is None or kept[0] != name:
-            kept = name, stored_points(row, held)
+            kept = name, _en4_points(row, held, years) if there else stored_points(row, held)
             with self._lock:
                 self._store_points = kept
-        return row, *kept
+        return row, *kept, matchup_map.years_of(kept[1]) if there is None else there
 
     def store_points(self, query):
         """Write the data of a point dataset's map, if they are not written, as matchup_points. Asked for no depths, it is
-        of ALL_DEPTHS, and asked for no years, of all of them. "all_years" are the years there are to choose from, none
+        of ALL_DEPTHS, and asked for no years, of all of them (EN4's last alone). "all_years" are the years there are to choose from, none
         where the observations have no year, and "years" the first and last of those mapped."""
         from oceanval import matchup_map
 
         def written():
-            asked = depths_asked(query.get("depths"))
+            asked, years = depths_asked(query.get("depths")), years_asked(query.get("years"))
             with self._store_opening:
-                row, name, df = self._store_observations(query.get("key", ""))
+                row, name, df, there = self._store_observations(query.get("key", ""), years)
             depths = (asked or ALL_DEPTHS) if "depth" in df.columns else None
-            there = matchup_map.years_of(df)
-            years = (years_asked(query.get("years")) or (there[0], there[-1])) if there else None
+            if not there:
+                years = None
+            elif years is None:
+                years = (there[-1] if row["recipe"] == "en4" else there[0]), there[-1]
             mapped = matchup_map.between_years(df, years)
             words = {
                 "title": row["variable"], "name": figure_labels.name(row["name"]), "units": units_of(row), "source": row["dataset"],
@@ -782,7 +818,7 @@ class StoreSteps:
             from oceanval import matchup_map
 
             with self._store_opening:
-                df = self._store_observations(str(payload.get("key", "")))[2]
+                df = self._store_observations(str(payload.get("key", "")), years_asked(payload.get("years")))[2]
             return matchup_map.selected_rows(df, *limits)
 
         return self._save_points(payload, rows, "observations")

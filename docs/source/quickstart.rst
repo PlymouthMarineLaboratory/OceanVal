@@ -136,6 +136,8 @@ area and years of what it has: gridded data is kept for the model's area, rounde
 degrees (the whole globe for a model covering 90% of it), ICES and World Ocean Database data a year at a time, and a
 matchup inside what is kept takes it from the store. The setting is used by every matchup,
 including those run from Python; ``matchup(..., data_store=False)`` leaves it out for one run.
+EN4 is the exception: its years are up to 0.9 GB each, so a matchup uses the years in the store but never adds one.
+To keep them, add the years you want with **Add to the datastore** (below).
 **Run a check on the data store** looks for data held twice, files that are missing or not the
 size they were, and anything in the store that is not OceanVal's built-in data (files of yours,
 for one), and says what it finds. It only looks: nothing is changed, removed or fixed.
@@ -147,7 +149,7 @@ downloaded: see *Viewing the observational datastore* in :doc:`how_to_use`. **Ex
 purpose. There is nothing to fill in: everything there is of a dataset is fetched (every year, its whole
 area and all depths), and the form says roughly how large that is and how much room the disk has.
 **Fetch only part** limits the years, the extent or, for World Ocean Atlas 2023, the depths to the
-surface; a box left empty is no limit. It fetches as a matchup does (a wider area widens what is kept, what is kept is not
+surface; a box left empty is no limit. EN4 is about 18 GB in all, so the form shows its years from the start. It fetches as a matchup does (a wider area widens what is kept, what is kept is not
 downloaded again), in the background, one request at a time; a circle turns
 while any is going, and you can ask for another straight away. A dataset the store holds all of
 (every year or file it has, its whole area and, for World Ocean Atlas 2023, the water column)

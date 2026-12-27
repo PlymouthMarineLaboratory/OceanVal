@@ -1372,6 +1372,8 @@
   #store-expand .picker__foot .btn { flex: none; }
   #sx-size:has(+ #sx-msg:not(:empty)), #sx-msg:empty { display: none; }
   .sx__block .g-label, .sx__block .group__msg { margin: 0; }
+  /* what is wrong with the form, in bold red (the user's rule, 2026-12-27) */
+  #store-expand .is-error { color: var(--red); font-weight: 700; }
   .sx__list { max-height: 190px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; overscroll-behavior: contain; }
   .sx__table { width: 100%; border-collapse: collapse; font-size: 14px; }
   .sx__table td { padding: 7px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; cursor: pointer; }
@@ -7211,7 +7213,7 @@
   // elements, so an answer that comes late is not on its page)
   function heldLines(row) {
     const held = el("p", { text: `Held: ${heldWords(row)}.` });
-    const missing = row.missing.map((text) => el("p", { text }));
+    const missing = [...row.missing, row.maps_of].filter(Boolean).map((text) => el("p", { text }));
     if (!row.mappable) return [held, ...missing];
     const reading = el("span", { class: "group__line is-finding" }, el("span", { class: "identify__spinner", "aria-hidden": "true" }), el("span", { text: "Reading the area" }));
     const each = document.createComment("");  // (where the list of the areas goes, if they differ)
@@ -16571,7 +16573,7 @@
         "aria-label": `${on ? "Remove" : "Add"} ${d.variable}, ${d.source}`, text: on ? "−" : "+", tabindex: "-1" });
       return el("tr", { class: on ? "is-picked" : null, onclick: () => {
         const key = sxKey(d);
-        if (storeExpand.picked.has(key)) storeExpand.picked.delete(key); else storeExpand.picked.add(key);
+        if (storeExpand.picked.has(key)) storeExpand.picked.delete(key); else { storeExpand.picked.add(key); sxShowYears(d); }
         sxClearErrors();
         renderSxList();
         refreshSx();
@@ -16630,6 +16632,11 @@
     $("sx-water-yes").checked = true;
   }
 
+  // EN4 is up to 0.9 GB a year, so its years are in view from the start (left empty, they are still all of them)
+  function sxShowYears(dataset) {
+    if (dataset && dataset.recipe === "en4") storeExpand.part = true;
+  }
+
   // what will be fetched and roughly how much it is, worked out by the server for the form as it stands
   function askSxSize() {
     const form = sxForm(), key = JSON.stringify(form);
@@ -16661,6 +16668,7 @@
       // another dataset: what was typed for the last is not for this
       sxEverything();
       storeExpand.target = target;
+      sxShowYears(fixed);
     }
     $("store-expand-title").textContent = fixed ? `Add to the data store: ${fixed.variable} (${fixed.source})` : "Add to the data store";
     $("sx-block-datasets").hidden = !!fixed;

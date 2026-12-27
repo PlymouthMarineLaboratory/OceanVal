@@ -981,6 +981,18 @@ class TestPage:
         button = _dataset(page, "nitrate", "woa23").locator(".btn")
         assert button.text_content().strip() == "Expand" and "btn--primary" in button.get_attribute("class")
 
+    def test_what_is_wrong_is_said_in_bold_red(self, browser, window, started):
+        page = _open_page(browser, window)
+        page.click("#store-expand-open")
+        _pick(page, "COBE-SST 2")
+        page.click("#sx-part")
+        page.fill("#sx-start", str(THIS_YEAR + 5))
+        page.click("#sx-start-job")
+        page.wait_for_function("document.getElementById('sx-msg-years').textContent === 'The first year cannot be in the future.'")
+        for box in ("sx-msg-datasets", "sx-msg-years", "sx-msg-area", "sx-msg"):
+            look = page.evaluate("(id) => { const s = getComputedStyle(document.getElementById(id)); return [s.color, s.fontWeight]; }", box)
+            assert look == ["rgb(192, 57, 43)", "700"], box
+
     def test_the_form_asks_for_nothing_but_the_datasets(self, browser, window, started):
         page = _open_page(browser, window)
         page.click("#store-expand-open")

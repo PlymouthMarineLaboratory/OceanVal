@@ -17,6 +17,9 @@ def _group(piece):
     """What a piece is listed with."""
     if piece["kind"] == "ices":
         return "ices", piece["dataset"], None
+    if piece["kind"] == "en4":
+        # a year's two pieces go together, and serve every variable
+        return "en4", "en4", None
     return piece["kind"], piece["dataset"], piece["variable"]
 
 
@@ -31,6 +34,8 @@ def _names(datasets):
             groups = [("gridded", recipe, store_view._recipe(row["name"], recipe)[0])]
         elif recipe == "ices":
             groups = [("ices", code, None) for code in store_view._recipe(row["name"], recipe)[1]]
+        elif recipe == "en4":
+            groups = [("en4", "en4", None)]
         else:
             groups = [(recipe, recipe, row["name"])]
         for group in groups:

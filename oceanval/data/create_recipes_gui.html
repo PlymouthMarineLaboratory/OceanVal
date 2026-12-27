@@ -1167,9 +1167,14 @@
     const known = Object.keys(sizes).map(Number).sort((a, b) => a - b);
     if (!known.length || !isInteger(String(start).trim()) || !isInteger(String(end).trim()) || +start > +end) return "";
     const year = (y) => sizes[String(y)] ?? sizes[String(known.filter((k) => k <= y).pop() ?? known[0])];
-    let total = 0;
-    for (let y = +start; y <= +end; y += 1) total += year(y);
+    // those in the data store are not downloaded
+    const stored = new Set(state.en4_held || []), lacking = [];
+    for (let y = +start; y <= +end; y += 1) if (!stored.has(y)) lacking.push(y);
+    const span = +start === +end ? start : `${start}–${end}`, held = +end - +start + 1 - lacking.length;
+    if (!lacking.length) return `EN4 for ${span} is in your data store, so it is not downloaded.`;
+    const total = lacking.reduce((sum, y) => sum + year(y), 0);
     const gb = (mb) => mb >= 100 ? `${(mb / 1000).toFixed(1)} GB` : `${Math.max(mb, 1)} MB`;
+    if (held) return `EN4 is downloaded a year at a time for the whole ocean: about ${gb(total)} for ${span}, as ${held} of the years ${held === 1 ? "is" : "are"} in your data store.`;
     const each = +start === +end ? `${gb(total)} for ${start}`
       : `${gb(year(+start))} for ${start}, ${gb(total)} for ${start}–${end}`;
     return `EN4 is downloaded a year at a time for the whole ocean: about ${each}.`;

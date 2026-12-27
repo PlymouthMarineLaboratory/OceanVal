@@ -17,8 +17,8 @@ mistake here could cost you files of your own, it keeps to four rules:
 What is replaced is not removed for a day, as another run may be reading it.
 
 Only OceanVal's own datasets are kept (WOA23, NSBC, OCCCI, COBE2, OISST, CoralTemp, OSTIA, NSIDC, GLODAP, the
-GLODAPv3 and Hansell bottle data, ICES, the World Ocean Database bottle data, and the GEOTRACES and Tagliabue
-iron), never data of yours.
+GLODAPv3 and Hansell bottle data, ICES, the World Ocean Database bottle data, the GEOTRACES and Tagliabue
+iron, and EN4), never data of yours.
 The store is used in one of two ways:
 
 - ``"always"``: what is in the store is used, and only what is missing is
@@ -27,7 +27,8 @@ The store is used in one of two ways:
   in the store is used only for what cannot be.
 
 Either way, whatever is downloaded is saved in it, replacing what it holds of
-the same data. Something saved earlier in the same run is not downloaded
+the same data. EN4 alone is not: its years are up to 0.9 GB each, so they are
+kept only when they are asked for in the window (oceanval.store_expand). Something saved earlier in the same run is not downloaded
 again, so the ICES bottle data every ICES nutrient comes from is downloaded
 once a run, not once a nutrient.
 
@@ -60,6 +61,9 @@ What the store holds is in pieces, listed in ``oceanval_data_store.json``:
 - Dissolved iron: GEOTRACES IDP2025 and the Tagliabue et al. compilation merged,
   the rows OceanVal keeps of them (see oceanval.iron), about 3 MB. The 260 MB
   GEOTRACES package they come from is not kept.
+- EN4 profiles: a year in two pieces, the Met Office's zip as it is ("profiles",
+  which a matchup reads and thins for its model), and a small table of its
+  profiles thinned by the defaults ("map", which the window's maps show).
 
 Anything asked for inside a piece is taken from it: cropping a crop gives the
 same cells as cropping once, so the matchups are the same either way.
@@ -70,6 +74,7 @@ said so, and the run carries on as if there were none.
 
 import contextlib
 import datetime
+import errno
 import io
 import json
 import math
@@ -116,7 +121,7 @@ DOMAINS = {"nsbc": [-15, 15, 48, 65]}
 GRIDDED = ("woa23", "nsbc", "occci", "cobe2", "oisst", "coraltemp", "ostia", "glodap", "mpisom", "socat", "copepod",
            "nsidc")
 # the point datasets the store keeps, each in a folder of its own
-POINT_KINDS = ("ices", "glodapv3", "hansell", "nsbs", "geotraces", "wod")
+POINT_KINDS = ("ices", "glodapv3", "hansell", "nsbs", "geotraces", "wod", "en4")
 # a gridded dataset kept a year at a time, as its server has every year in one
 # file (CoralTemp's ERDDAP server and Copernicus Marine, for OSTIA, are asked
 # for a year at a time)
@@ -154,14 +159,17 @@ BUILTIN_HOSTS = (
     "ipt.vliz.be",
     "noaadata.apps.nsidc.org",
     "www.bodc.ac.uk",
+    "www.metoffice.gov.uk",
 )
 # the names OceanVal gives the pieces' files: no other file is ever used or
-# removed, whatever the index says
-PIECE_NAME = re.compile(r"^(?:" + "|".join(GRIDDED + POINT_KINDS) + r")/[0-9a-f]{32}\.(?:nc|csv\.gz)$")
+# removed, whatever the index says (only EN4 has zips)
+PIECE_NAME = re.compile(
+    r"^(?:(?:" + "|".join(GRIDDED + POINT_KINDS) + r")/[0-9a-f]{32}\.(?:nc|csv\.gz)|en4/[0-9a-f]{32}\.zip)$"
+)
 # what OceanVal leaves in the store as it writes, removed once old enough
 # that no run can still be writing it
 LEFTOVER_NAMES = (
-    re.compile(r"^\.partial/[0-9a-f]{32}\.(?:nc|csv\.gz)$"),
+    re.compile(r"^\.partial/[0-9a-f]{32}\.(?:nc|csv\.gz|zip)$"),
     re.compile(r"^" + re.escape(INDEX) + r"\.[A-Za-z0-9_]+\.tmp$"),
     re.compile(r"^\.write_check\.[A-Za-z0-9_]+$"),
 )
@@ -1539,6 +1547,104 @@ def nsbs(variables, download, store_only=False, on_piece=None):
 
 
 # --------------------------------------------------------------------------
+# EN4 profiles
+
+# the two pieces of a year: the Met Office's zip, and the thinned profiles the maps show
+EN4_PIECES = ("profiles", "map")
+# how many years in a row may fail before the rest are not asked for
+EN4_GIVE_UP_AFTER = 2
+
+
+def en4_years(held):
+    """The years of EN4 that pieces (of pieces() or _entries) hold: those with both pieces."""
+    there = {name: set() for name in EN4_PIECES}
+    for piece in held:
+        if piece.get("kind") == "en4" and piece.get("variable") in there:
+            there[piece["variable"]].add(piece.get("year"))
+    return sorted(set.intersection(*there.values()))
+
+
+def en4_zip(year):
+    """(the path of the zip of a year of EN4 the run's store holds, its entry),
+    or None. It belongs to the store: read it, and never remove it."""
+    store = active()
+    if store is None:
+        return None
+    entry = _covering(_entries(store["root"]), _year_unit("en4", "variable", "profiles", int(year)), GLOBAL)
+    path = None if entry is None else _file(entry, store["root"])
+    return None if path is None else (path, entry)
+
+
+def en4(start_year, end_year, download, on_piece=None):
+    """Keep years of EN4's profiles, or None when there is no store. Only the
+    window's Add to the datastore asks for this (oceanval.store_expand): a
+    matchup reads the years held (en4_zip) and never adds one, as they are large.
+
+    download(year, path) downloads a year's zip. Each year is saved before the
+    next is asked for, so what is done is kept if it is stopped. Returns
+    {"saved", "held", "failed", "incomplete", "error"}: incomplete is the years
+    that do not have all of their months yet, which are not kept, and error the last
+    that stopped a year. on_piece(year, status) is told of each: "held", "saved",
+    "incomplete" or "failed". Raises if the store cannot be added to."""
+    from oceanval import en4 as en4_module
+
+    store = active()
+    if store is None:
+        return None
+    root_dir = store["root"]
+    held = set(en4_years(_entries(root_dir)))
+    counts = {"saved": 0, "held": 0, "failed": 0, "incomplete": [], "error": None}
+    in_a_row = 0
+    for year in range(int(start_year), int(end_year) + 1):
+        if year in held:
+            counts["held"] += 1
+            _told(on_piece, year, "held")
+            continue
+        if in_a_row >= EN4_GIVE_UP_AFTER:
+            counts["failed"] += 1
+            _told(on_piece, year, "failed")
+            continue
+        _mkdir(os.path.join(root_dir, ".partial"), root_dir)
+        zipped = _guard(os.path.join(root_dir, ".partial", f"{uuid.uuid4().hex}.zip"), root_dir)
+        try:
+            try:
+                download(year, zipped)
+                months = en4_module.months_in(zipped)
+                rows = en4_module.map_rows(zipped) if months == 12 else None
+            except Exception as error:
+                if getattr(error, "errno", None) == errno.ENOSPC:
+                    raise ValueError(f"There is no room left on the data store's disk for {year}") from error
+                counts["failed"] += 1
+                counts["error"] = error
+                in_a_row += 1
+                _told(on_piece, year, "failed")
+                continue
+            in_a_row = 0
+            if rows is None:
+                counts["incomplete"].append(year)
+                _told(on_piece, year, "incomplete")
+                continue
+            writers = {
+                "profiles": (lambda path, zipped=zipped: os.replace(zipped, path), ".zip"),
+                "map": (lambda path, rows=rows: rows.to_csv(path, index=False, compression="gzip"), ".csv.gz"),
+            }
+            # (the map first: a year is held once its zip is, which is last)
+            for variable in reversed(EN4_PIECES):
+                write, extension = writers[variable]
+                entry = dict(kind="en4", dataset="en4", variable=variable, url=en4_module.url(year), year=year,
+                             box=list(GLOBAL), rows=int(len(rows)))
+                if _save(root_dir, entry, write, extension, _year_unit("en4", "variable", variable, year)) is None:
+                    raise ValueError(f"{year} could not be saved in the data store")
+        finally:
+            if os.path.lexists(zipped):
+                with contextlib.suppress(OSError):
+                    _remove(zipped, root_dir)
+        counts["saved"] += 1
+        _told(on_piece, year, "saved")
+    return counts
+
+
+# --------------------------------------------------------------------------
 # for the Preferences panel
 
 # what each way of using the store means, under its name
@@ -1641,6 +1747,8 @@ def _describe(entry):
         return f"ICES {entry.get('dataset')} for {entry.get('year')}"
     if entry.get("kind") == "wod":
         return f"WOD {entry.get('variable')} for {entry.get('year')}"
+    if entry.get("kind") == "en4":
+        return f"EN4 {entry.get('variable')} for {entry.get('year')}"
     if entry.get("kind") == "glodapv3":
         return f"GLODAPv3 {entry.get('variable')}"
     if entry.get("kind") == "hansell":
@@ -1834,7 +1942,7 @@ def check(root_dir):
         if kind == "ices":
             continue
         why = None
-        if kind in ("glodapv3", "hansell", "nsbs", "geotraces", "wod"):
+        if kind in ("glodapv3", "hansell", "nsbs", "geotraces", "wod", "en4"):
             url = entry.get("url")
             parsed = urllib.parse.urlparse(url) if isinstance(url, str) else None
             if parsed is None or parsed.scheme not in ("http", "https") or parsed.hostname not in BUILTIN_HOSTS:

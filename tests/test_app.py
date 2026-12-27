@@ -9513,7 +9513,7 @@ class TestSettings:
     @staticmethod
     def _listed():
         """What the store keeps, but for stratification, which is worked out from temperature and salinity."""
-        return {(x["name"], x["recipe"]) for x in app_module.BUILTIN_DATASETS if x["recipe"] != "en4" and x["name"] != "stratification"}
+        return {(x["name"], x["recipe"]) for x in app_module.BUILTIN_DATASETS if x["name"] != "stratification"}
 
     @staticmethod
     def _area(app, name, recipe, **more):

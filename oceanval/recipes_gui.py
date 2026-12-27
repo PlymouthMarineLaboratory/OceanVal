@@ -804,6 +804,17 @@ def recipe_rows(mapping, domain, cwd=None, replaced=(), own_data=None, model_typ
     return [row for row in rows if row["gridded"] or row["point"] or row["own"]]
 
 
+def en4_held():
+    """The years of EN4 a matchup would not download, as the data store in the settings has them (none if it is only
+    for when a download fails)."""
+    from oceanval import data_store, store_view
+
+    settings = user_settings.load()
+    if settings.get("data_store_use", "always") != "always":
+        return []
+    return data_store.en4_years(store_view.store_of(settings)[0])
+
+
 def render_page(template, state):
     """One of the pages in oceanval/data, with state for its script.
 
@@ -1109,6 +1120,8 @@ class RecipePage:
             "mld_default": stratification.DEFAULT_MLD,
             # the size of each year of EN4's profiles, in MB, for the line under its years
             "en4_sizes": en4.sizes(),
+            # and the years of them a matchup takes from the data store
+            "en4_held": en4_held(),
             # how EN4's profiles are thinned, and what can be chosen (the Change pop-out under its years)
             "thinning": thinning_state(),
             "cpu_count": os.cpu_count(),
