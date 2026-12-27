@@ -69,18 +69,31 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   `POST /api/data_store_view` (`App.view_data_store`, `store_view.view`) has a row for every built-in dataset the store keeps: not EN4 (`store_expand.kept`), nor stratification
   (`WORKED_OUT`: it is worked out from temperature and salinity, though Expand still offers it). `view` only looks (`data_store.pieces`: read-only, nothing written or locked).
   A row's `state` is `empty`, `partial` or `complete`; `missing` is what is lacking in sentences, `periods` and `missing_periods` the years, decades or months held and not (`store_view.periods` says what a
-  dataset is made of), `areas` the area of each where they differ, and `filled` what the Expand form starts with (the box of all that is held, and `all`/`top`).
+  dataset is made of), `areas` the area of each where they differ.
   **The extent is read from the stored files themselves** (`_box_of_file`: netCDF lon/lat, ICES csv columns; longitudes above 180 wrapped), never the index's `box`,
   which is what was asked for (NSBC's file is lon -15..13, the index says -20..13). A file under a netCDF read holds `netcdf_lock.LOCK`. The folder is the one saved in the settings,
   never one the request names.
-- **Expand** (any built-in dataset; a button on each dataset's page opens the form with that dataset fixed and its area and levels filled in (`fillFromHeld`, marked `is-oceanval`) and the years not held listed, **Add to the datastore** below the two tiles picks several with +/- buttons):
-  year range (year-based datasets, and the decades of WOA23 temperature/salinity), lon-lat extent (not GLODAP or Hansell, kept whole), water column Yes/No (WOA23 only: `all`/`top`).
+- **Expand** (any built-in dataset; a button on each dataset's page opens the form with that dataset fixed, **Add to the datastore** below the two tiles picks several with +/- buttons):
+  **the defaults fetch everything, and nothing has to be entered** (the user's rule, 2026-12-27): an empty box is no limit (`check`: `years` None or `[first, None]`, `lon_lim` None, `levels` `all`), and never fill the form
+  from what is held, as that asks for what is there already and adds nothing. **Fetch only part** (`#sx-part`) opens the years (year-based datasets, and the decades of WOA23 temperature/salinity), lon-lat extent (not those kept whole)
+  and water column Yes/No (WOA23 only: `all`/`top`). `years_of` turns the years asked for into each dataset's own, from `store_view.periods`, so that everything is what makes it Complete (ICES and WOD: 1900 to this year).
+  `size_of` estimates what is still to be fetched from the grid (`_GRID`) or, for a dataset with pieces held, from those; it is said beside the button with the free space (`/api/store_expand_size`), and only a request of more than twice
+  the free space is refused, as it is rough. **What is large is saved as it goes**: CoralTemp and OSTIA a year at a time (`_gridded_jobs`: `data_store.gridded` saves nothing until every year of a call is there), WOD `WOD_YEARS` at a time
+  (`waves`), so a stop or a failure keeps what was done. A dataset's page shows its own latest job (`[data-own-job]`).
   `store_expand.check` validates the form, `store_expand.run` fetches **with the arguments a matchup gives**, through `data_store.gridded(..., store_only=True, on_piece=)` and
   `data_store.ices(..., store_only=True, on_piece=)` (nothing opened or read back; they return counts; a callback that raises never stops the work), with the use mode forced to
   "always" (what is held is not downloaded again; `data_store.wod` for WOD, one item for every WOD variable), so areas widen, levels replace only as a matchup's do, and `top` never downgrades `all`. It runs in a killable child (`app_child expand <json>`,
   news by `prompts.tell` `{"kind": "expand", ...}`), **in the background and one job at a time** (`App._store_jobs`, `state()["store_expand"]["jobs"]`, routes
   `/api/store_expand`, `_cancel`, `_clear`): a circle turns beside the button (and on the datasets' pages, `[data-adding]`) while any is queued/working, the open page is read again when one ends, the form closes on submit so another can be asked for, a working job
   counts in `_busy()` (closing the browser does not kill it), Restart and quit stop every job (`_drop_store_expand`), and what was downloaded stays. Tests: `tests/test_store_expand.py`.
+- **Edit the datastore** (`oceanval/store_edit.py`, `data_store.remove`, below Add to the datastore, 2026-12-27): lists what is held and removes it, whole or a
+  year at a time (decades for WOA23 temperature/salinity; `periods` empty where only the whole can go). `held` groups the index's pieces, so one of no current dataset is listed too; ICES is a row per
+  export (CTD, ICE), as a file serves several variables; OISST's `lsmask` is not listed beside its sea ice and goes with the last of it. **Files are deleted at once** (the user's choice), not retired for a day.
+  Safety, keep it: the page sends **piece ids only**, never a path, and the folder is the one in the settings; `remove` refuses a root that is a link or not OceanVal's (`_is_ours`), or an
+  index it cannot read; `_remove` is the store's only delete, and checks `_guard` **and then `_in_a_datastore`**, which on purpose shares nothing with it (the path as written and its real path must be in an
+  `oceanval_datastore` folder); only `PIECE_NAME` files that no other entry is of; never `rmtree` or `rmdir`. The index is written first, with the files as `retired` at time 0, so that if it is cut short `_tidy`
+  finishes it. `App.store_remove` refuses while `_busy()`, and holds `_store_removal`, which `start_run` and `_store_expand_next` wait for (never take it with `self._lock` held).
+  Tests: `TestRemove` in `tests/test_data_store.py`, `tests/test_store_edit.py`.
 - **Complete** (the user's design, 2026-11-13): a dataset the store holds all of says **Complete** (a green tick, read and not pressed) and has no
   Expand, and one whose years are all held says so (`all years`, `all decades` for WOA23 temperature/salinity, `all months` for WOA23's monthly climatologies) in what is held. `store_view._stored` works it out from the index alone (no file read; `store_view.complete` is the same for the server): each unit (a server file,
   `url` from `data_store.pieces`; or a year, for `BY_YEAR`) must be held, by a piece whose `box` contains the dataset's domain (`data_store.GLOBAL`, or

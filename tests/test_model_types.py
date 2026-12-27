@@ -295,7 +295,7 @@ def test_the_model_type_in_a_browser(browser, tmp_path):
         assert page.is_hidden("#model-physics .choice__tag") and page.is_hidden("#model-bgc .choice__tag")
         page.hover("#model-bgc")
         page.wait_for_function(
-            "() => getComputedStyle(document.querySelector('#model-bgc')).transform.startsWith('matrix(1.05')"
+            "() => getComputedStyle(document.querySelector('#model-bgc')).transform.startsWith('matrix(1.032')"
         )
         page.click("#model-physics")
         page.wait_for_selector("#view-analyze-menu:not([hidden])")

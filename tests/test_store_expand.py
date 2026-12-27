@@ -95,43 +95,71 @@ class TestCheck:
         assert request == {"datasets": [COBE2], "years": [2000, 2001], "lon_lim": [3.0, 4.0], "lat_lim": [54.0, 55.0],
                            "levels": None}
 
-    def test_the_water_column_is_asked_only_for_woa23(self):
-        _, errors = store_expand.check(form(NITRATE), BUILTIN)
-        assert list(errors) == ["water_column"]
-        request, errors = store_expand.check(form(NITRATE, water_column="Yes"), BUILTIN)
-        assert errors == {} and request["levels"] == "all" and request["years"] is None
-        request, errors = store_expand.check(form(NITRATE, water_column="no"), BUILTIN)
-        assert request["levels"] == "top"
-        # nothing else has levels to choose between
-        request, errors = store_expand.check(form(NSBC), BUILTIN)
-        assert errors == {} and request["levels"] is None
+    def test_a_form_with_the_datasets_alone_is_for_everything(self):
+        for row in BUILTIN:
+            if not store_expand.kept(row["recipe"]):
+                continue
+            dataset = {"name": row["name"], "recipe": row["recipe"]}
+            request, errors = store_expand.check({"datasets": [dataset]}, BUILTIN)
+            assert errors == {}, dataset
+            assert request == {"datasets": [dataset], "years": None, "lon_lim": None, "lat_lim": None,
+                               "levels": "all" if row["recipe"] == "woa23" else None}
+            assert store_expand.describe(request, BUILTIN).endswith("; everything")
+            assert store_expand.summary(request).startswith("Everything will be fetched")
 
-    def test_years_are_asked_only_for_the_datasets_they_matter_to(self):
-        # nitrate from WOA23 is one climatology; temperature is a decade at a time
-        _, errors = store_expand.check(form(NITRATE, water_column="yes"), BUILTIN)
-        assert errors == {}
-        request, errors = store_expand.check(form(TEMPERATURE_WOA, water_column="yes"), BUILTIN)
-        assert set(errors) == {"start"}
-        request, errors = store_expand.check(form(TEMPERATURE_WOA, water_column="yes", start="1990", end="2000"), BUILTIN)
-        assert errors == {} and request["years"] == [1990, 2000]
-        # a mix needs them for the ones that want them
-        assert set(store_expand.check(form(NSBC, ICES_TEMPERATURE), BUILTIN)[1]) == {"start"}
+    def test_everything_is_said_in_the_datasets_own_terms(self):
+        def said(*datasets, **boxes):
+            return store_expand.summary(store_expand.check(dict({"datasets": list(datasets)}, **boxes), BUILTIN)[0])
+
+        assert said(COBE2) == f"Everything will be fetched: 1850–{THIS_YEAR - 1}, the whole globe."
+        assert said(TEMPERATURE_WOA) == "Everything will be fetched: 1955–2022, the whole globe, all depths."
+        assert said(ICES_NITRATE) == f"Everything will be fetched: 1900–{THIS_YEAR}, the whole globe."
+        assert said(NSBC) == "Everything will be fetched: all of its area."
+        assert said(GLODAP) == "Everything will be fetched."
+        assert said(COBE2, NSBC) == "Everything will be fetched: every year, area and depth each dataset has."
+        assert said(COBE2, start="2000") == "Only part will be fetched: from 2000."
+
+    def test_the_water_column_is_kept_unless_the_surface_is_asked_for(self):
+        assert store_expand.check(form(NITRATE), BUILTIN)[0]["levels"] == "all"
+        assert store_expand.check(form(NITRATE, water_column="Yes"), BUILTIN)[0]["levels"] == "all"
+        assert store_expand.check(form(NITRATE, water_column="no"), BUILTIN)[0]["levels"] == "top"
+        # nothing else has levels to choose between
+        assert store_expand.check(form(NSBC, water_column="no"), BUILTIN)[0]["levels"] is None
+
+    @pytest.mark.parametrize("start,end,years", [
+        ("2000", "2001", [2000, 2001]), ("2000", "", [2000, None]), ("", "2001", [None, 2001]), ("", "", None),
+    ])
+    def test_an_empty_year_is_no_limit(self, start, end, years):
+        request, errors = store_expand.check(form(COBE2, start=start, end=end), BUILTIN)
+        assert errors == {} and request["years"] == years
 
     @pytest.mark.parametrize("start,end,box", [
-        ("abc", "2000", "start"), ("2000", "1999", "end"), ("2000", "", "end"), ("", "2000", "start"),
+        ("abc", "2000", "start"), ("2000", "1999", "end"), (str(THIS_YEAR + 1), "", "start"),
         ("2000", str(THIS_YEAR + 1), "end"), ("2000.5", "2001", "start"),
     ])
-    def test_the_years_must_be_whole_years_in_order_and_not_to_come(self, start, end, box):
+    def test_the_years_given_must_be_whole_years_in_order_and_not_to_come(self, start, end, box):
         request, errors = store_expand.check(form(COBE2, start=start, end=end), BUILTIN)
         assert request is None and box in errors
 
+    def test_years_none_of_the_datasets_has_are_refused(self):
+        request, errors = store_expand.check(form(COBE2, end="1800"), BUILTIN)
+        assert request is None and "1850" in errors["start"]
+        assert "start" in store_expand.check(form(COBE2, TEMPERATURE_WOA, end="1800"), BUILTIN)[1]
+        # another that has something to fetch goes on
+        assert store_expand.check(form(COBE2, NSBC, end="1800"), BUILTIN)[1] == {}
+        assert store_expand.check(form(COBE2, TEMPERATURE_WOA, end="1900"), BUILTIN)[1] == {}
+
+    def test_an_empty_limit_of_the_area_is_the_globes(self):
+        request, errors = store_expand.check({"datasets": [COBE2], "lat_min": "40"}, BUILTIN)
+        assert errors == {} and (request["lon_lim"], request["lat_lim"]) == ([-180, 180], [40, 90])
+
     @pytest.mark.parametrize("boxes", [
-        {"lon_min": ""}, {"lat_max": ""}, {"lon_min": "x"}, {"lon_min": "5", "lon_max": "4"},
+        {"lon_min": "x"}, {"lon_min": "5", "lon_max": "4"},
         {"lat_min": "56", "lat_max": "55"}, {"lat_min": "-91"}, {"lat_max": "91"},
         {"lon_min": "-181"}, {"lon_max": "181"},
     ])
-    def test_the_area_must_be_a_whole_box_inside_the_globe(self, boxes):
-        request, errors = store_expand.check(form(COBE2, start="2000", end="2000", **boxes), BUILTIN)
+    def test_the_area_given_must_be_a_box_inside_the_globe(self, boxes):
+        request, errors = store_expand.check(form(COBE2, **boxes), BUILTIN)
         assert request is None and errors
 
     def test_the_whole_globe_is_a_valid_area(self):
@@ -240,7 +268,8 @@ class TestRun:
         assert store_expand.needs_years("temperature", "coraltemp")
         done, news = run(request_of(CORALTEMP, years=(2000, 2001)))
         assert done
-        assert fake.asked == [("coraltemp", [2000, 2001], [3, 4, 54, 55])]
+        # one at a time, each kept before the next is asked for
+        assert fake.asked == [("coraltemp", [2000], [3, 4, 54, 55]), ("coraltemp", [2001], [3, 4, 54, 55])]
         assert sorted(x["year"] for x in entries(root)) == [2000, 2001]
         assert finals(news)["temperature/coraltemp"]["total"] == 2
 
@@ -252,7 +281,7 @@ class TestRun:
         assert store_expand.needs_years("temperature", "ostia")
         done, news = run(request_of(OSTIA, years=(2000, 2001)))
         assert done
-        assert fake.asked == [("ostia", [2000, 2001], [3, 4, 54, 55])]
+        assert fake.asked == [("ostia", [2000], [3, 4, 54, 55]), ("ostia", [2001], [3, 4, 54, 55])]
         assert sorted(x["year"] for x in entries(root)) == [2000, 2001]
         assert finals(news)["temperature/ostia"]["total"] == 2
 
@@ -319,6 +348,172 @@ class TestRun:
         assert row["downloaded"] and row["water_column"] == "Surface only"
         assert row["year"] == "12 files"
         assert row["extent"].startswith("lon 3") and "lat 5" in row["extent"]
+
+
+class TestEverything:
+    """A request with no limits fetches all there is of a dataset."""
+
+    def test_every_dataset_is_complete_after_it(self, folder, monkeypatch):
+        # each file and year the store is asked for is taken as fetched: what is left out would leave it partial
+        got = []
+
+        def gridded(comparison, files, thredds, box, levels, years=None, **more):
+            box = data_store.within_domain(list(box), comparison["builtin"]) if thredds else list(data_store.GLOBAL)
+            for url in [files] if isinstance(files, str) else files:
+                for year in years or [None]:
+                    got.append(dict(kind="gridded", dataset=comparison["builtin"], variable=comparison["obs_variable"],
+                                    url=url, year=year, levels=levels, box=box, path=None))
+            return {"saved": 1, "held": 0, "failed": 0}
+
+        monkeypatch.setattr(data_store, "gridded", gridded)
+        checked = 0
+        for row in BUILTIN:
+            if row["point"] or not store_expand.kept(row["recipe"]):
+                continue
+            del got[:]
+            request, _ = store_expand.check({"datasets": [{"name": row["name"], "recipe": row["recipe"]}]}, BUILTIN)
+            assert run(request)[0]
+            assert store_view._stored(row, got, extent=False)[4], (row["name"], row["recipe"])
+            checked += 1
+        assert checked > 10
+
+    @pytest.mark.parametrize("recipe", ["ices", "wod"])
+    def test_the_point_data_kept_by_year_are_asked_for_from_1900_to_now(self, folder, monkeypatch, recipe):
+        made = []
+
+        def fetched(names, first, last, lon, lat, *args, **more):
+            made.append((first, last, tuple(lon), tuple(lat)))
+            return {name: {"saved": 1, "held": 0, "empty": 0, "failed": 0} for name in names}
+
+        monkeypatch.setattr(data_store, recipe, fetched)
+        done, news = run(request_of({"name": "nitrate", "recipe": recipe}, lon=None, lat=None))
+        assert done and made == [(1900, THIS_YEAR, (-180, 180), (-90, 90))]
+        assert all(x["total"] == THIS_YEAR - 1899 for x in finals(news).values())
+
+    def test_one_held_in_part_is_widened_and_deepened(self, folder, server):
+        root = root_of(folder)
+        run(request_of(NITRATE, levels="top"))
+        request, _ = store_expand.check({"datasets": [NITRATE]}, BUILTIN)
+        done, news = run(request)
+        assert done and finals(news)["nitrate/woa23"]["saved"] == 12
+        kept = entries(root)
+        assert len(kept) == 12
+        assert {(tuple(x["box"]), x["levels"]) for x in kept} == {(tuple(data_store.GLOBAL), "all")}
+        assert store_view.complete(BUILTIN, {"data_store": str(folder)}) >= {("nitrate", "woa23")}
+
+    def test_a_dataset_without_the_years_does_not_stop_the_others(self, folder, server):
+        done, news = run(request_of(TEMPERATURE_WOA, COBE2, years=(None, 1900)))
+        last = finals(news)
+        assert not done and last["temperature/woa23"]["status"] == "failed" and "1955" in last["temperature/woa23"]["error"]
+        assert last["temperature/cobe2"]["status"] == "done" and last["temperature/cobe2"]["total"] == 51
+
+    def test_the_years_done_are_kept_when_a_later_one_fails(self, folder, monkeypatch, tmp_path):
+        fake = FakeErddap(str(tmp_path))
+
+        def fetch(dataset, wanted, box):
+            fake.down = 2001 in wanted
+            return fake.fetch(dataset, wanted, box)
+
+        monkeypatch.setattr(data_store.erddap, "fetch", fetch)
+        monkeypatch.setattr(data_store.erddap, "years", lambda dataset: [2000, 2001, 2002])
+        done, news = run(request_of(CORALTEMP, years=(2000, 2002)))
+        assert not done and finals(news)["temperature/coraltemp"]["status"] == "failed"
+        assert [x["year"] for x in entries(root_of(folder))] == [2000]
+
+
+class TestWorldOceanDatabase:
+    """Its years are saved a few at a time, and a server that is down is not asked for them all."""
+
+    WOD = {"name": "nitrate", "recipe": "wod"}
+
+    def rows(self):
+        import pandas as pd
+
+        return pd.DataFrame({"lon": [3.5], "lat": [54.5], "year": [2000], "month": [1], "day": [1], "depth": [0.0],
+                             "observation": [1.0]})
+
+    def test_each_group_of_years_is_kept_before_the_next(self, folder, monkeypatch):
+        from oceanval import wod
+
+        held = []
+
+        def download(wanted):
+            index = os.path.join(root_of(folder), data_store.INDEX)
+            held.append((sorted({x[1] for x in wanted}), len(entries(root_of(folder))) if os.path.exists(index) else 0))
+            return [{year: self.rows() for year in range(a, b + 1)} for _, a, b, _ in wanted]
+
+        monkeypatch.setattr(wod, "download_years", download)
+        done, news = run(request_of(self.WOD, {"name": "phosphate", "recipe": "wod"}, years=(2000, 2006)))
+        assert done and held == [([2000, 2001, 2002, 2003, 2004], 0), ([2005, 2006], 10)]
+        assert len(entries(root_of(folder))) == 14 and finals(news)["wod"]["saved"] == 14
+
+    def test_a_server_that_is_down_is_not_asked_for_every_year(self, folder, monkeypatch):
+        from oceanval import wod
+
+        asked = []
+
+        def download(wanted):
+            asked.append(wanted)
+            return [{x[1]: ConnectionError("timed out")} for x in wanted]
+
+        monkeypatch.setattr(wod, "download_years", download)
+        done, news = run(request_of(self.WOD))
+        assert not done and len(asked) == 1
+        last = finals(news)["wod"]
+        assert last["status"] == "failed" and last["done"] == last["total"]
+
+
+class TestSize:
+    def size(self, *datasets, held=(), **boxes):
+        request, errors = store_expand.check(dict({"datasets": list(datasets)}, **boxes), BUILTIN)
+        assert errors == {}
+        return store_expand.size_of(request, list(held), BUILTIN)
+
+    def test_woa23_is_near_what_it_was_in_a_store(self):
+        # 12 files of 11.19 MB
+        assert self.size(NITRATE)["bytes"] == pytest.approx(12 * 11.19e6, rel=0.05)
+        assert self.size(NITRATE, water_column="no")["bytes"] == pytest.approx(12 * 0.26e6, rel=0.05)
+        # half the globe is half of it, and every decade seven times
+        assert self.size(NITRATE, lat_min="0")["bytes"] == pytest.approx(6 * 11.19e6, rel=0.05)
+        assert self.size(TEMPERATURE_WOA)["bytes"] == pytest.approx(7 * self.size(TEMPERATURE_WOA, start="2020")["bytes"], rel=0.01)
+
+    def test_the_large_ones_are_tens_of_gigabytes(self):
+        for dataset in (CORALTEMP, OSTIA, OCCCI):
+            assert 15e9 < self.size(dataset)["bytes"] < 100e9
+        assert self.size(COBE2)["bytes"] < 1e9
+
+    def test_what_is_held_is_left_out_and_what_must_be_widened_is_not(self):
+        # (without a size of their own in the index, the pieces do not change the estimate)
+        everything = self.size(NITRATE)["bytes"]
+        whole = pieces_of(NITRATE)
+        assert self.size(NITRATE, held=whole[:6])["bytes"] == pytest.approx(everything / 2, rel=0.01)
+        assert self.size(NITRATE, held=whole) == {"bytes": 0, "unknown": []}
+        assert self.size(NITRATE, held=pieces_of(NITRATE, levels="top"))["bytes"] == everything
+        assert self.size(NITRATE, held=pieces_of(NITRATE, box=[0, 10, 50, 60]))["bytes"] == everything
+        # the pieces held say how large the others are
+        half = [dict(x, bytes=5_000_000) for x in whole[:6]]
+        assert self.size(NITRATE, held=half)["bytes"] == pytest.approx(30e6, rel=0.01)
+
+    def test_a_size_that_is_not_known_is_said_so(self):
+        size = self.size(ICES_NITRATE)
+        assert size["bytes"] == 0 and len(size["unknown"]) == 1
+        assert store_expand.size_said(size, None) == ("The size is not known until it is downloaded.", False)
+        both, _ = store_expand.size_said(self.size(ICES_NITRATE, NITRATE), 70e9)
+        assert both.startswith("About 134 MB to download, and Nitrate") and "70 GB free" in both
+
+    def test_only_what_clearly_cannot_fit_is_too_much(self):
+        size = {"bytes": int(50e9), "unknown": []}
+        assert store_expand.size_said(size, 70e9) == ("About 50 GB to download; 70 GB free on the data store's disk.", False)
+        line, too_much = store_expand.size_said(size, 40e9)
+        assert "It may not fit." in line and not too_much
+        assert store_expand.size_said(size, 10e9)[1]
+        assert store_expand.size_said({"bytes": 0, "unknown": []}, 0) == ("The data store has all of this already.", False)
+
+    def test_every_dataset_can_be_sized(self):
+        for row in BUILTIN:
+            if store_expand.kept(row["recipe"]):
+                size = self.size({"name": row["name"], "recipe": row["recipe"]})
+                assert size["bytes"] > 0 or size["unknown"], row["recipe"]
 
 
 class TestWhatIsCalled:
@@ -575,11 +770,11 @@ def finish(app, job, code=0):
 
 class TestJobs:
     def test_the_routes_need_the_token(self, window):
-        for route in ("/api/store_expand", "/api/store_expand_cancel", "/api/store_expand_clear"):
+        for route in ("/api/store_expand", "/api/store_expand_size", "/api/store_expand_cancel", "/api/store_expand_clear"):
             assert post(window, route, {}, token="wrong")[0] == 403
 
     def test_a_form_that_is_wrong_starts_nothing(self, window, started):
-        status, reply = asked(window, NSBC, lon_min="")
+        status, reply = asked(window, NSBC, lon_min="x")
         assert status == 200 and not reply["ok"] and "lon_min" in reply["errors"]
         status, reply = post(window, "/api/store_expand", {"form": "nonsense"})
         assert not reply["ok"] and "datasets" in reply["errors"]
@@ -594,6 +789,19 @@ class TestJobs:
         # with another that is not complete, it is
         status, reply = asked(window, NSBC, GLODAP)
         assert reply["ok"] and len(made) == 1
+
+    def test_the_size_is_said_and_what_cannot_fit_is_refused(self, window, started, monkeypatch):
+        made, _ = started
+        status, reply = post(window, "/api/store_expand_size", {"form": {"datasets": [NITRATE]}})
+        assert status == 200 and reply["ok"] and not reply["too_much"]
+        assert reply["size"].startswith("About 134 MB to download; ") and "Everything" in reply["summary"]
+        assert not post(window, "/api/store_expand_size", {"form": {"datasets": []}})[1]["ok"]
+        usage = app_module.shutil.disk_usage("/")
+        monkeypatch.setattr(app_module.shutil, "disk_usage", lambda path: usage._replace(free=int(1e9)))
+        status, reply = post(window, "/api/store_expand", {"form": {"datasets": [CORALTEMP]}})
+        assert not reply["ok"] and "not enough room" in reply["errors"]["general"] and made == []
+        # a part that fits is not
+        assert asked(window, CORALTEMP)[1]["ok"] and len(made) == 1
 
     def test_without_a_store_nothing_is_started(self, tmp_path, oceanvalrc, started):
         oceanvalrc.write_text("{}")
@@ -753,7 +961,8 @@ def _dataset(page, name, recipe, kind="gridded"):
     page.select_option(f"#{prefix}-variable", name)
     page.select_option(f"#{prefix}-source", recipe)
     held = page.locator(f"#{prefix}-held")
-    held.locator("p").first.wait_for()
+    # (its place for the dataset's own job is there once what is held is said)
+    held.locator(f'[data-own-job="{name}/{recipe}"]').wait_for(state="attached")
     return held
 
 
@@ -771,24 +980,100 @@ class TestPage:
         button = _dataset(page, "nitrate", "woa23").locator(".btn")
         assert button.text_content().strip() == "Expand" and "btn--primary" in button.get_attribute("class")
 
-    def test_the_form_asks_only_what_the_datasets_chosen_need(self, browser, window, started):
+    def test_the_form_asks_for_nothing_but_the_datasets(self, browser, window, started):
         page = _open_page(browser, window)
         page.click("#store-expand-open")
         page.wait_for_selector("#store-expand:not([hidden])")
-        assert page.is_disabled("#sx-start-job")
+        assert page.is_disabled("#sx-start-job") and page.is_hidden("#sx-part")
         assert page.locator("#sx-list tr.is-picked").count() == 0
-        for row in ("#sx-row-years", "#sx-row-area", "#sx-row-water"):
-            assert page.is_hidden(row)
         _pick(page, "COBE-SST 2")
+        assert page.is_enabled("#sx-start-job") and page.is_hidden("#sx-options")
+        # what will be fetched, and roughly how much
+        page.wait_for_function("document.getElementById('sx-what').textContent.includes('Everything will be fetched: 1850')")
+        assert "to download" in page.inner_text("#sx-size") and "free" in page.inner_text("#sx-size")
+        # the limits are there for who wants them, and only those that make a difference
+        page.click("#sx-part")
         assert page.is_visible("#sx-row-years") and page.is_visible("#sx-row-area") and page.is_hidden("#sx-row-water")
-        assert page.is_enabled("#sx-start-job")
+        assert page.locator("#sx-options .own-req").count() == 0 and page.locator("#sx-options .is-needed").count() == 0
         _pick(page, "World Ocean Atlas 2023")
-        assert page.is_visible("#sx-row-water")
+        assert page.is_visible("#sx-row-water") and page.is_checked("#sx-water-yes")
         # and the one that is picked can be taken out again
         page.locator("#sx-list tr.is-picked").first.click()
         assert page.locator("#sx-list tr.is-picked").count() == 1
         # nothing is a tick box
         assert page.locator("#store-expand input[type=checkbox]").count() == 0
+
+    @pytest.mark.parametrize("dataset,kind", [
+        (COBE2, "gridded"), (CORALTEMP, "gridded"), (OCCCI, "gridded"), (TEMPERATURE_WOA, "gridded"), (NITRATE, "gridded"),
+        (NSBC, "gridded"), (GLODAP, "gridded"), (ICES_NITRATE, "point"), ({"name": "nitrate", "recipe": "wod"}, "point"),
+    ], ids=lambda x: x if isinstance(x, str) else f"{x['name']}-{x['recipe']}")
+    def test_expand_then_add_is_for_everything(self, browser, window, started, monkeypatch, dataset, kind):
+        # (whatever the room on the disk the tests run on)
+        monkeypatch.setattr(app_module.shutil, "disk_usage", lambda path: type("U", (), {"free": int(1e12)}))
+        page = _open_page(browser, window)
+        _dataset(page, dataset["name"], dataset["recipe"], kind).locator(".btn").click()
+        page.click("#sx-start-job")
+        page.wait_for_selector("#store-expand", state="hidden")
+        assert json.loads(started[0][0].args[1]) == request_of(
+            dataset, lon=None, lat=None, levels="all" if dataset["recipe"] == "woa23" else None)
+
+    def test_one_held_in_part_is_not_asked_for_only_what_is_held(self, browser, window, started):
+        TestStored.fill(window)
+        page = _open_page(browser, window)
+        _dataset(page, "nitrate", "nsbc").locator(".btn").click()
+        page.click("#sx-start-job")
+        page.wait_for_selector("#store-expand", state="hidden")
+        assert json.loads(started[0][0].args[1]) == request_of(NSBC, lon=None, lat=None)
+
+    def test_closing_the_limits_goes_back_to_everything(self, browser, window, started):
+        page = _open_page(browser, window)
+        _dataset(page, "nitrate", "woa23").locator(".btn").click()
+        page.click("#sx-part")
+        page.fill("#sx-lat_min", "40")
+        page.check("#sx-water-no")
+        page.wait_for_function("document.getElementById('sx-what').textContent.includes('Only part')")
+        assert "the surface only" in page.inner_text("#sx-what")
+        page.click("#sx-part")
+        page.wait_for_function("document.getElementById('sx-what').textContent.includes('Everything')")
+        page.click("#sx-start-job")
+        page.wait_for_selector("#store-expand", state="hidden")
+        assert json.loads(started[0][0].args[1]) == request_of(NITRATE, lon=None, lat=None, levels="all")
+
+    def test_what_cannot_fit_is_said_beside_the_button(self, browser, window, started, monkeypatch):
+        monkeypatch.setattr(app_module.shutil, "disk_usage", lambda path: type("U", (), {"free": int(1e9)}))
+        page = _open_page(browser, window)
+        _dataset(page, "temperature", "coraltemp").locator(".btn").click()
+        page.click("#sx-start-job")
+        page.wait_for_function("document.getElementById('sx-msg').textContent.includes('not enough room')")
+        assert page.is_visible("#store-expand") and page.is_visible("#sx-msg") and page.is_hidden("#sx-size")
+        assert started[0] == []
+        # what was asked for is still said, though Add was pressed before it was worked out
+        page.wait_for_function("document.getElementById('sx-what').textContent.includes('Everything will be fetched: 1985')")
+
+    @pytest.mark.parametrize("status,counts,said", [
+        ("done", (12, 12, 0), "Added: 12 downloaded, 0 in the store already"),
+        ("done", (12, 0, 12), "Everything asked for was already in the data store"),
+        ("done", (12, 0, 0), "there is no data for what was asked for"),
+        ("failed", (3, 3, 0), "the server did not answer"),
+    ])
+    def test_a_datasets_own_page_says_how_its_job_ended(self, browser, window, started, status, counts, said):
+        page = _open_page(browser, window)
+        _dataset(page, "nitrate", "nsbc").locator(".btn").click()
+        page.click("#sx-start-job")
+        page.wait_for_selector('#mg-held .store__job[data-status="working"]')
+        assert page.is_hidden("#mg-held [data-adding]")
+        job = window._store_jobs[0]
+        done, saved, held = counts
+        window._store_expand_news(job, {"kind": "expand", "items": [{"key": "nitrate/nsbc", "label": "Nitrate (NSBC)", "total": 12}]})
+        window._store_expand_news(job, {"kind": "expand", "item": "nitrate/nsbc", "status": status, "total": 12, "done": done,
+                                        "saved": saved, "held": held, "error": said if status == "failed" else None})
+        finish(window, job)
+        page.wait_for_selector(f'#mg-held .store__job[data-status="{status}"]')
+        page.wait_for_function("text => document.getElementById('mg-held').textContent.includes(text)", arg=said)
+        # another dataset's page does not say it
+        page.select_option("#mg-source", "woa23")
+        page.wait_for_function("() => document.querySelector('#mg-held [data-own-job]').dataset.ownJob === 'nitrate/woa23'")
+        assert page.locator("#mg-held .store__job").count() == 0
 
     def test_the_search_narrows_the_list(self, browser, window, started):
         page = _open_page(browser, window)
@@ -799,15 +1084,17 @@ class TestPage:
         page.fill("#sx-search", "zzzz")
         assert "No dataset matches" in page.inner_text("#sx-list")
 
-    def test_a_form_with_boxes_missing_says_which_and_stays_open(self, browser, window, started):
+    def test_a_form_that_is_wrong_says_where_and_stays_open(self, browser, window, started):
         made, _ = started
         page = _open_page(browser, window)
         page.click("#store-expand-open")
         _pick(page, "COBE-SST 2")
-        _pick(page, "World Ocean Atlas 2023")
+        page.click("#sx-part")
+        page.fill("#sx-start", "abc")
+        page.fill("#sx-lat_min", "95")
         page.click("#sx-start-job")
         page.wait_for_function("document.getElementById('sx-msg-years').textContent !== ''")
-        assert page.text_content("#sx-msg-area") and page.text_content("#sx-msg-water")
+        assert page.text_content("#sx-msg-area")
         assert not page.is_hidden("#store-expand") and made == []
         # editing a box takes its message away
         page.fill("#sx-start", "2000")
@@ -818,6 +1105,7 @@ class TestPage:
         page = _open_page(browser, window)
         page.click("#store-expand-open")
         _pick(page, "COBE-SST 2")
+        page.click("#sx-part")
         page.fill("#sx-start", "2000")
         page.fill("#sx-end", "2001")
         for name, value in (("lon_min", "3"), ("lon_max", "4"), ("lat_min", "54"), ("lat_max", "55")):
@@ -881,6 +1169,7 @@ class TestPage:
         page.wait_for_selector("#store-expand:not([hidden])")
         assert "Nitrate concentration in sea water (North Sea Biogeochemical Climatology)" in page.text_content("#store-expand-title")
         # no list to pick from, and only the boxes this dataset makes a difference to
+        page.click("#sx-part")
         assert page.is_hidden("#sx-block-datasets") and page.is_visible("#sx-row-area")
         assert page.is_hidden("#sx-row-years") and page.is_hidden("#sx-row-water")
         assert "Nothing of this dataset is in the data store yet" in page.inner_text("#sx-held")
@@ -890,7 +1179,7 @@ class TestPage:
         page.click("#sx-start-job")
         page.wait_for_selector("#store-expand", state="hidden")
         # the page says it is being added, and so does the one with the tiles
-        page.wait_for_selector("#mg-held [data-adding]:not([hidden])")
+        page.wait_for_selector("#mg-held .store__job")
         page.click("#back-open")
         page.wait_for_selector("#store-jobs .store__job")
         assert json.loads(made[0].args[1])["datasets"] == [NSBC]
@@ -899,11 +1188,13 @@ class TestPage:
         page = _open_page(browser, window)
         _dataset(page, "temperature", "woa23").locator(".btn").click()
         page.wait_for_selector("#store-expand:not([hidden])")
+        page.click("#sx-part")
         assert page.is_visible("#sx-row-years") and page.is_visible("#sx-row-water")
         assert "decades" in page.inner_text("#sx-years-note")
         # the other WOA23 ones are one climatology each
         page.click("#sx-close")
         _dataset(page, "nitrate", "woa23").locator(".btn").click()
+        page.click("#sx-part")
         assert page.is_hidden("#sx-row-years") and page.is_visible("#sx-row-water")
 
     def test_the_form_says_what_is_held_and_escape_closes_it(self, browser, window, started):
@@ -923,7 +1214,7 @@ class TestPage:
         held = _dataset(page, "nitrate", "nsbc")
         # Complete, which is read and not pressed, with nothing to expand
         assert held.locator(".group__line.is-ok").text_content().strip() == "Complete"
-        assert held.locator(".btn").count() == 0 and "all months" in held.inner_text().lower() or "all years" in held.inner_text().lower()
+        assert held.locator(".btn").count() == 0 and "all years" in held.inner_text().lower()
         page.click("#back-open")
         page.wait_for_selector("#view-datastore:not([hidden])")
         page.wait_for_function("() => !document.getElementById('store-expand-open').disabled")

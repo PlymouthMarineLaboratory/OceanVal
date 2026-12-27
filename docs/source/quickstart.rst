@@ -142,16 +142,25 @@ for one), and says what it finds. It only looks: nothing is changed, removed or 
 
 **View the observational datastore**, at the bottom left of the first page, maps what the data store holds,
 gridded and point, and says of every built-in dataset whether it is complete, partial (and what is missing) or not
-downloaded: see *Viewing the observational datastore* in :doc:`how_to_use`. It only looks. **Expand** on a dataset, or
+downloaded: see *Viewing the observational datastore* in :doc:`how_to_use`. **Expand** on a dataset, or
 **Add to the datastore**, fills the store on
-purpose: give the years (for the datasets kept by year, and the decades of World Ocean Atlas 2023
-temperature and salinity), the extent, and whether to keep the water column (World Ocean Atlas 2023
-only). It fetches as a matchup does (a wider area widens what is kept, what is kept is not
+purpose. There is nothing to fill in: everything there is of a dataset is fetched (every year, its whole
+area and all depths), and the form says roughly how large that is and how much room the disk has.
+**Fetch only part** limits the years, the extent or, for World Ocean Atlas 2023, the depths to the
+surface; a box left empty is no limit. It fetches as a matchup does (a wider area widens what is kept, what is kept is not
 downloaded again), in the background, one request at a time; a circle turns
 while any is going, and you can ask for another straight away. A dataset the store holds all of
 (every year or file it has, its whole area and, for World Ocean Atlas 2023, the water column)
 is **Complete**, with nothing to expand. A dataset that runs to the present needs every year up to last year. ICES and
 the World Ocean Database are never complete, as their past years keep gaining observations.
+
+**Edit the datastore**, below Add to the datastore, lists what has been downloaded and how much room it takes, and
+removes what you tick: a whole dataset or, where it is kept by year, single years of it (decades, for World Ocean Atlas
+2023 temperature and salinity). ICES data is listed by download (bottle and CTD), as one download serves several
+variables. You are shown exactly what will go and asked again first; the files are then deleted at once, and would have
+to be downloaded again. Nothing can be removed while a run or a download is going in the app; do not remove data that a
+matchup you started elsewhere is using. Only files that OceanVal downloaded and named itself, inside the
+``oceanval_datastore`` folder, are ever deleted.
 
 The script it runs is written first, to ``matchup.py`` (``matchup1.py``, ``matchup2.py`` and so on if that file exists already), so you can read it
 and run it again later. Every step is described on the website, in

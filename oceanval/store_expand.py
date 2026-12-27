@@ -17,7 +17,7 @@ import datetime
 from oceanval import data_store, prompts, server_trouble
 from oceanval.create_recipes import _WOA23_PERIODS, RECIPE_CATALOGUE
 from oceanval.parsers import find_recipe
-from oceanval.recipes_gui import _check_pair, check_limits
+from oceanval.recipes_gui import check_limits
 
 # the datasets kept a year at a time, or by the files of a year
 YEARLY = ("cobe2", "oisst", "coraltemp", "ostia", "occci", "ices", "wod")
@@ -27,6 +27,11 @@ LEVELLED = ("woa23",)
 # GLODAPv3 and Hansell bottle data are one file of every variable, kept a variable at a time,
 # the North Sea Benthos Survey one archive, and NSIDC's sea ice both polar regions in one file
 WHOLE = ("glodap", "glodapv3", "hansell", "nsbs", "geotraces", "mpisom", "socat", "copepod", "nsidc")
+
+# the first year ICES and the World Ocean Database are asked for, when no first year is given
+FIRST_POINT_YEAR = 1900
+# how many years of the World Ocean Database are downloaded before they are saved
+WOD_YEARS = 5
 
 _decadal = {(e["variable"], e["recipe"]) for e in RECIPE_CATALOGUE if e.get("decadal")}
 
@@ -54,12 +59,18 @@ def kept(recipe):
 def check(form, builtin):
     """What the Expand form asks for, as (request, errors): request is the
     arguments of run(), None if errors, {box name: what is wrong}, is not
-    empty. builtin is the built-in datasets (app.BUILTIN_DATASETS)."""
+    empty. builtin is the built-in datasets (app.BUILTIN_DATASETS).
+
+    An empty box is no limit, so a form with the datasets alone asks for all
+    there is of them: "years" is [first, last], either of them None for no
+    limit (None if neither is given), "lon_lim" and "lat_lim" None for the
+    whole globe, and "levels" "all" but where the surface alone is asked for."""
     errors = {}
     text = lambda name: str(form.get(name) if form.get(name) is not None else "").strip()  # noqa: E731
     known = {(x["name"], x["recipe"]) for x in builtin if kept(x["recipe"])}
     chosen, seen = [], set()
-    for item in form.get("datasets") or []:
+    given = form.get("datasets")
+    for item in given if isinstance(given, list) else []:
         key = (item.get("name"), item.get("recipe")) if isinstance(item, dict) else None
         if key in known and key not in seen:
             seen.add(key)
@@ -69,18 +80,22 @@ def check(form, builtin):
 
     years = None
     if any(needs_years(x["name"], x["recipe"]) for x in chosen):
-        years = _check_pair(text, errors, "start", "end", "the years")
-        if years is None and not any(k in errors for k in ("start", "end")):
-            errors["start"] = "Give the first and last year to fetch."
-        elif years is not None and years[1] > datetime.date.today().year:
-            errors["end"] = "The last year cannot be in the future."
+        years = _check_years(text, errors)
+        if years and all(needs_years(x["name"], x["recipe"]) for x in chosen):
+            # with none that has any of them, there would be nothing to do
+            problems = []
+            for x in chosen:
+                try:
+                    years_of(x["name"], x["recipe"], years)
+                except ValueError as error:
+                    problems.append(str(error))
+            if len(problems) == len(chosen):
+                errors["start"] = problems[0] if len(chosen) == 1 else "None of these datasets has any of those years."
 
     lon_lim = lat_lim = None
-    if any(needs_area(x["recipe"]) for x in chosen):
-        limits = check_limits(text, errors)
-        if limits is None and not any(k in errors for k in ("lon_min", "lon_max", "lat_min", "lat_max")):
-            errors["lon_min"] = "Give the area to fetch: the lowest and highest longitude and latitude."
-        elif limits is not None:
+    if any(needs_area(x["recipe"]) for x in chosen) and any(text(name) for name in _GLOBE):
+        limits = check_limits(lambda name: text(name) or _GLOBE[name], errors)
+        if limits is not None:
             lon_lim, lat_lim = limits
             if lon_lim[0] < -180 or lon_lim[1] > 180:
                 errors["lon_min"] = "The data store keeps longitudes between -180 and 180."
@@ -89,32 +104,224 @@ def check(form, builtin):
 
     levels = None
     if any(needs_levels(x["recipe"]) for x in chosen):
-        answer = text("water_column").lower()
-        if answer not in ("yes", "no"):
-            errors["water_column"] = "Say whether to keep the water column."
-        else:
-            levels = "all" if answer == "yes" else "top"
+        levels = "top" if text("water_column").lower() == "no" else "all"
 
     if errors:
         return None, errors
-    return {"datasets": chosen, "years": list(years) if years else None,
-            "lon_lim": lon_lim, "lat_lim": lat_lim, "levels": levels}, errors
+    return {"datasets": chosen, "years": years, "lon_lim": lon_lim, "lat_lim": lat_lim, "levels": levels}, errors
+
+
+# what an empty box of the area is
+_GLOBE = {"lon_min": "-180", "lon_max": "180", "lat_min": "-90", "lat_max": "90"}
+
+
+def _check_years(text, errors):
+    """The years in the boxes, as [first, last], either None if its box is
+    empty; None if both are, or errors says what is wrong."""
+    years = [None, None]
+    for at, name in enumerate(("start", "end")):
+        if text(name):
+            try:
+                years[at] = int(text(name))
+            except ValueError:
+                errors[name] = "Years must be whole numbers."
+    first, last = years
+    now = datetime.date.today().year
+    if first is not None and first > now:
+        errors["start"] = "The first year cannot be in the future."
+    if last is not None and last > now:
+        errors["end"] = "The last year cannot be in the future."
+    if first is not None and last is not None and last < first:
+        errors["end"] = "Last year must not be before the first year."
+    return None if errors.keys() & {"start", "end"} or years == [None, None] else years
+
+
+def _years_said(years):
+    first, last = years
+    if first is None:
+        return f"up to {last}"
+    if last is None:
+        return f"from {first}"
+    return str(first) if first == last else f"{first}–{last}"
+
+
+def _limits_said(request):
+    """The limits of a request, as text for each: none if it is for everything."""
+    parts = []
+    if request["years"]:
+        parts.append(_years_said(request["years"]))
+    if request["lon_lim"]:
+        (west, east), (south, north) = request["lon_lim"], request["lat_lim"]
+        parts.append(f"lon {west:g} to {east:g}, lat {south:g} to {north:g}")
+    if request["levels"] == "top":
+        parts.append("the surface only")
+    return parts
 
 
 def describe(request, builtin):
     """What a request is for, in a line the window lists it by."""
     names = [_label(x["name"], x["recipe"], builtin) for x in request["datasets"]]
     shown = ", ".join(names[:2]) + (f" and {len(names) - 2} more" if len(names) > 2 else "")
-    parts = [shown]
-    if request["years"]:
-        first, last = request["years"]
-        parts.append(str(first) if first == last else f"{first}–{last}")
-    if request["lon_lim"]:
-        (west, east), (south, north) = request["lon_lim"], request["lat_lim"]
-        parts.append(f"lon {west:g} to {east:g}, lat {south:g} to {north:g}")
-    if request["levels"]:
-        parts.append("the water column" if request["levels"] == "all" else "the surface only")
-    return "; ".join(parts)
+    return "; ".join([shown] + (_limits_said(request) or ["everything"]))
+
+
+def summary(request):
+    """What will be fetched, in the sentence the form shows above its button."""
+    limits = _limits_said(request)
+    if limits:
+        return f"Only part will be fetched: {'; '.join(limits)}."
+    if len(request["datasets"]) > 1:
+        return "Everything will be fetched: every year, area and depth each dataset has."
+    name, recipe = request["datasets"][0]["name"], request["datasets"][0]["recipe"]
+    parts = []
+    if needs_years(name, recipe):
+        first, last = years_of(name, recipe, None)
+        parts.append(f"{first}–{last}")
+    if recipe in data_store.DOMAINS:
+        parts.append("all of its area")
+    elif needs_area(recipe):
+        parts.append("the whole globe")
+    if needs_levels(recipe):
+        parts.append("all depths")
+    return "Everything will be fetched" + (f": {', '.join(parts)}." if parts else ".")
+
+
+def years_of(name, recipe, asked):
+    """The (first, last) year to fetch of a dataset, for the years asked for
+    ([first, last], either None for no limit, or None for all): those it has,
+    which are the ones it must be held for to be complete (store_view.periods).
+    Raises ValueError if it has none of them."""
+    from oceanval import store_view
+
+    if recipe in ("ices", "wod"):
+        # ICES says no first year: its database has little before the World Ocean Database's
+        first, last = FIRST_POINT_YEAR, datetime.date.today().year
+    else:
+        every = [period for period, _ in store_view.periods(name, recipe)[1]]
+        first, last = every[0], every[-1]
+        if isinstance(first, tuple):
+            first, last = first[0], last[1]
+    start, end = asked or (None, None)
+    start = first if start is None else max(start, first)
+    end = last if end is None else min(end, last)
+    if start > end:
+        raise ValueError(f"It has {first} to {last}: there is nothing for {_years_said(asked)}.")
+    return start, end
+
+
+# --------------------------------------------------------------------------
+# how much there is to fetch
+
+# the cells over the globe, the depths and the months of a file of a gridded
+# dataset kept uncompressed, or of a year of one kept compressed (about half)
+_GRID = {
+    "cobe2": (360 * 180, 1, 12, 0.5),
+    "oisst": (1440 * 720, 1, 12, 0.5),
+    "coraltemp": (7200 * 3600, 1, 12, 0.5),
+    "ostia": (7200 * 3600, 1, 12, 0.5),
+    "occci": (8640 * 4320, 1, 1, 1),
+    "woa23": (360 * 180, 57, 1, 1),
+}
+# the nutrients of WOA23 have fewer depths
+_NUTRIENT_LEVELS = 43
+# files kept whole, in bytes, as they were in a store
+_WHOLE_BYTES = {"glodap": 103e6, "mpisom": 6.3e6, "glodapv3": 47e6, "geotraces": 0.5e6}
+
+
+def _unit_bytes(name, recipe, box, levels):
+    """Roughly how much a piece of a gridded dataset is, in box."""
+    cells, depths, months, kept_as = _GRID[recipe]
+    if recipe == "woa23" and name in ("nitrate", "phosphate", "silicate"):
+        depths = _NUTRIENT_LEVELS
+    if levels == "top":
+        depths = 1
+    share = (box[1] - box[0]) / 360 * (box[3] - box[2]) / 180
+    return cells * share * depths * months * 4 * kept_as
+
+
+def size_of(request, held, builtin):
+    """Roughly how much of a request is still to be fetched into a store that
+    has held (data_store.pieces), as {"bytes", "unknown"}: unknown is the
+    labels of the datasets whose size is not known before they are fetched.
+    A dataset with pieces held is sized by those."""
+    from oceanval import store_view
+
+    rows = {(x["name"], x["recipe"]): x for x in builtin}
+    total, unknown, whole = 0, [], set()
+    for each in request["datasets"]:
+        name, recipe = each["name"], each["recipe"]
+        mine = store_view.pieces_of(rows[name, recipe], held)
+        if store_view._stored(rows[name, recipe], mine, extent=False)[4]:
+            continue
+        if recipe not in _GRID:
+            if recipe not in _WHOLE_BYTES:
+                unknown.append(_label(name, recipe, builtin))
+            elif recipe == "glodap" or recipe not in whole:
+                # the point data are one download of every variable
+                whole.add(recipe)
+                total += _WHOLE_BYTES[recipe]
+            continue
+        try:
+            first, last = years_of(name, recipe, request["years"]) if needs_years(name, recipe) else (None, None)
+        except ValueError:
+            continue
+        levels = (request["levels"] or "all") if needs_levels(recipe) else "all"
+        box = _box_of(request)
+        by_year = recipe in data_store.BY_YEAR
+        by_unit = {}
+        for piece in mine:
+            by_unit.setdefault((None, piece["year"]) if by_year else (piece["url"], None), []).append(piece)
+        ratios = [
+            piece["bytes"] / _unit_bytes(name, recipe, piece["box"], piece["levels"]) for piece in mine
+            if piece.get("bytes") and data_store.area_fraction(piece["box"]) > 0
+        ]
+        scale = sorted(ratios)[len(ratios) // 2] if ratios else 1
+        for period, units in store_view.periods(name, recipe)[1]:
+            if first is not None and not (
+                period[0] <= last and first <= period[1] if isinstance(period, tuple) else first <= period <= last
+            ):
+                continue
+            for unit in units:
+                pieces = by_unit.get(unit, [])
+                if any(data_store.contains(p["box"], box) and data_store._levels_cover(p.get("levels"), levels)
+                       for p in pieces):
+                    continue
+                wanted = data_store.union(box, *[p["box"] for p in pieces])
+                total += scale * _unit_bytes(name, recipe, wanted, levels)
+    return {"bytes": int(total), "unknown": unknown}
+
+
+def _box_of(request):
+    if request["lon_lim"] is None:
+        return list(data_store.GLOBAL)
+    return data_store.snap(request["lon_lim"], request["lat_lim"])
+
+
+def _amount(n):
+    if n >= 1e9:
+        return f"{n / 1e9:.0f} GB" if n >= 10e9 else f"{n / 1e9:.1f} GB"
+    return f"{max(1, round(n / 1e6))} MB"
+
+
+def size_said(size, free):
+    """(the line on how much a request is, whether it is clearly more than
+    there is room for). free is the bytes free, None if not known. The size is
+    rough, so only twice the room is clearly too much."""
+    n, unknown = size["bytes"], size["unknown"]
+    if not n and not unknown:
+        return "The data store has all of this already.", False
+    if n:
+        line = f"About {_amount(n)} to download"
+        if unknown:
+            line += f", and {unknown[0] if len(unknown) == 1 else f'{len(unknown)} datasets'} of a size not known until downloaded"
+    else:
+        line = "The size is not known until it is downloaded"
+    if free is not None:
+        line += f"; {_amount(free)} free on the data store's disk"
+    too_much = free is not None and n / 2 > free
+    if free is not None and n > free and not too_much:
+        line += ". It may not fit"
+    return line + ".", too_much
 
 
 # --------------------------------------------------------------------------
@@ -138,14 +345,10 @@ def _gridded_jobs(name, recipe, years, levels):
     "thredds", "variable", "years", "levels", "total"}]. They are as a matchup
     makes them from find_recipe: OCCCI's files are picked by their years, and
     WOA23's temperature and salinity are one call for each decade."""
+    if needs_years(name, recipe):
+        years = years_of(name, recipe, years)
     if (name, recipe) in _decadal:
-        periods = _decades(*years)
-        if not periods:
-            raise ValueError(
-                f"WOA23's temperature and salinity are for {_WOA23_PERIODS[0][0]} to {_WOA23_PERIODS[-1][1]}: "
-                f"there are none for {years[0]}-{years[1]}."
-            )
-        found = [find_recipe({name: recipe}, start=a, end=b) for a, b in periods]
+        found = [find_recipe({name: recipe}, start=a, end=b) for a, b in _decades(*years)]
     else:
         found = [find_recipe({name: recipe})]
     jobs = []
@@ -156,15 +359,22 @@ def _gridded_jobs(name, recipe, years, levels):
             from oceanval.gridded import _filter_occci_paths
 
             files = _filter_occci_paths(list(files), set(wanted), range(1, 13))
-            if not files:
-                raise ValueError(f"There are no OCCCI files for {years[0]}-{years[1]}.")
         by_year = recipe in data_store.BY_YEAR
-        jobs.append({
-            "builtin": each["builtin"], "files": files, "thredds": bool(each.get("thredds")),
-            "variable": each["obs_variable"], "years": wanted if by_year else None,
-            "levels": levels if recipe in LEVELLED else "all",
-            "total": len(wanted) if by_year else (1 if isinstance(files, str) else len(files)),
-        })
+        if not by_year:
+            groups = [None]
+        elif data_store.server_cut(recipe) is not None:
+            # large, and saved once all that was asked for is there: a year at a
+            # time, so that what is done is kept if it is stopped or fails
+            groups = [[year] for year in wanted]
+        else:
+            groups = [wanted]
+        for group in groups:
+            jobs.append({
+                "builtin": each["builtin"], "files": files, "thredds": bool(each.get("thredds")),
+                "variable": each["obs_variable"], "years": group,
+                "levels": (levels or "all") if recipe in LEVELLED else "all",
+                "total": len(group) if by_year else (1 if isinstance(files, str) else len(files)),
+            })
     return jobs
 
 
@@ -200,11 +410,16 @@ def run(datasets, years, lon_lim, lat_lim, levels, builtin=None, progress=None):
     data_store.start(dict(store, use="always"))
     if data_store.active() is None:
         raise ValueError("The data store could not be used: see the message above.")
-    box = None
+    box = tuple(data_store.GLOBAL)
     if lon_lim is not None:
         box = (lon_lim[0], lon_lim[1], lat_lim[0], lat_lim[1])
-    elif any(not needs_area(x["recipe"]) for x in datasets):
-        box = tuple(data_store.GLOBAL)
+    # ICES's and the World Ocean Database's years: the same for every variable of them
+    point_years, point_problem = None, None
+    try:
+        point_years = years_of(None, "wod", years)
+    except ValueError as error:
+        point_problem = _problem(error)
+    n_point = point_years[1] - point_years[0] + 1 if point_years else 0
 
     items, codes, glodapv3, hansell_names, nsbs_names, iron_names, wod_names = [], {}, [], [], [], [], []
     for each in datasets:
@@ -238,18 +453,16 @@ def run(datasets, years, lon_lim, lat_lim, levels, builtin=None, progress=None):
             item["jobs"], item["total"], item["error"] = [], 0, _problem(error)
         items.append(item)
     for code, names in codes.items():
-        n = (years[1] - years[0] + 1) if years else 0
         items.append({"key": f"ices/{code}", "label": f"ICES {code} export", "code": code,
-                      "total": n, "jobs": []})
+                      "total": n_point, "jobs": [], "error": point_problem})
     if glodapv3:
         from oceanval.glodap import VARIABLES
 
         items.append({"key": "glodapv3", "label": "GLODAPv3 bottle data (every variable)",
                       "glodapv3": glodapv3, "total": len(VARIABLES), "jobs": []})
     if wod_names:
-        n = (years[1] - years[0] + 1) if years else 0
         items.append({"key": "wod", "label": "World Ocean Database bottle data", "wod": wod_names,
-                      "total": n * len(wod_names), "jobs": []})
+                      "total": n_point * len(wod_names), "jobs": [], "error": point_problem})
     if hansell_names:
         from oceanval.hansell import VARIABLES as HANSELL_VARIABLES
 
@@ -308,8 +521,8 @@ def run(datasets, years, lon_lim, lat_lim, levels, builtin=None, progress=None):
                 failed += counts["failed"]
             elif "wod" in item:
                 counts = data_store.wod(
-                    item["wod"], years[0], years[1], box[:2], box[2:], _wod_download(),
-                    store_only=True, on_piece=on_piece, failed={},
+                    item["wod"], point_years[0], point_years[1], box[:2], box[2:], _wod_download(),
+                    store_only=True, on_piece=on_piece, failed={}, waves=_wod_waves,
                 )
                 if counts is None:
                     raise ValueError("The data store could not keep that area.")
@@ -347,7 +560,7 @@ def run(datasets, years, lon_lim, lat_lim, levels, builtin=None, progress=None):
                     ices_reports[what[0]][2](what, status)
 
                 data_store_counts = data_store.ices(
-                    list(ices_reports), years[0], years[1], box[:2], box[2:], _ices_download(),
+                    list(ices_reports), point_years[0], point_years[1], box[:2], box[2:], _ices_download(),
                     store_only=True, on_piece=told, waves=_ices_waves(),
                 )
                 if data_store_counts is None:
@@ -392,9 +605,35 @@ def _glodapv3_download():
 
 
 def _wod_download():
+    """wod.download_years, but once no year of a wave could be read because the
+    server did not answer, the waves after it are not asked for."""
     from oceanval import wod
 
-    return wod.download_years
+    down = []
+
+    def download(wanted):
+        if down:
+            return [{year: down[0] for year in range(first, last + 1)} for _, first, last, _ in wanted]
+        found = wod.download_years(wanted)
+        errors = [rows for years in found for rows in years.values()]
+        if errors and all(isinstance(x, BaseException) and wod._worth_retrying(x) for x in errors):
+            down.append(errors[-1])
+        return found
+
+    return download
+
+
+def _wod_waves(requests):
+    """requests, [(variable, first, last, box)], in groups of WOD_YEARS years,
+    each saved before the next is asked for. The variables of a year are kept
+    together, as its file is read once for them."""
+    each = sorted(
+        ((name, year, year, box) for name, first, last, box in requests for year in range(first, last + 1)),
+        key=lambda x: x[1],
+    )
+    years = sorted({x[1] for x in each})
+    groups = [set(years[i:i + WOD_YEARS]) for i in range(0, len(years), WOD_YEARS)]
+    return [[x for x in each if x[1] in group] for group in groups]
 
 
 def _hansell_download():

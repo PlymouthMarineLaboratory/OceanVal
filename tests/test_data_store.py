@@ -1714,6 +1714,148 @@ class TestNothingOfYoursIsRemoved:
         assert os.path.exists(mine)
 
 
+class TestRemove:
+    """remove(): what Edit the datastore deletes, and everything it must not."""
+
+    @pytest.fixture
+    def held(self, tmp_path):
+        """A store in a folder of yours: three years of COBE2, a year of ICES without data and one with."""
+        parent = tmp_path / "work"
+        parent.mkdir()
+        (parent / "user.nc").write_text("mine")
+        root = data_store.prepare(parent)
+        for year in (2000, 2001, 2002):
+            data_store._save(root, dict(kind="gridded", dataset="cobe2", url=COBE2_URL, variable="sst", year=year, levels="all",
+                                        box=list(data_store.GLOBAL)),
+                             lambda path, year=year: pathlib.Path(path).write_bytes(b"x" * year), ".nc", lambda old: False)
+        data_store._save(root, dict(kind="ices", dataset="ICE", year=2000, box=[3, 4, 54, 55], rows=0), None, None, lambda old: False)
+        data_store._save(root, dict(kind="ices", dataset="ICE", year=2001, box=[3, 4, 54, 55], rows=1),
+                         lambda path: pathlib.Path(path).write_bytes(b"y" * 10), ".csv.gz", lambda old: False)
+        return pathlib.Path(root)
+
+    @staticmethod
+    def ids(root):
+        return {(x["dataset"], x["year"]): x["id"] for x in data_store.pieces(str(root))[0]}
+
+    def test_only_what_is_asked_for_goes(self, held, monkeypatch):
+        ids, files = self.ids(held), {x["year"]: x["path"] for x in data_store.pieces(str(held))[0] if x["dataset"] == "cobe2"}
+        others = [pathlib.Path(files[2000]), pathlib.Path(files[2002]), held.parent / "user.nc", held / data_store.MARKER]
+        before, changed = snapshot(others), record_changes(monkeypatch)
+        assert data_store.remove(str(held), [ids["cobe2", 2001], ids["ICE", 2000]]) == {"removed": 2, "bytes": 2001, "left": []}
+        assert not os.path.exists(files[2001]) and snapshot(others) == before
+        assert set(self.ids(held)) == {("cobe2", 2000), ("cobe2", 2002), ("ICE", 2001)}
+        assert [path for name, path in changed if name in ("remove", "unlink")] == [files[2001]]
+        assert not any(name in ("rmdir", "rmtree") for name, _ in changed)
+        assert retired(held) == []
+        assert data_store.check(held)["problems"] == 0
+
+    def test_nothing_goes_for_ids_that_are_not_there(self, held):
+        before = tree(held)
+        for ids in ([], ["../user.nc", "", None, 3, "*"], [str(held.parent / "user.nc")]):
+            assert data_store.remove(str(held), ids)["removed"] == 0
+        # (its lock is only a file it holds)
+        assert {k: v for k, v in tree(held).items() if ".lock" not in str(k)}.keys() >= {
+            k for k in before if ".lock" not in str(k)}
+        assert len(self.ids(held)) == 5 and (held.parent / "user.nc").read_text() == "mine"
+
+    def test_a_damaged_index_cannot_reach_your_files(self, held, monkeypatch):
+        hex1, hex2 = "a" * 32, "b" * 32
+        parent = held.parent
+        (parent / "other").mkdir()
+        (parent / "other" / f"{hex2}.nc").write_text("named like a piece, outside")
+        (held / "woa23").mkdir()
+        (held / "woa23" / "mine.nc").write_text("kept in the store by hand")
+        os.symlink(parent / "user.nc", held / "woa23" / f"{hex1}.nc")
+        os.symlink(parent / "other", held / "occci")
+        yours = [parent / "user.nc", parent / "other" / f"{hex2}.nc", held / "woa23" / "mine.nc",
+                 held / "woa23" / f"{hex1}.nc", held / "occci"]
+        before = snapshot(yours)
+        names = ["../user.nc", str(parent / "user.nc"), "woa23/../../user.nc", "woa23/mine.nc", f"woa23/{hex1}.nc",
+                 f"occci/{hex2}.nc", "", "woa23/", ".", "..", data_store.INDEX, data_store.MARKER]
+        write_index(held, entries=[
+            dict(kind="gridded", dataset="woa23", url="u", variable="n_an", year=None, levels="all",
+                 box=[3, 4, 54, 55], file=name, id=f"id{i}")
+            for i, name in enumerate(names)
+        ])
+        changed = record_changes(monkeypatch)
+        data_store.remove(str(held), [f"id{i}" for i in range(len(names))])
+        assert snapshot(yours) == before and (held / data_store.MARKER).exists()
+        assert [path for name, path in changed if name in ("remove", "unlink", "rmdir", "rmtree")] == []
+
+    def test_a_folder_that_is_not_a_store_is_refused(self, held, tmp_path):
+        ids = list(self.ids(held).values())
+        # the same store under another name, a link to it, and a folder of yours of that name
+        elsewhere = tmp_path / "elsewhere"
+        shutil.copytree(held, elsewhere)
+        (tmp_path / "links").mkdir()
+        os.symlink(held, tmp_path / "links" / data_store.ROOT_NAME)
+        yours = tmp_path / "yours" / data_store.ROOT_NAME
+        yours.mkdir(parents=True)
+        (yours / "mine.nc").write_text("mine")
+        for root in (elsewhere, tmp_path / "links" / data_store.ROOT_NAME, yours, tmp_path / "gone"):
+            with pytest.raises(ValueError):
+                data_store.remove(str(root), ids)
+        assert len(list((elsewhere / "cobe2").iterdir())) == 3 and len(self.ids(held)) == 5
+        assert (yours / "mine.nc").exists()
+
+    def test_an_index_that_cannot_be_read_stops_it(self, held):
+        ids = list(self.ids(held).values())
+        (held / data_store.INDEX).write_text("{ not json")
+        with pytest.raises(ValueError, match="nothing was removed"):
+            data_store.remove(str(held), ids)
+        assert len(list((held / "cobe2").iterdir())) == 3
+
+    def test_the_last_check_stands_without_the_guard(self, held, tmp_path, monkeypatch):
+        monkeypatch.setattr(data_store, "_guard", lambda path, root_dir, allow_root=False: path)
+        os.symlink(tmp_path / "work" / "user.nc", held / "link.nc")
+        for path in (tmp_path / "work" / "user.nc", held / ".." / "user.nc", held / "link.nc", held,
+                     tmp_path / "work" / "my_oceanval_datastore_notes.nc"):
+            with pytest.raises(data_store.OutsideTheStore):
+                data_store._remove(str(path), str(held))
+        assert (tmp_path / "work" / "user.nc").read_text() == "mine"
+
+    def test_a_file_another_piece_is_of_is_kept(self, held):
+        with open(held / data_store.INDEX) as handle:
+            index = json.load(handle)["entries"]
+        first = next(x for x in index if x["year"] == 2000 and x["dataset"] == "cobe2")
+        write_index(held, entries=index + [dict(first, id="twin")])
+        assert data_store.remove(str(held), ["twin"]) == {"removed": 1, "bytes": 0, "left": []}
+        assert (held / first["file"]).exists() and self.ids(held)["cobe2", 2000] == first["id"]
+
+    def test_what_could_not_be_deleted_is_tidied_later(self, held, monkeypatch):
+        ids = self.ids(held)
+        real = os.remove
+
+        def refuse(path, *args, **kwargs):
+            if "cobe2" in str(path):
+                raise PermissionError("in use")
+            return real(path, *args, **kwargs)
+
+        monkeypatch.setattr(os, "remove", refuse)
+        reply = data_store.remove(str(held), [ids["cobe2", 2000]])
+        assert reply["removed"] == 1 and reply["bytes"] == 0 and len(reply["left"]) == 1
+        # the index says nothing that is not so, and the file goes as the next run starts
+        assert ("cobe2", 2000) not in self.ids(held) and (held / reply["left"][0]).exists()
+        monkeypatch.setattr(os, "remove", real)
+        data_store._tidy(str(held))
+        assert not (held / reply["left"][0]).exists() and retired(held) == []
+
+    def test_cut_short_the_index_does_not_have_what_went(self, held, monkeypatch):
+        ids = self.ids(held)
+
+        def die(path, root_dir):
+            raise KeyboardInterrupt
+
+        real = data_store._remove
+        monkeypatch.setattr(data_store, "_remove", die)
+        with pytest.raises(KeyboardInterrupt):
+            data_store.remove(str(held), [ids["cobe2", 2000], ids["cobe2", 2001]])
+        monkeypatch.setattr(data_store, "_remove", real)
+        assert set(self.ids(held)) == {("cobe2", 2002), ("ICE", 2000), ("ICE", 2001)}
+        data_store._tidy(str(held))
+        assert len(list((held / "cobe2").iterdir())) == 1
+
+
 class TestTheStoresFolder:
     def test_a_folder_of_that_name_with_your_files_in_it_is_not_used(self, tmp_path, capsys):
         (tmp_path / "oceanval_datastore").mkdir()

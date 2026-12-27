@@ -1316,7 +1316,7 @@ def test_comparing_simulations_in_a_browser(browser, tmp_path):
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(url)
         page.wait_for_selector("#view-home:not([hidden])")
-        assert page.locator("#view-home .choice").count() == 5
+        assert page.locator("#view-home .choice").count() == 6
         page.click("#home-analyze")
         page.click("#model-bgc")
         page.click("#menu-simcompare")

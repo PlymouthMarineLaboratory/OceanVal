@@ -206,26 +206,27 @@ def test_a_dataset_that_is_not_held_has_no_map_but_can_be_added(page):
 
 # ---- adding to it ----
 
-def test_expand_starts_with_what_is_held_and_the_years_that_are_not(page):
+def test_expand_starts_with_everything_and_says_the_years_that_are_not_held(page):
     tab, _ = page
     _gridded(tab, "temperature", "cobe2")
     tab.click("#mg-held .btn")
     tab.wait_for_selector("#store-expand:not([hidden])")
-    assert [tab.input_value(f"#sx-{name}") for name in ("lon_min", "lon_max", "lat_min", "lat_max")] == ["-180", "180", "-90", "90"]
-    # what OceanVal filled in is marked, until it is changed
-    assert "is-oceanval" in tab.get_attribute("#sx-lon_min", "class")
+    tab.wait_for_function("document.getElementById('sx-what').textContent.includes('Everything will be fetched: 1850')")
+    assert tab.is_hidden("#sx-options")
+    tab.click("#sx-part")
+    boxes = ("start", "end", "lon_min", "lon_max", "lat_min", "lat_max")
+    assert [tab.input_value(f"#sx-{name}") for name in boxes] == [""] * 6
+    assert "1850–1999, 2003–" in tab.inner_text("#sx-years-note")
     tab.fill("#sx-lon_min", "-20")
-    assert "is-oceanval" not in tab.get_attribute("#sx-lon_min", "class")
-    # the years are the user's to give
-    assert tab.input_value("#sx-start") == "" and "1850–1999, 2003–" in tab.inner_text("#sx-years-note")
     tab.click("#sx-close")
-    # another dataset's are its own
+    # what was typed for one is not for another
     tab.select_option("#mg-source", "woa23")
     _settled(tab)
     tab.click("#mg-held .btn")
     tab.wait_for_selector("#store-expand:not([hidden])")
-    assert [tab.input_value(f"#sx-{name}") for name in ("lon_min", "lon_max", "lat_min", "lat_max")] == ["-10", "5", "45", "60"]
-    assert tab.is_checked("#sx-water-no")
+    assert tab.is_hidden("#sx-options")
+    tab.click("#sx-part")
+    assert tab.input_value("#sx-lon_min") == "" and tab.is_checked("#sx-water-yes")
     tab.click("#sx-close")
 
 
@@ -238,10 +239,11 @@ def test_the_map_has_what_was_added_when_it_ends(browser, tmp_path, started):  #
     try:
         _gridded(tab, "temperature", "cobe2")
         tab.click("#mg-held .btn")
+        tab.click("#sx-part")
         tab.fill("#sx-start", "2001")
         tab.fill("#sx-end", "2001")
         tab.click("#sx-start-job")
-        tab.wait_for_selector("#mg-held [data-adding]:not([hidden])")
+        tab.wait_for_selector('#mg-held .store__job[data-status="working"]')
         assert json.loads(started[0][0].args[1])["years"] == [2001, 2001]
         assert int(tab.get_attribute("#mg-step", "max")) == 11
         # as the job would
@@ -249,7 +251,7 @@ def test_the_map_has_what_was_added_when_it_ends(browser, tmp_path, started):  #
         finish(app, app._store_jobs[0])
         tab.wait_for_function("() => document.getElementById('mg-step').max === '23'")
         _settled(tab)
-        assert "2000–2001" in tab.inner_text("#mg-held") and tab.is_hidden("#mg-held [data-adding]")
+        assert "2000–2001" in tab.inner_text("#mg-held") and tab.locator('#mg-held .store__job[data-status="working"]').count() == 0
         assert tab.input_value("#mg-source") == "cobe2" and _maps(tab)["observation"]["range"] == [-10, 20, 45, 65]
         assert problems == []
     finally:

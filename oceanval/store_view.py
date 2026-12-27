@@ -418,18 +418,6 @@ def complete(datasets, settings):
     return {(row["name"], row["recipe"]) for row in datasets if _stored(row, held, extent=False)[4]}
 
 
-def _filled(mine):
-    """What the Expand form starts with for a dataset held in part: the area
-    of all its pieces together ("box"), and "all" or "top" of the water column
-    ("levels")."""
-    boxes = [p["box"] for p in mine if isinstance(p.get("box"), list) and len(p["box"]) == 4]
-    levels = {p.get("levels") for p in mine}
-    return {
-        "box": data_store.union(*boxes) if boxes else None,
-        "levels": "all" if "all" in levels else "top" if "top" in levels else None,
-    }
-
-
 def store_of(settings):
     """(the pieces of the data store saved in settings, its root, what to say
     of it: that none is set, or it is empty, or could not be read)."""
@@ -495,7 +483,6 @@ def view(datasets, settings):
                 "periods": missing["held"],
                 # the area of each time, where they are not the same
                 "areas": missing["areas"],
-                "filled": _filled(mine) if mine else None,
                 # whether there is anything to map (a year can have been looked for and have nothing)
                 "mappable": any(p.get("path") for p in mine),
             }

@@ -242,9 +242,22 @@ def _mkdir(path, root_dir, allow_root=False):
         os.mkdir(path)
 
 
+def _in_a_datastore(path):
+    """Whether path is inside an oceanval_datastore folder, both as written
+    and with links followed. The last thing looked at before anything is
+    deleted: on purpose it shares nothing with _guard, so that a mistake in
+    either is caught by the other."""
+    return all(
+        "oceanval_datastore" in os.path.dirname(given).split(os.sep)
+        for given in (os.path.abspath(path), os.path.realpath(path))
+    )
+
+
 def _remove(path, root_dir):
-    """Remove a file of the store's."""
+    """Remove a file of the store's: the only place the store deletes."""
     _guard(path, root_dir)
+    if not _in_a_datastore(path):
+        raise OutsideTheStore(f"{path} is not in an oceanval_datastore folder, so it is not removed")
     if os.path.isfile(path) and not os.path.islink(path):
         os.remove(path)
 
@@ -570,8 +583,8 @@ def pieces(root_dir):
     (the usable pieces of the index, why it could not be read or None). Each
     piece is a dict of kind, dataset, variable, year, levels, box (the area
     asked for when it was downloaded), rows, bytes (None where the index has
-    none), url (the server's file it is of) and path (of its file, None for a
-    year without data). It only looks: nothing is written,
+    none), url (the server's file it is of), id (what remove takes) and path (of
+    its file, None for a year without data). It only looks: nothing is written,
     made, removed or locked, and nothing is said at the terminal, so the page
     can ask as often as it likes."""
     if not os.path.isdir(root_dir) or not _is_ours(root_dir):
@@ -579,7 +592,7 @@ def pieces(root_dir):
     data, problem = _load(root_dir)
     if problem:
         return [], problem
-    keys = ("kind", "dataset", "variable", "year", "levels", "box", "rows", "bytes", "url")
+    keys = ("kind", "dataset", "variable", "year", "levels", "box", "rows", "bytes", "url", "id")
     return [
         dict({key: entry.get(key) for key in keys}, path=_file(entry, root_dir))
         for entry in data["entries"]
@@ -740,6 +753,71 @@ def _tidy(root_dir):
             [f"{error}", "", "Your run is not affected."],
             f"could not tidy the data store in {root_dir}: {error}",
         )
+
+
+def remove(root_dir, ids):
+    """Take the pieces with these ids (see pieces) out of the store and delete
+    their files at once, as the window's Edit the datastore asks. Returns
+    {"removed": how many pieces, "bytes": how much was freed, "left": the files
+    that could not be deleted}. Raises ValueError, with nothing changed, if the
+    store is not one OceanVal made or its index cannot be read.
+
+    Only ids are taken, never a path. A file is deleted only if OceanVal named
+    it (_file), no other piece is of it, and _remove finds it in the store. The
+    index is written first, with the pieces as retired ones: if this is cut
+    short, or a file cannot be deleted, the index says nothing that is not so,
+    and _tidy deletes what is left as the next run starts.
+    """
+    ids = {x for x in ids if isinstance(x, str) and x}
+    if os.path.islink(root_dir) or not os.path.isdir(root_dir) or not _is_ours(root_dir):
+        raise ValueError(f"{root_dir} is not a data store OceanVal made, so nothing was removed")
+    _guard(root_dir, root_dir, allow_root=True)
+    freed, left = 0, []
+    with _locked(root_dir):
+        data, problem = _load(root_dir)
+        if problem:
+            raise ValueError(f"{_index(root_dir)} could not be read, so nothing was removed: {problem}")
+
+        def chosen(entry):
+            # (what is damaged is not shown, so it is not removed either)
+            return (
+                isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"] in ids
+                and _usable(entry, root_dir)
+            )
+
+        going = [x for x in data["entries"] if chosen(x)]
+        if not going:
+            return {"removed": 0, "bytes": 0, "left": []}
+        data["entries"] = [x for x in data["entries"] if not chosen(x)]
+        in_use = {x["file"] for x in data["entries"] if isinstance(x, dict) and isinstance(x.get("file"), str)}
+        files = sorted({x["file"] for x in going if isinstance(x.get("file"), str)} - in_use)
+        retired = [{"file": x, "bytes": 0, "retired": 0} for x in files]
+        data["retired"] += retired
+        _write(root_dir, data)
+        gone = set()
+        for name in files:
+            path = _file({"file": name}, root_dir)
+            try:
+                if path is None:
+                    raise OutsideTheStore(f"{name} is not in the data store")
+                size_of_it = os.path.getsize(path)
+                _remove(path, root_dir)
+                if os.path.lexists(path):
+                    raise OSError(f"{name} is not a file")
+            except (OSError, OutsideTheStore):
+                left.append(name)
+                continue
+            freed += size_of_it
+            gone.add(name)
+        if gone:
+            data["retired"] = [
+                x for x in data["retired"] if not (isinstance(x, dict) and x.get("file") in gone)
+            ]
+            _write(root_dir, data)
+    with _lock:
+        # the disk has more room than it had
+        _free_cache.clear()
+    return {"removed": len(going), "bytes": freed, "left": left}
 
 
 def _is_fresh(entry):
@@ -1174,7 +1252,7 @@ def ices(datasets, start_year, end_year, lon_lim, lat_lim, download, store_only=
 
 
 def wod(variables, start_year, end_year, lon_lim, lat_lim, download, store_only=False, on_piece=None,
-        failed=None):
+        failed=None, waves=None):
     """World Ocean Database bottle values by way of the data store, or None
     when the store is not used (there is none, or the box is not one it can
     keep): one piece for each variable and year in a box, of the rows OceanVal
@@ -1186,13 +1264,14 @@ def wod(variables, start_year, end_year, lon_lim, lat_lim, download, store_only=
 
     failed, if given, is a dict filled with {(variable, year): error} for the
     years that could not be downloaded and are not in the store: they are left
-    out, rather than raised. The years downloaded with them are kept.
+    out, rather than raised. The years downloaded with them are kept. waves
+    cuts the requests into groups, each saved before the next is downloaded.
     """
     from oceanval.wod import url
 
     return _by_year(
         "wod", "variable", "WOD", variables, start_year, end_year, lon_lim, lat_lim, download,
-        store_only, on_piece, None,
+        store_only, on_piece, waves,
         lambda variable, year, box, rows: dict(kind="wod", dataset="wod", variable=variable, url=url(year),
                                                year=year, box=box, rows=rows),
         failed=failed,

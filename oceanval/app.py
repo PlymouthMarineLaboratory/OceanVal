@@ -1974,6 +1974,9 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
         # what the data store's Expand has been asked for, in order (see store_expand)
         self._store_jobs = []
         self._store_job_numbers = itertools.count(1)
+        # held while something is removed from the data store, so that no run or
+        # download starts in the middle of it (see store_remove)
+        self._store_removal = threading.Lock()
         # `cdo sinfo` on every file of the simulation(s) chosen, in the background
         # (see _start_cdo_check): the simulations it is for, the check, and what the
         # page is told. A file it crashes on stops everything (see _cdo_fault)
@@ -3217,11 +3220,12 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
 
     def _store_expand_state(self):
         """What the page is told of the data store's Expand jobs: {"jobs": [{"id",
-        "summary", "status": "queued" | "working" | "done" | "failed" |
+        "datasets": ["name/recipe"], "summary", "status": "queued" | "working" | "done" | "failed" |
         "stopped", "error", "items": [{"key", "label", "total", "status": "todo"
         | "working" | "done" | "failed", "done", "saved", "held", "error"}]}]}."""
         return {"jobs": [
             {"id": job["id"], "summary": job["summary"], "status": job["status"], "error": job["error"],
+             "datasets": [f"{x['name']}/{x['recipe']}" for x in job["request"]["datasets"]],
              "items": [dict(item) for item in job["items"]]}
             for job in self._store_jobs
         ]}
@@ -3259,6 +3263,10 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
         if all((x["name"], x["recipe"]) in whole for x in request["datasets"]):
             return 200, {"ok": False, "errors": {
                 "general": "The data store holds all of this already, so there is nothing to add."}}
+        line, too_much = self._store_expand_size(request, settings)
+        if too_much:
+            return 200, {"ok": False, "errors": {
+                "general": f"There is not enough room for this. {line} Free some space, or fetch only part of it."}}
         with self._lock:
             if self.closed.is_set():
                 return 200, {"ok": False, "errors": {"general": "The window is closing."}}
@@ -3272,9 +3280,36 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
         self._store_expand_next()
         return 200, {"ok": True}
 
+    def _store_expand_size(self, request, settings):
+        """How much a request is, in a line, and whether it clearly cannot fit
+        on the data store's disk."""
+        from oceanval import store_expand as expanding
+
+        held, root, _ = store_view.store_of(settings)
+        free, folder = None, root
+        while folder and not os.path.isdir(folder) and os.path.dirname(folder) != folder:
+            folder = os.path.dirname(folder)
+        with contextlib.suppress(OSError):
+            free = shutil.disk_usage(folder).free
+        return expanding.size_said(expanding.size_of(request, held, BUILTIN_DATASETS), free)
+
+    def store_expand_size(self, form):
+        """What the Expand form would fetch as it stands, and roughly how much
+        that is: {"ok": True, "summary", "size", "too_much"}, or {"ok": False}
+        where the form cannot be used as it stands. Nothing is downloaded."""
+        from oceanval import store_expand as expanding
+
+        with self._lock:
+            settings = dict(self.settings)
+        request, errors = expanding.check(form if isinstance(form, dict) else {}, BUILTIN_DATASETS)
+        if errors:
+            return 200, {"ok": False}
+        line, too_much = self._store_expand_size(request, settings)
+        return 200, {"ok": True, "summary": expanding.summary(request), "size": line, "too_much": too_much}
+
     def _store_expand_next(self):
         """Start the next job waiting, if none is going."""
-        with self._lock:
+        with self._store_removal, self._lock:
             if self.closed.is_set() or any(job["running"] for job in self._store_jobs):
                 return
             job = next((x for x in self._store_jobs if x["status"] == "queued"), None)
@@ -3371,6 +3406,42 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
             return 200, store_view.view(BUILTIN_DATASETS, settings)
         except Exception as error:
             return 400, {"ok": False, "error": f"The data store could not be read: {error}"}
+
+    def store_edit(self):
+        """What the data store holds, for the dialog that removes from it (see
+        oceanval.store_edit). It only looks. Returns the HTTP status and the
+        reply."""
+        from oceanval import store_edit
+
+        with self._lock:
+            settings = dict(self.settings)
+        try:
+            return 200, store_edit.held(BUILTIN_DATASETS, settings)
+        except Exception as error:
+            return 400, {"ok": False, "error": f"The data store could not be read: {error}"}
+
+    def store_remove(self, ids):
+        """Remove the pieces with these ids from the data store saved in the
+        settings, for good. Not while a run or a download is going, which may
+        be using them. Returns the HTTP status and {"ok": True, "removed",
+        "bytes", "left"}, or {"ok": False, "error"}."""
+        from oceanval import store_edit
+
+        with self._store_removal:
+            with self._lock:
+                settings = dict(self.settings)
+                # (a download that was stopped can still be ending)
+                busy = self._busy() or any(job["running"] for job in self._store_jobs)
+                if not busy:
+                    # no map keeps a file open that is going
+                    self._store_drop()
+            if busy:
+                return 200, {"ok": False, "error": "Nothing was removed, as a run or a download for the data store is going. "
+                                                   "Wait for it to finish, or stop it first."}
+            try:
+                return 200, {"ok": True, **store_edit.remove(ids, settings)}
+            except (ValueError, OSError) as error:
+                return 200, {"ok": False, "error": f"{error}"}
 
     def reset(self):
         """Start again from the first page, from any step, with nothing the
@@ -6100,6 +6171,9 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
             self._run_finished,
             told=lambda news: self._matchup_news(run, news),
         )
+        with self._store_removal:
+            # (what is being removed from the data store has gone before a run looks in it)
+            pass
         with self._lock:
             if self.closed.is_set() or self._cdo_failed is not None:
                 # nothing is run on files CDO crashes on
@@ -6698,8 +6772,17 @@ class _Handler(recipes_gui._Handler):
         if path == "/api/store_expand":
             self._reply_json(*app.store_expand(payload.get("form")))
             return
+        if path == "/api/store_expand_size":
+            self._reply_json(*app.store_expand_size(payload.get("form")))
+            return
         if path == "/api/store_expand_cancel":
             self._reply_json(*app.store_expand_cancel(payload.get("id")))
+            return
+        if path == "/api/store_edit":
+            self._reply_json(*app.store_edit())
+            return
+        if path == "/api/store_remove":
+            self._reply_json(*app.store_remove(payload.get("ids")))
             return
         if path == "/api/store_expand_clear":
             self._reply_json(*app.store_expand_clear(payload.get("id")))

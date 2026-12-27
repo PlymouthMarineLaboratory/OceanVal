@@ -846,7 +846,6 @@
   /* what OceanVal filled in is red and bold, so that none of it is missed */
   .lede .oceanval-change, .units .s-input.is-oceanval, .units .group__line.is-oceanval,
   .form .s-input.is-oceanval, .form .s-select.is-oceanval, .setup-form .s-input.is-oceanval,
-  .sx__form .s-input.is-oceanval, .sx__form .ptr-mode.is-oceanval,
   .setup-form .s-select.is-oceanval,
   .ptr-mode .oceanval-change, .ag-controls .s-select.is-oceanval, .ag-controls .group__line.is-oceanval { color: var(--ink); font-weight: 700; }
   /* a box ticked for the user, which has no text of its own to colour: its label's */
@@ -1350,6 +1349,11 @@
   .store__job { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
   .store__job .matchup-grid__mark { margin-top: 1px; }
   .store__job-text { min-width: 0; }
+  /* in the narrow panel of a dataset's own page, which names it: no box or name, and the button below */
+  [data-own-job] { margin: 12px 0 0; }
+  [data-own-job] .store__job { grid-template-columns: 22px minmax(0, 1fr); padding: 0; border: 0; }
+  [data-own-job] .store__job > .btn { grid-column: 2; justify-self: start; margin-top: 6px; }
+  [data-own-job] .store__job-summary { display: none; }
   .store__job-text p { margin: 0; overflow-wrap: anywhere; }
   .store__job-summary { color: var(--ink); font-size: 14.5px; font-weight: 600; }
   .store__job-line { color: var(--muted); font-size: 13px; }
@@ -1361,6 +1365,11 @@
   .store__job-items .is-error { color: var(--ink); font-weight: 600; }
   .sx__form { max-height: 74vh; overflow-y: auto; }
   .sx__block { display: grid; gap: 8px; }
+  .sx__options { display: grid; gap: 18px; }
+  /* beside the button: how much there is to fetch, or why it was not started */
+  #sx-size, #sx-msg { margin-right: auto; align-self: center; min-width: 0; font-size: 13.5px; }
+  #store-expand .picker__foot .btn { flex: none; }
+  #sx-size:has(+ #sx-msg:not(:empty)), #sx-msg:empty { display: none; }
   .sx__block .g-label, .sx__block .group__msg { margin: 0; }
   .sx__list { max-height: 190px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; overscroll-behavior: contain; }
   .sx__table { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -1374,6 +1383,22 @@
   .sx__tag.is-held { border-color: var(--btn-grey-hover); color: var(--btn-ink); }
   .sx__tag.is-complete { border-color: transparent; background: none; color: var(--icon-green); font-weight: 600; }
   .sx__table tr.is-complete td { cursor: default; color: var(--muted); }
+  /* Edit the datastore: what is held, ticked to be removed, whole or a year at a time */
+  #store-edit .sx__list { max-height: 52vh; }
+  #store-edit .picker__foot .btn { flex: none; }
+  .se__what { margin-right: auto; align-self: center; min-width: 0; }
+  .se__held { color: var(--muted); font-size: 13px; }
+  .se__size { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .se__choose { width: 1%; text-align: right; white-space: nowrap; }
+  .sx__table tr.se__years td, .sx__table tr.se__years:hover td { background: none; cursor: default; }
+  .se__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px 10px; max-height: 230px; overflow-y: auto; padding: 4px 0 8px; }
+  .se__grid.is-wide { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+  .se__grid .tick-label { font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none; }
+  #store-edit input.tick:indeterminate { border-color: var(--teal-600); background: var(--teal-600); }
+  #store-edit input.tick:indeterminate::after { height: 2px; clip-path: none; transform: scale(1); }
+  .se__going { display: grid; gap: 6px; max-height: 46vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; font-size: 14px; }
+  .se__going li { overflow-wrap: anywhere; }
+  .se__going strong { font-weight: 600; }
   .bank-info__form { display: grid; gap: 14px; padding: 4px 22px 8px; }
   .bank-info__form .g-row { margin: 0; }
   .bank-info__where { margin: 0; font: 400 13px/18px var(--font-mono); color: var(--muted); overflow-wrap: anywhere; }
@@ -1908,6 +1933,7 @@
         <button type="button" class="btn btn--ghost" id="store-expand-open" aria-haspopup="dialog" disabled>Add to the datastore</button>
         <span class="identify__spinner" id="store-expand-spin" role="status" aria-label="Adding to the data store" title="Adding to the data store" hidden></span>
       </span>
+      <button type="button" class="btn btn--ghost" id="store-edit-open" aria-haspopup="dialog" disabled>Edit the datastore</button>
       <div class="store__wrap" id="store-jobs-wrap" hidden>
         <h3 class="info__subtitle">Adding to the data store</h3>
         <p class="prefs__hint">These go on in the background, one at a time: you can leave this page, or ask for more.</p>
@@ -3482,6 +3508,30 @@
   </div>
 </div>
 
+<div class="picker" id="store-edit" hidden>
+  <div class="picker__card is-wide" role="dialog" aria-modal="true" aria-labelledby="store-edit-title" tabindex="-1">
+    <div class="picker__head">
+      <h2 id="store-edit-title">Edit the datastore</h2>
+    </div>
+    <div class="bank-info__form sx__form">
+      <div class="sx__block" id="se-choose">
+        <input class="s-input" id="se-search" placeholder="Search what has been downloaded" aria-label="Search what has been downloaded" spellcheck="false" autocapitalize="off" autocomplete="oceanval-none">
+        <div class="sx__list"><table class="sx__table"><tbody id="se-list"></tbody></table></div>
+      </div>
+      <div class="sx__block" id="se-confirm" hidden>
+        <p class="g-label">These will be deleted from the datastore:</p>
+        <ul class="se__going" id="se-going"></ul>
+        <p class="group__msg"><span class="group__line is-warn" id="se-warning"></span></p>
+      </div>
+    </div>
+    <div class="picker__foot">
+      <span class="bank-info__count se__what" id="se-what" role="status"></span>
+      <button type="button" class="btn btn--ghost" id="se-close">Close</button>
+      <button type="button" class="btn btn--danger" id="se-remove" disabled>Remove</button>
+    </div>
+  </div>
+</div>
+
 <div class="picker" id="store-expand" hidden>
   <div class="picker__card is-wide" role="dialog" aria-modal="true" aria-labelledby="store-expand-title">
     <div class="picker__head">
@@ -3496,46 +3546,50 @@
         <p class="group__msg" id="sx-count"></p>
         <p class="group__msg is-error" id="sx-msg-datasets"></p>
       </div>
+      <p class="group__msg" id="sx-what" role="status"></p>
+      <div><button type="button" class="btn btn--ghost" id="sx-part" aria-expanded="false" aria-controls="sx-options" hidden>Fetch only part</button></div>
+      <div class="sx__options" id="sx-options" hidden>
       <div class="sx__block" id="sx-row-years" hidden>
-        <p class="g-label">Years <span class="own-req" id="sx-req-years">Required</span></p>
+        <p class="g-label">Years</p>
         <div class="g-row span-row">
-          <input class="s-input is-year is-num" id="sx-start" placeholder="first" aria-label="First year" inputmode="numeric" spellcheck="false" autocomplete="oceanval-none">
+          <input class="s-input is-year is-num" id="sx-start" placeholder="first available" aria-label="First year" inputmode="numeric" spellcheck="false" autocomplete="oceanval-none">
           <span class="dash">–</span>
-          <input class="s-input is-year is-num" id="sx-end" placeholder="last" aria-label="Last year" inputmode="numeric" spellcheck="false" autocomplete="oceanval-none">
+          <input class="s-input is-year is-num" id="sx-end" placeholder="last available" aria-label="Last year" inputmode="numeric" spellcheck="false" autocomplete="oceanval-none">
         </div>
         <p class="group__msg" id="sx-years-note"></p>
         <p class="group__msg is-error" id="sx-msg-years"></p>
       </div>
       <div class="sx__block" id="sx-row-area" hidden>
-        <p class="g-label">lon-lat extent <span class="own-req" id="sx-req-area">Required</span></p>
+        <p class="g-label">lon-lat extent</p>
         <div class="g-row span-row">
           <span class="span-row__label">Longitude</span>
-          <input class="s-input is-num" id="sx-lon_min" placeholder="min" aria-label="Minimum longitude" spellcheck="false" autocomplete="oceanval-none">
+          <input class="s-input is-num" id="sx-lon_min" placeholder="whole globe" aria-label="Minimum longitude" spellcheck="false" autocomplete="oceanval-none">
           <span class="dash">–</span>
-          <input class="s-input is-num" id="sx-lon_max" placeholder="max" aria-label="Maximum longitude" spellcheck="false" autocomplete="oceanval-none">
+          <input class="s-input is-num" id="sx-lon_max" placeholder="whole globe" aria-label="Maximum longitude" spellcheck="false" autocomplete="oceanval-none">
         </div>
         <div class="g-row span-row">
           <span class="span-row__label">Latitude</span>
-          <input class="s-input is-num" id="sx-lat_min" placeholder="min" aria-label="Minimum latitude" spellcheck="false" autocomplete="oceanval-none">
+          <input class="s-input is-num" id="sx-lat_min" placeholder="whole globe" aria-label="Minimum latitude" spellcheck="false" autocomplete="oceanval-none">
           <span class="dash">–</span>
-          <input class="s-input is-num" id="sx-lat_max" placeholder="max" aria-label="Maximum latitude" spellcheck="false" autocomplete="oceanval-none">
+          <input class="s-input is-num" id="sx-lat_max" placeholder="whole globe" aria-label="Maximum latitude" spellcheck="false" autocomplete="oceanval-none">
         </div>
         <p class="group__msg">The area is rounded out to whole degrees, and one that is nearly the whole globe is kept as the whole globe. What the store already has of a dataset is kept too: the new area is added to it.</p>
         <p class="group__msg is-error" id="sx-msg-area"></p>
       </div>
       <div class="sx__block" id="sx-row-water" hidden>
-        <p class="g-label" id="sx-water-label">Do you want the water column? <span class="own-req" id="sx-req-water">Required</span></p>
+        <p class="g-label" id="sx-water-label">Do you want the water column?</p>
         <div class="analyze-code" role="radiogroup" aria-labelledby="sx-water-label">
-          <label class="ptr-mode"><input type="radio" name="sx-water" value="yes" id="sx-water-yes">Yes</label>
+          <label class="ptr-mode"><input type="radio" name="sx-water" value="yes" id="sx-water-yes" checked>Yes</label>
           <label class="ptr-mode"><input type="radio" name="sx-water" value="no" id="sx-water-no">No, the surface only</label>
         </div>
         <p class="group__msg">Asked for the datasets that can be kept at the surface alone (World Ocean Atlas 2023). Yes replaces a surface-only copy in the store.</p>
-        <p class="group__msg is-error" id="sx-msg-water"></p>
       </div>
-      <p class="group__msg" id="sx-slow">Downloads can be slow, and the servers send whole global fields whatever the area: the area only shrinks what is kept. They go on in the background, one at a time, so you can ask for more.</p>
-      <p class="bank-info__count is-error" id="sx-msg" role="status"></p>
+      </div>
+      <p class="group__msg" id="sx-slow">Downloads can be slow. They go on in the background, one at a time, so you can ask for more.</p>
     </div>
     <div class="picker__foot">
+      <span class="bank-info__count" id="sx-size" role="status"></span>
+      <span class="bank-info__count is-error" id="sx-msg" role="alert"></span>
       <button type="button" class="btn btn--ghost" id="sx-close">Close</button>
       <button type="button" class="btn btn--primary" id="sx-start-job" disabled>Add to the data store</button>
     </div>
@@ -7145,16 +7199,26 @@
     if (row.state !== "complete") {
       lines.push(el("button", { type: "button", class: "btn btn--primary", text: "Expand", "aria-haspopup": "dialog", onclick: (event) => openStoreExpand(event.currentTarget, row) }));
     }
+    lines.push(el("div", { class: "store__jobs", "data-own-job": `${row.name}/${row.recipe}`, hidden: true }));
     $(id).replaceChildren(...lines.filter(Boolean), el("span", { class: "group__line is-finding", "data-adding": "", hidden: true }, el("span", { class: "identify__spinner", "aria-hidden": "true" }), el("span", {})));
     showAdding();
   }
 
-  // what is being added to the data store, on the pages of its datasets
+  // what is being added to the data store, on the pages of its datasets: the latest job of the dataset itself, and
+  // while there is none a line for those of the others
   function showAdding() {
-    const jobs = ((state.store_expand && state.store_expand.jobs) || []).filter((job) => job.status === "queued" || job.status === "working");
+    const every = (state.store_expand && state.store_expand.jobs) || [];
+    const jobs = every.filter((job) => job.status === "queued" || job.status === "working");
+    const own = new Set();
+    for (const place of document.querySelectorAll("[data-own-job]")) {
+      const job = every.filter((x) => x.datasets.includes(place.dataset.ownJob)).pop();
+      place.hidden = !job;
+      place.replaceChildren(...(job ? [sxJobRow(job)] : []));
+      if (job) own.add(place.parentElement);
+    }
     const now = jobs.find((job) => job.status === "working"), { total, done } = now ? sxCounts(now) : { total: 0, done: 0 };
     for (const said of document.querySelectorAll("[data-adding]")) {
-      said.hidden = !jobs.length;
+      said.hidden = !jobs.length || own.has(said.parentElement);
       said.lastElementChild.textContent = total ? `Adding to the data store: ${done} of ${total}` : "Adding to the data store";
     }
   }
@@ -16410,6 +16474,7 @@
       : reply.note ? line(reply.note, there ? null : "warn") : "");
     $("store-preferences").hidden = !reply || there;
     $("store-expand-open").disabled = !there;
+    $("store-edit-open").disabled = !there || !reply.rows.some((row) => row.downloaded);
     for (const kind of ["gridded", "point"]) {
       const tile = $(`store-${kind}`), counts = reply ? reply.counts[kind] : {};
       tile.disabled = !there;
@@ -16424,7 +16489,7 @@
   // The jobs go on in the background, one at a time (state.store_expand.jobs), so the form only asks
   // for one: a click on Add to the data store closes it, and another can be asked for at once.
   const storeExpand = { datasets: [], held: new Set(), complete: new Set(), picked: new Set(), opener: null, busy: false,
-    fixed: null, stash: null, target: "", rows: {} };
+    fixed: null, stash: null, target: "", rows: {}, part: false, sized: null, timer: 0 };
   const sxKey = (d) => `${d.name}/${d.recipe}`;
   const SX_BOXES = ["start", "end", "lon_min", "lon_max", "lat_min", "lat_max"];
   const sxPicked = () => storeExpand.datasets.filter((d) => storeExpand.picked.has(sxKey(d)));
@@ -16460,10 +16525,10 @@
   }
 
   function sxClearErrors() {
-    for (const id of ["sx-msg-datasets", "sx-msg-years", "sx-msg-area", "sx-msg-water", "sx-msg"]) $(id).textContent = "";
+    for (const id of ["sx-msg-datasets", "sx-msg-years", "sx-msg-area", "sx-msg"]) $(id).textContent = "";
   }
 
-  // what the datasets chosen make the form ask: the Required tags show only while their box is empty
+  // what the datasets chosen can be fetched in part by: shown only once Fetch only part is pressed
   function refreshSx() {
     const chosen = sxPicked();
     const years = chosen.some((d) => d.years);
@@ -16474,7 +16539,6 @@
     $("sx-row-water").hidden = !water;
     $("sx-count").textContent = chosen.length ? `${chosen.length} chosen` : "";
     const decades = chosen.some((d) => d.years && d.recipe === "woa23");
-    const whole = chosen.some((d) => !d.area);
     const lacking = storeExpand.fixed && storeExpand.rows[sxKey(storeExpand.fixed)].missing_periods;
     $("sx-years-note").textContent = [
       lacking ? `Not in the data store: ${lacking}.` : "",
@@ -16482,27 +16546,46 @@
       chosen.some((d) => !d.years) ? "The others are one climatology each, so the years make no difference to them." : "",
     ].filter(Boolean).join(" ");
     $("sx-req-datasets").hidden = chosen.length > 0;
-    $("sx-req-years").hidden = !($("sx-start").value.trim() === "" || $("sx-end").value.trim() === "");
-    $("sx-req-area").hidden = !["lon_min", "lon_max", "lat_min", "lat_max"].some((n) => $(`sx-${n}`).value.trim() === "");
-    $("sx-req-water").hidden = !!document.querySelector('input[name="sx-water"]:checked');
+    const can = years || area || water;
+    $("sx-part").hidden = !can;
+    $("sx-part").textContent = storeExpand.part ? "Fetch everything" : "Fetch only part";
+    $("sx-part").setAttribute("aria-expanded", String(storeExpand.part));
+    $("sx-options").hidden = !can || !storeExpand.part;
     $("sx-start-job").disabled = chosen.length === 0 || storeExpand.busy;
-    if (whole && area) $("sx-msg").textContent = "";
+    askSxSize();
   }
 
-  // the area and the water column start as they are held, for a dataset that is held in part
-  function fillFromHeld(row) {
-    sxTyped();
-    const { box = null, levels = null } = (row && row.filled) || {};
-    if (box) ["lon_min", "lon_max", "lat_min", "lat_max"].forEach((name, at) => { $(`sx-${name}`).value = String(box[at]); $(`sx-${name}`).classList.add("is-oceanval"); });
-    if (levels) {
-      const radio = $(levels === "all" ? "sx-water-yes" : "sx-water-no");
-      radio.checked = true;
-      radio.closest(".ptr-mode").classList.add("is-oceanval");
+  // the form as it is sent. A box left empty is no limit, and with Fetch only part closed there are none
+  function sxForm() {
+    const form = { datasets: sxPicked().map((d) => ({ name: d.name, recipe: d.recipe })) };
+    if (storeExpand.part) {
+      for (const name of SX_BOXES) form[name] = $(`sx-${name}`).value.trim();
+      form.water_column = $("sx-water-no").checked ? "no" : "yes";
     }
+    return form;
   }
-  // the form's answers are the user's own, or this one is
-  function sxTyped(...nodes) {
-    for (const node of nodes.length ? nodes : document.querySelectorAll("#store-expand .is-oceanval")) node.classList.remove("is-oceanval");
+  function sxEverything() {
+    storeExpand.part = false;
+    for (const name of SX_BOXES) $(`sx-${name}`).value = "";
+    $("sx-water-yes").checked = true;
+  }
+
+  // what will be fetched and roughly how much it is, worked out by the server for the form as it stands
+  function askSxSize() {
+    const form = sxForm(), key = JSON.stringify(form);
+    if (key === storeExpand.sized) return;
+    clearTimeout(storeExpand.timer);
+    storeExpand.sized = key;
+    $("sx-what").textContent = "";
+    $("sx-size").replaceChildren();
+    if (!form.datasets.length) return;
+    $("sx-size").replaceChildren(el("span", { class: "group__line is-finding" }, el("span", { class: "identify__spinner", "aria-hidden": "true" }), "Working out the size"));
+    storeExpand.timer = setTimeout(async () => {
+      const reply = await post("api/store_expand_size", { form });
+      if (storeExpand.sized !== key) return;
+      $("sx-what").textContent = (reply.ok && reply.summary) || "";
+      $("sx-size").textContent = (reply.ok && reply.size) || "";
+    }, 200);
   }
 
   // row: a dataset's own Expand, which asks about that dataset alone (no list to pick from)
@@ -16516,24 +16599,22 @@
     const target = fixed ? sxKey(fixed) : "";
     if (target !== storeExpand.target) {
       // another dataset: what was typed for the last is not for this
-      for (const name of SX_BOXES) $(`sx-${name}`).value = "";
-      for (const radio of document.querySelectorAll('input[name="sx-water"]')) radio.checked = false;
-      fillFromHeld(fixed && storeExpand.rows[target]);
+      sxEverything();
       storeExpand.target = target;
     }
     $("store-expand-title").textContent = fixed ? `Add to the data store: ${fixed.variable} (${fixed.source})` : "Add to the data store";
     $("sx-block-datasets").hidden = !!fixed;
     const now = fixed && storeExpand.rows[sxKey(fixed)];
-    const held = now && now.downloaded ? `In the data store now: ${heldWords(now)}. What you ask for is added to it.` : "";
+    const held = now && now.downloaded ? `In the data store now: ${heldWords(now)}. What is held already is not downloaded again.` : "";
     $("sx-held").textContent = held || (fixed ? "Nothing of this dataset is in the data store yet." : "");
     $("sx-held").hidden = !fixed;
     sxClearErrors();
     $("store-expand").hidden = false;
+    storeExpand.sized = null;
     BEHIND.forEach((node) => { node.inert = true; });
     renderSxList();
     refreshSx();
-    const first = [$("sx-start"), $("sx-lon_min"), $("sx-water-yes")].find((node) => node.offsetParent !== null);
-    (fixed ? first || $("sx-close") : $("sx-search")).focus();
+    (fixed ? $("sx-start-job") : $("sx-search")).focus();
   }
 
   function closeStoreExpand() {
@@ -16552,30 +16633,25 @@
     $("sx-msg-datasets").textContent = errors.datasets || "";
     $("sx-msg-years").textContent = first(["start", "end"]);
     $("sx-msg-area").textContent = first(["lon_min", "lon_max", "lat_min", "lat_max"]);
-    $("sx-msg-water").textContent = errors.water_column || "";
     $("sx-msg").textContent = errors.general || "";
   }
 
   async function startStoreExpand() {
-    const form = { datasets: sxPicked().map((d) => ({ name: d.name, recipe: d.recipe })) };
-    for (const name of SX_BOXES) form[name] = $(`sx-${name}`).value.trim();
-    const water = document.querySelector('input[name="sx-water"]:checked');
-    form.water_column = water ? water.value : "";
+    const form = sxForm();
     sxClearErrors();
     storeExpand.busy = true;
     refreshSx();
     const reply = await post("api/store_expand", { form });
     storeExpand.busy = false;
     if (!reply.ok) {
-      sxShowErrors(reply.errors || {});
+      sxShowErrors(reply.errors || { general: reply.error || "It could not be started. Try again." });
       refreshSx();
       return;
     }
     // asked for: it goes on in the background, and the form is empty for the next
     storeExpand.picked.clear();
     $("sx-search").value = "";
-    for (const name of SX_BOXES) $(`sx-${name}`).value = "";
-    for (const radio of document.querySelectorAll('input[name="sx-water"]')) radio.checked = false;
+    sxEverything();
     storeExpand.target = null;
     closeStoreExpand();
     toast("Added to the queue. It goes on in the background.");
@@ -16587,10 +16663,12 @@
   $("sx-search").addEventListener("input", renderSxList);
   // a message about a box is out of date once it is edited
   const sxEdited = () => { sxClearErrors(); refreshSx(); };
-  for (const name of SX_BOXES) $(`sx-${name}`).addEventListener("input", () => { sxTyped($(`sx-${name}`)); sxEdited(); });
-  for (const radio of document.querySelectorAll('input[name="sx-water"]')) {
-    radio.addEventListener("change", () => { sxTyped(...document.querySelectorAll("#sx-row-water .ptr-mode")); sxEdited(); });
-  }
+  for (const name of SX_BOXES) $(`sx-${name}`).addEventListener("input", sxEdited);
+  for (const radio of document.querySelectorAll('input[name="sx-water"]')) radio.addEventListener("change", sxEdited);
+  $("sx-part").addEventListener("click", () => {
+    if (storeExpand.part) sxEverything(); else storeExpand.part = true;
+    sxEdited();
+  });
   [$("sx-start"), $("sx-end")].forEach((box) => {
     const year = new Date().getFullYear();
     withChoices(box, Array.from({ length: year - 1949 }, (_, i) => String(1950 + i)));
@@ -16600,6 +16678,182 @@
     if (event.key === "Escape" && !choicesOpen()) {
       event.preventDefault();
       closeStoreExpand();
+    }
+  });
+
+  // ---- Edit: removing from the data store (see oceanval.store_edit) ----
+  // What is held is listed as the dialog opens. chosen has the ids of the pieces ticked, which are all that is ever sent:
+  // the server finds their files itself. Remove asks first, in the dialog, and only then is anything deleted.
+  const storeEdit = { rows: [], chosen: new Set(), open: new Set(), last: null, token: 0, asking: false, busy: false, error: "" };
+  const seChosen = (ids) => ids.filter((id) => storeEdit.chosen.has(id)).length;
+  const seSet = (ids, on) => ids.forEach((id) => (on ? storeEdit.chosen.add(id) : storeEdit.chosen.delete(id)));
+  const seSpin = (text) => el("span", { class: "group__line is-finding" }, el("span", { class: "identify__spinner", "aria-hidden": "true" }), text);
+  const seBytes = (row) => (row.periods.length
+    ? row.periods.filter((p) => seChosen(p.ids)).reduce((n, p) => n + p.bytes, 0) : seChosen(row.ids) ? row.bytes : 0);
+
+  function seTick(ids, said, change) {
+    const box = el("input", { type: "checkbox", class: "tick", "aria-label": said });
+    const count = seChosen(ids);
+    box.checked = count === ids.length;
+    box.indeterminate = count > 0 && count < ids.length;
+    box.addEventListener("click", (event) => { event.stopPropagation(); change(box.checked, event.shiftKey); });
+    return box;
+  }
+
+  // the years (or decades) held of a dataset, each to tick; with Shift, all from the last one ticked
+  function seYears(row) {
+    const grid = el("div", { class: `se__grid${row.what === "Decades" ? " is-wide" : ""}`, role: "group", "aria-label": `${row.what} of ${row.variable}, ${row.source}` });
+    row.periods.forEach((period, i) => {
+      const box = seTick(period.ids, period.label, (on, shift) => {
+        const from = shift && storeEdit.last && storeEdit.last.key === row.key ? storeEdit.last.i : i;
+        row.periods.slice(Math.min(from, i), Math.max(from, i) + 1).forEach((p) => seSet(p.ids, on));
+        storeEdit.last = { key: row.key, i };
+        [...grid.querySelectorAll("input")].forEach((other, j) => { other.checked = seChosen(row.periods[j].ids) > 0; });
+        const own = grid.closest("tr").previousElementSibling, count = seChosen(row.ids);
+        own.classList.toggle("is-picked", count > 0);
+        Object.assign(own.querySelector("input"), { checked: count === row.ids.length, indeterminate: count > 0 && count < row.ids.length });
+        seFoot();
+      });
+      grid.append(el("label", { class: "tick-label", title: period.empty ? "Downloaded, and there was no data" : "Shift-click to tick several" }, box, period.label));
+    });
+    return el("tr", { class: "se__years" }, el("td", {}), el("td", { colspan: "5" }, grid));
+  }
+
+  function renderSeList() {
+    const wanted = OceanValGUI.searchMatcher($("se-search").value);
+    const rows = storeEdit.rows.filter((row) => !wanted.active || wanted.test([row.variable, row.source, row.key]));
+    $("se-list").replaceChildren(...rows.flatMap((row) => {
+      const toggle = () => { seSet(row.ids, seChosen(row.ids) < row.ids.length); storeEdit.error = ""; renderSeList(); seFoot(); };
+      const shown = storeEdit.open.has(row.key);
+      const own = el("tr", { class: seChosen(row.ids) ? "is-picked" : null, "data-key": row.key, onclick: toggle },
+        el("td", {}, seTick(row.ids, `${row.variable}, ${row.source}`, toggle)),
+        el("td", {}, row.variable, row.shared ? el("div", { class: "se__held", text: "One download serves all of these" }) : null),
+        el("td", {}, row.source),
+        el("td", { class: "se__held", text: row.held }),
+        el("td", { class: "se__size", text: formatBytes(row.bytes) }),
+        el("td", { class: "se__choose" }, row.periods.length ? el("button", { type: "button", class: "btn btn--ghost btn--field", "aria-expanded": String(shown),
+          text: `${shown ? "Hide" : "Choose"} ${row.what.toLowerCase()}`, onclick: (event) => {
+            event.stopPropagation();
+            if (shown) storeEdit.open.delete(row.key); else storeEdit.open.add(row.key);
+            renderSeList();
+            const again = [...$("se-list").querySelectorAll("tr[data-key]")].find((tr) => tr.dataset.key === row.key);
+            again.querySelector(".btn").focus();
+          } }) : null));
+      return shown ? [own, seYears(row)] : [own];
+    }));
+    if (!rows.length) $("se-list").replaceChildren(el("tr", {}, el("td", { class: "is-no", text: storeEdit.rows.length ? "No dataset matches." : "There is nothing in the datastore." })));
+  }
+
+  // what is ticked, in words: of each dataset, the years or all of it
+  function seGoing() {
+    return storeEdit.rows.filter((row) => seChosen(row.ids)).map((row) => {
+      const some = row.periods.filter((p) => seChosen(p.ids)), all = seChosen(row.ids) === row.ids.length;
+      let words = `all of it${row.periods.length ? ` (${row.held})` : ""}`;
+      if (!all && row.what === "Decades") words = some.map((p) => p.label).join(", ");
+      if (!all && row.what === "Years") {
+        const runs = [];
+        for (const year of some.map((p) => Number(p.label))) {
+          if (runs.length && year === runs[runs.length - 1][1] + 1) runs[runs.length - 1][1] = year; else runs.push([year, year]);
+        }
+        words = runs.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`)).join(", ");
+      }
+      return { row, words, bytes: seBytes(row) };
+    });
+  }
+
+  function seFoot() {
+    const going = seGoing(), bytes = going.reduce((n, x) => n + x.bytes, 0), { asking, busy, error } = storeEdit;
+    $("se-choose").hidden = asking;
+    $("se-confirm").hidden = !asking;
+    $("se-what").classList.toggle("is-error", Boolean(error));
+    $("se-what").replaceChildren(busy ? seSpin("Removing") : error || (going.length ? `${plural(going.length, "dataset")} chosen, ${formatBytes(bytes)}` : ""));
+    $("se-close").textContent = asking ? "Cancel" : "Close";
+    $("se-close").disabled = busy;
+    $("se-remove").textContent = asking ? `Remove ${formatBytes(bytes)} for good` : "Remove";
+    $("se-remove").disabled = busy || !going.length;
+    if (asking) {
+      $("se-going").replaceChildren(...going.map(({ row, words, bytes: size }) => el("li", {}, el("strong", { text: `${row.variable} (${row.source})` }), `: ${words}, ${formatBytes(size)}`)));
+      $("se-warning").replaceChildren(icon("warn"), el("span", { text: "This cannot be undone. A validation that needs any of it will have to download it again." }));
+    }
+  }
+
+  async function readStoreEdit() {
+    const token = ++storeEdit.token;
+    storeEdit.rows = [];
+    storeEdit.chosen.clear();
+    storeEdit.last = null;
+    storeEdit.asking = false;
+    $("se-list").replaceChildren(el("tr", {}, el("td", { class: "is-no" }, seSpin("Reading the datastore"))));
+    seFoot();
+    const reply = await post("api/store_edit", {});
+    if (token !== storeEdit.token) return;
+    storeEdit.rows = (reply.ok && reply.rows) || [];
+    if (!reply.ok) storeEdit.error = reply.error || "The datastore could not be read.";
+    renderSeList();
+    seFoot();
+  }
+
+  function openStoreEdit() {
+    storeEdit.open.clear();
+    storeEdit.error = "";
+    $("se-search").value = "";
+    $("store-edit").hidden = false;
+    BEHIND.forEach((node) => { node.inert = true; });
+    $("se-search").focus();
+    readStoreEdit();
+  }
+
+  function closeStoreEdit() {
+    if (storeEdit.busy) return;
+    if (storeEdit.asking) {
+      storeEdit.asking = false;
+      seFoot();
+      $("se-remove").focus();
+      return;
+    }
+    storeEdit.token += 1;
+    $("store-edit").hidden = true;
+    BEHIND.forEach((node) => { node.inert = false; });
+    $("store-edit-open").focus();
+  }
+
+  async function removeFromStore() {
+    storeEdit.error = "";
+    if (!storeEdit.asking) {
+      storeEdit.asking = true;
+      seFoot();
+      // not on Remove: a second press of Enter must not be the answer
+      $("se-close").focus();
+      return;
+    }
+    storeEdit.busy = true;
+    seFoot();
+    const reply = await post("api/store_remove", { ids: [...storeEdit.chosen] });
+    storeEdit.busy = false;
+    storeEdit.asking = false;
+    if (!reply.ok) {
+      storeEdit.error = reply.error || "It could not be removed. Try again.";
+      seFoot();
+      // (Remove was disabled as it worked, which loses the keyboard's place)
+      $("se-close").focus();
+      return;
+    }
+    const left = reply.left.length;
+    toast(`Removed from the datastore, freeing ${formatBytes(reply.bytes)}.${left ? ` ${plural(left, "file")} could not be deleted yet, and will be tried again as the next matchup starts.` : ""}`);
+    fillDataStoreView(true);
+    await readStoreEdit();
+    if (!storeEdit.rows.length && !storeEdit.error) closeStoreEdit(); else $("se-search").focus();
+  }
+
+  $("store-edit-open").addEventListener("click", openStoreEdit);
+  $("se-close").addEventListener("click", closeStoreEdit);
+  $("se-remove").addEventListener("click", removeFromStore);
+  $("se-search").addEventListener("input", renderSeList);
+  $("store-edit").addEventListener("click", (event) => { if (event.target === $("store-edit") && !storeEdit.asking) closeStoreEdit(); });
+  $("store-edit").addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeStoreEdit();
     }
   });
 
@@ -16622,7 +16876,11 @@
     const { total, done, saved, held } = sxCounts(job);
     let line = SX_WORDS[job.status];
     if (job.status === "working" && total) line = `Being added: ${done} of ${total}`;
-    if (job.status === "done") line = `Added: ${saved} downloaded, ${held} in the store already`;
+    if (job.status === "done") {
+      line = saved ? `Added: ${saved} downloaded, ${held} in the store already`
+        : held && held >= total ? "Everything asked for was already in the data store"
+        : `Nothing was added: there is no data for ${held ? "the rest of " : ""}what was asked for`;
+    }
     if (job.status === "stopped") line = "Stopped. What was downloaded is kept.";
     const items = job.items.filter((x) => job.items.length > 1 || x.status === "failed");
     const active = job.status === "queued" || job.status === "working";

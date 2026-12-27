@@ -112,10 +112,8 @@ def test_what_a_climatology_lacks_is_said(store):
     row = held_of(store, "nitrate", "woa23")
     assert row["state"] == "partial" and row["missing_periods"] == "June–December" and row["periods"] == "January–May"
     assert "Only the surface is held for April–May, not the water column." in row["missing"]
-    assert row["filled"] == {"box": list(made.WOA_AREA), "levels": "all"}
     decades = held_of(store, "temperature", "woa23")
     assert decades["missing_periods"] == "1955–1964, 1965–1974, 1975–1984, 1985–1994, 2015–2022"
-    assert decades["filled"]["levels"] == "top"
 
 
 @pytest.mark.parametrize("recipe", ["ices", "wod"])

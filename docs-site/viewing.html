@@ -185,14 +185,15 @@
     <p><strong>Save matchups</strong> saves those selected on the map as a csv file: the rows of the matchups in the ticked months and in the area the map shows, so zoom or move the map to choose it. The window it opens starts in the directory <code>oceanval</code> was run from; give the file a name (<code>.csv</code> is added).</p>
 
     <h2 id="datastore">The observational datastore</h2>
-    <p><strong>View the observational datastore</strong>, at the bottom left of the first page, maps the observations OceanVal has kept in your <a href="app.html#data-store">data store</a>, with no simulation or matchup. Choose <strong>Gridded data</strong> or <strong>Point data</strong>; each says how many datasets are complete, partial and not downloaded. It only looks: nothing is downloaded, and nothing in the store is changed, unless you choose Expand.</p>
+    <p><strong>View the observational datastore</strong>, at the bottom left of the first page, maps the observations OceanVal has kept in your <a href="app.html#data-store">data store</a>, with no simulation or matchup. Choose <strong>Gridded data</strong> or <strong>Point data</strong>; each says how many datasets are complete, partial and not downloaded. Looking changes nothing: data is only added to the store when you ask for it (Expand, Add to the datastore), and only removed when you do (Edit the datastore).</p>
     <p>The <strong>Variable</strong> and <strong>Dataset</strong> lists have what is in the data store first, then what is not downloaded. Below them is how much of the dataset is held:</p>
     <ul>
       <li><strong>Complete</strong>: every year, all of its area and, where it has one, the water column.</li>
       <li><strong>Partial</strong>: what is held, and what is not: the years, decades or months, the rest of the area, or the depths below the surface. ICES and the World Ocean Database are always partial, as their past years keep gaining observations.</li>
       <li><strong>Not downloaded</strong>: there is no map, only the years the dataset covers.</li>
     </ul>
-    <p><strong>Expand</strong>, below a partial or missing dataset, <a href="app.html#expand">adds to it</a> in the background. The page says while it is being added to, and the map has the new data once it ends.</p>
+    <p><strong>Expand</strong>, below a partial or missing dataset, <a href="app.html#expand">fetches everything there is of it</a>, or only the part you ask for, in the background. The page says while it is being added to, and the map has the new data once it ends.</p>
+    <p><strong>Edit the datastore</strong>, below Add to the datastore on the first of its pages, <a href="app.html#edit-datastore">removes datasets, or single years of them</a>.</p>
     <h3>Gridded data</h3>
     <p>One map of the observations, with the time slider, depths and colour scale of an existing validation&rsquo;s. The data store can hold a different area for each year, as each matchup keeps the area it needed. The map then stays on all of the area held, so it does not move as you step through the times, and a line above it says which area the time shown is held for. World Ocean Atlas 2023 temperature and salinity have a <strong>Decade</strong> list.</p>
     <p>Click the map for the time series, the seasonal cycle, the depth profile at a time and the mean depth profile there, whichever the dataset has the data for. A time series has a gap where a year does not cover the place.</p>

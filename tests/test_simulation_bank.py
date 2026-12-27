@@ -330,7 +330,7 @@ def test_the_bank_in_a_browser(browser, tmp_path, oceanvalcache):
         page.goto(url)
         page.wait_for_selector("#view-home:not([hidden])")
         # the bank is not on the landing page: it is Tools & checks' second tile
-        assert page.locator("#view-home .choice").count() == 5
+        assert page.locator("#view-home .choice").count() == 6
         assert page.locator("#home-bank").count() == 0
 
         # Compare: Add to bank needs both boxes, then says it is in
@@ -371,8 +371,8 @@ def test_the_bank_in_a_browser(browser, tmp_path, oceanvalcache):
         page.wait_for_selector("#view-home:not([hidden])")
         page.click("#home-help")
         page.wait_for_selector("#view-help:not([hidden])")
-        # four tiles: the bank, the data store, Preferences and About
-        assert page.locator("#view-help .choice").count() == 4
+        # three tiles: the bank, Preferences and About
+        assert page.locator("#view-help .choice").count() == 3
         page.click("#help-bank")
         page.wait_for_selector("#view-bank:not([hidden])")
         assert page.locator("#bank-rows tr").count() == 1
