@@ -8,6 +8,7 @@ import time
 
 import numpy as np
 import pytest
+import xarray as xr
 from viewer_simulations import (
     levels_file,
     many_variables_file,
@@ -528,3 +529,20 @@ def test_a_mesh_whose_coordinates_nothing_names(tmp_path):
     assert sorted(name for name, about in found.items() if catalogue.mappable(about)) == ["zeta_max"]
     assert (found["zeta_max"]["lon"], found["zeta_max"]["lat"], found["zeta_max"]["cells"]) == ("x", "y", "node")
     assert "x" not in found and "y" not in found
+
+
+def test_a_file_replaced_while_it_is_open_is_opened_afresh(tmp_path):
+    """From 2026.12 xarray gives a path that is open the file it has, unless told otherwise."""
+    path = str(tmp_path / "a.nc")
+
+    def write(value):
+        xr.Dataset({"v": ("x", np.full(3, value))}).to_netcdf(path + ".part")
+        os.replace(path + ".part", path)
+
+    write(1.0)
+    with catalogue.LOCK, catalogue.open_dataset(path) as old:
+        assert float(old["v"][0]) == 1
+        write(2.0)
+        with catalogue.open_dataset(path) as new:
+            assert float(new["v"][0]) == 2
+        assert float(old["v"][0]) == 1

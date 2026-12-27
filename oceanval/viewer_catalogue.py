@@ -24,6 +24,7 @@ from collections import OrderedDict
 
 import numpy as np
 import xarray as xr
+from xarray.backends.locks import HDF5_LOCK, NETCDFC_LOCK, combine_locks
 
 from oceanval import viewer_mesh as fvcom
 from oceanval import viewer_times as file_times
@@ -397,11 +398,17 @@ def open_dataset(path):
     """An xarray Dataset of path, with times left as numbers (they are read
     by oceanval.viewer_times, for any calendar). FVCOM's siglay and siglev,
     2-D variables named after one of their dimensions, which xarray refuses,
-    are left out (as OceanVal opens FVCOM output). The caller holds LOCK."""
+    are left out (as OceanVal opens FVCOM output). The caller holds LOCK.
+
+    The file is opened afresh each time. From 2026.12 xarray gives a path that
+    is still open the file it has, though another was put in its place since,
+    unless it is given a lock that is not its default: this one is made of the
+    same locks, so it protects as much."""
+    options = {"decode_times": False, "cache": False, "lock": combine_locks([NETCDFC_LOCK, HDF5_LOCK])}
     try:
-        return xr.open_dataset(path, decode_times=False, cache=False)
+        return xr.open_dataset(path, **options)
     except ValueError:
-        return xr.open_dataset(path, decode_times=False, cache=False, drop_variables=["siglay", "siglev"])
+        return xr.open_dataset(path, **options, drop_variables=["siglay", "siglev"])
 
 
 def file_variables(path):
