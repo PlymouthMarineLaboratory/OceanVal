@@ -5,6 +5,7 @@ tests/test_store_expand.py the Expand form."""
 
 import json
 import os
+import re
 
 import numpy as np
 import pandas as pd
@@ -88,6 +89,8 @@ def test_the_tile_the_two_tiles_and_the_way_back(page):
     assert tab.locator("#view-datastore .choice__title").all_text_contents() == ["Gridded data", "Point data"]
     assert tab.inner_text("#store-gridded .choice__text").startswith("1 complete, 3 partial, ")
     assert tab.inner_text("#store-point .choice__text").startswith("2 complete, 2 partial, ")
+    for kind in ("gridded", "point"):
+        assert re.fullmatch(r"[\d.]+ (bytes|KB|MB|GB) downloaded", tab.inner_text(f"#store-{kind} .choice__text").split("\n")[1])
     assert tab.inner_text("#store-where") == ""
     for tile, view, shown in (("#store-gridded", "store_maps", "#view-matchup-maps"), ("#store-point", "store_points", "#view-matchup-points")):
         tab.click(tile)

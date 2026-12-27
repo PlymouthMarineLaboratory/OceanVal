@@ -136,6 +136,15 @@ def test_the_counts_are_of_what_is_listed(store):
     assert sum(sum(one.values()) for one in reply["counts"].values()) == len(reply["rows"])
 
 
+def test_the_size_of_each_kind_is_that_of_its_files(store):
+    reply = store_view.view(app_module.BUILTIN_DATASETS, {"data_store": str(store)})
+    index = json.loads((store / "oceanval_datastore" / "oceanval_data_store.json").read_text())
+    for kind, point in (("gridded", False), ("point", True)):
+        files = [store / "oceanval_datastore" / entry["file"] for entry in index["entries"]
+                 if entry["file"] and (entry["kind"] != "gridded") == point]
+        assert reply["bytes"][kind] == sum(path.stat().st_size for path in files) > 0
+
+
 def test_en4_is_not_the_stores_and_stratification_is_not_listed(store):
     reply = store_view.view(app_module.BUILTIN_DATASETS, {"data_store": str(store)})
     assert "en4" not in {row["recipe"] for row in reply["rows"] + reply["datasets"]}

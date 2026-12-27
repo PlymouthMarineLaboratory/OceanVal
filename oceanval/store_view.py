@@ -438,7 +438,8 @@ def view(datasets, settings):
     "counts"}: a row for each of datasets (app.BUILTIN_DATASETS) the store
     keeps, whether in it or not (but for those of WORKED_OUT), with how much of
     it is held ("state") and what is not ("missing"); counts is how many of the
-    gridded and of the point ones are in each state.
+    gridded and of the point ones are in each state, and bytes the size of the
+    files downloaded for each.
     The folder is the one saved in settings, never one the page names."""
     held, root, note = store_of(settings)
     datasets = [row for row in datasets if store_expand.kept(row["recipe"])]
@@ -503,7 +504,13 @@ def view(datasets, settings):
                for state in (COMPLETE, PARTIAL, EMPTY_STATE)}
         for kind, point in (("gridded", False), ("point", True))
     }
+    # what the downloaded files of each kind take on disk, each file once
+    sizes = {
+        kind: sum(p["bytes"] for p in held
+                  if (p["kind"] in data_store.POINT_KINDS) == point and isinstance(p.get("bytes"), (int, float)))
+        for kind, point in (("gridded", False), ("point", True))
+    }
     return {
         "ok": True, "has_store": bool((settings or {}).get("data_store")), "root": root, "note": note, "rows": rows,
-        "counts": counts, "datasets": fetchable,
+        "counts": counts, "bytes": sizes, "datasets": fetchable,
     }

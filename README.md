@@ -88,7 +88,7 @@ oceanval
 
 **View simulation output**, on the first page, maps a simulation's netCDF files, or an existing validation: the model beside the observations it was matched with. On its map of point matchups, tick the months and zoom to an area, then save the matchups there as a csv file.
 
-**View the observational datastore** maps the observations OceanVal has kept in your data store, says which datasets are complete, partial or not downloaded, adds to them, and removes datasets or single years you no longer need.
+**View the observational datastore** maps the observations OceanVal has kept in your data store, says which datasets are complete, partial or not downloaded and how large the downloaded data is, adds to them, and removes datasets or single years you no longer need.
 
 The window opens light; the button at its top right switches it to dark (and back). OceanVal remembers the choice, so the next session opens the same way.
 

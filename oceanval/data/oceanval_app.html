@@ -931,6 +931,7 @@
   #view-viewer-menu .choice__icon svg, #view-matchups-menu .choice__icon svg, #view-datastore .choice__icon svg { width: 24px; height: 24px; }
   #view-viewer-menu .choice__text, #view-matchups-menu .choice__text, #view-datastore .choice__text { font-size: 16px; }
   /* a kind there are no matchups of cannot be pressed, so it does not move */
+  #view-datastore .choice__text { white-space: pre-line; }  /* the counts, then the size, on a line each */
   #view-matchups-menu .choice:disabled, #view-datastore .choice:disabled { border-color: var(--line); box-shadow: none; transform: none; cursor: default; }
   :is(#view-matchups-menu, #view-datastore) .choice:disabled :is(.choice__icon, .choice__title) { opacity: 0.35; }
   .choice__icon[data-icon="file"] { color: var(--icon-cyan); }
@@ -16479,7 +16480,7 @@
       const tile = $(`store-${kind}`), counts = reply ? reply.counts[kind] : {};
       tile.disabled = !there;
       tile.querySelector(".choice__text").textContent = there
-        ? [["complete", "complete"], ["partial", "partial"], ["empty", "not downloaded"]].filter(([state]) => counts[state]).map(([state, words]) => `${counts[state]} ${words}`).join(", ") : "";
+        ? [["complete", "complete"], ["partial", "partial"], ["empty", "not downloaded"]].filter(([state]) => counts[state]).map(([state, words]) => `${counts[state]} ${words}`).join(", ") + `\n${formatBytes(reply.bytes[kind])} downloaded` : "";
     }
   }
   $("store-preferences").addEventListener("click", () => post("api/choose", { action: "preferences" }));
