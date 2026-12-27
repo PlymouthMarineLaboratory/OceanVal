@@ -9669,6 +9669,11 @@ class TestInfo:
             assert page.locator("#restart-confirm h2").count() == 0
             assert page.locator("#restart-confirm .picker__foot button").count() == 2
             assert page.evaluate("document.activeElement.id") == "restart-cancel"
+            # a pop-out to the right of the button, level with it
+            button = page.locator("#restart-open").bounding_box()
+            card = page.locator("#restart-confirm .picker__card").bounding_box()
+            assert button["x"] + button["width"] < card["x"] < button["x"] + button["width"] + 20
+            assert abs((card["y"] + card["height"] / 2) - (button["y"] + button["height"] / 2)) < 2
             # Cancel and Escape change nothing
             page.click("#restart-cancel")
             assert page.is_hidden("#restart-confirm")

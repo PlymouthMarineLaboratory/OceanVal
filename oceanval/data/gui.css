@@ -610,7 +610,12 @@ html[data-theme="dark"] .appearance-toggle::before { -webkit-mask-image: var(--i
 .back-open__icon svg { width: 100%; height: 100%; }
 .back-open:disabled { opacity: 0.35; cursor: not-allowed; }
 .back-open:disabled:hover { border-color: var(--masthead-line); background: var(--masthead-fill); }
-/* the pop-up that asks whether to start again from the first page */
+/* the pop-out beside Restart that asks whether to start again from the first page: Cancel and Restart, the page
+   behind left as it is (the clear layer takes the click that closes it) */
+.picker.restart-pop { display: block; padding: 0; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.picker__card.restart-pop__card { position: fixed; width: max-content; overflow: visible; transform: translateY(-50%); border-radius: 999px; }
+.restart-pop .picker__foot { gap: 8px; padding: 8px; }
+/* the pop-ups of the recipes window */
 .restart__card { max-width: 480px; }
 .restart__body { padding: 22px 22px 6px; }
 .restart__body h2 { margin: 0 0 10px; font: 400 18px/1.3 var(--font-head); letter-spacing: -0.2px; }

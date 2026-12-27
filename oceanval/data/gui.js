@@ -200,7 +200,7 @@ const OceanValGUI = (() => {
     showAppearance();
   }
 
-  // the button's pop-up: starting again from the first page throws away what
+  // the button's pop-out: starting again from the first page throws away what
   // was entered, so it is asked about (one sentence and two buttons), with Cancel the default
   // what the arrow beside Restart does now: {handler, title}, or null where it cannot be pressed
   let backAction = null;
@@ -226,14 +226,25 @@ const OceanValGUI = (() => {
   function mountRestart({ restart, hideBehind }) {
     const cancel = el("button", { type: "button", class: "btn btn--ghost", id: "restart-cancel", text: "Cancel" });
     const confirm = el("button", { type: "button", class: "btn btn--primary", id: "restart-go", text: "Restart" });
-    const dialog = el("div", { class: "picker", id: "restart-confirm", hidden: "" },
-      el("div", { class: "picker__card restart__card", role: "dialog", "aria-modal": "true", "aria-label": "Restart" },
-        el("div", { class: "picker__foot" }, cancel, confirm)));
+    const card = el("div", { class: "picker__card restart-pop__card", role: "dialog", "aria-modal": "true", "aria-label": "Restart" },
+      el("div", { class: "picker__foot" }, cancel, confirm));
+    const dialog = el("div", { class: "picker restart-pop", id: "restart-confirm", hidden: "" }, card);
+    // on the body, as the header (overflow hidden) would cut it off
     document.body.append(dialog);
+
+    // to the right of the Restart button, level with it
+    function place() {
+      if (dialog.hidden) return;
+      const at = $("restart-open").getBoundingClientRect();
+      card.style.left = `${at.right + 8}px`;
+      card.style.top = `${at.top + at.height / 2}px`;
+    }
+    window.addEventListener("resize", place);
 
     function open() {
       confirm.disabled = false;
       dialog.hidden = false;
+      place();
       hideBehind(true);
       // keeping what was entered is the safe default
       cancel.focus();
