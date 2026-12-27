@@ -41,6 +41,7 @@ SERVERS = {
     "ipt.vliz.be": "VLIZ (EurOBIS)",
     "noaadata.apps.nsidc.org": "NSIDC",
     "www.bodc.ac.uk": "BODC (GEOTRACES)",
+    "www.metoffice.gov.uk": "Met Office",
 }
 
 # what is said for an answer whose page gives no reason
