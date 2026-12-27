@@ -6,7 +6,7 @@ oceanval.store_view). Each tile has a view of its own:
 
     "store_maps"      a gridded dataset (StoredGrid): its map at one time and
                       depth, and a click's plots of a place
-    "store_points"    a point dataset (stored_points): the report's map of point
+    "store_points"    a point dataset (stored_points): the map of point
                       matchups (oceanval.matchup_map), of the observations alone
 
 What draws an existing validation (oceanval.matchup_viewer) draws these too. A

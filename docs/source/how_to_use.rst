@@ -310,16 +310,7 @@ The reports of ``oceanval.analyze`` and ``oceanval.compare_simulations`` have th
 
 **Map of point matchups**
 
-A report with point matchups has one page, **Map of point matchups**, with an interactive map of every location where the model and point observations were matched up. It is under **Interactive maps**, after Summaries, in the sidebar of every page. The buttons at the top choose the variable and source, and, if that has more than one month, a drop-down has a tick box for each calendar month: tick any of them to look at, or all of them. Each variable and source keeps its own ticks.
-
-Each location is coloured by its mean model bias (model minus observation), over the ticked months, on one scale whatever is ticked. The line above the map counts the locations and matchups in the area it shows. Zoom and move the map, and click a location to plot what was matched up there:
-
-- With several depths, the model and the observations are plotted against depth. The arrows either side (or the ← and → keys) and the list of times go through its times.
-- With several times at one depth, such as a surface matchup, they are plotted against time.
-
-A location with only one depth and one time has nothing to plot, so clicking it does nothing.
-
-A stratification matchup shows the temperature of each cast, with its measures below, and its map is coloured by the bias in surface minus bottom temperature. The page works without an internet connection, but needs the folder ``matchup_map_data`` beside it: if you copy the report elsewhere, copy the whole ``notebooks`` folder, or use ``zip=True``. The page is not in the Word and PDF versions, or in the interim report.
+An interactive map of the point matchups, where a click plots what was matched up at a location, is in the OceanVal app: choose **View simulation output** and then **Existing validation** (see *Viewing an existing validation* below).
 
 **The figures from global studies**
 
@@ -512,7 +503,7 @@ Viewing an existing validation
 
 **Click the model or observations map** to plot the model and the observations at that grid cell together: the time series, the seasonal cycle (with the range of the years shaded), the depth profile at a time, and the mean depth profile, whichever the matchup has the data for. A click on the model minus observations map opens a time series of the bias (model minus observations) at that cell instead, by month for a climatology. Nothing is regridded or interpolated: the values are those of the matchup.
 
-**Point matchups** is the report's **Map of point matchups** with the choices in a column on the left: the variable, the observations, the months (tick boxes, one or several), and the layer (the surface, near the bottom or the water column) if there are matchups of more than one. For the water column, **Depth from** and **Depth to** take the depths the map is of (an empty box is no limit), and only the matchups between them are counted and saved. Each location is coloured by its mean model bias (between those depths), and a click on one shows its profiles or time series. The column on the left counts the locations and matchups in the area the map shows. **Save matchups** saves those selected on the map as a csv file: the rows of the matchups in the ticked months and in the area the map shows, so zoom or move the map to choose it. The window it opens starts in the directory ``oceanval`` was run from; give the file a name (``.csv`` is added).
+**Point matchups** is an interactive map of every location where the model and point observations were matched up, with the choices in a column on the left: the variable, the observations, the months (tick boxes, one or several), and the layer (the surface, near the bottom or the water column) if there are matchups of more than one. For the water column, **Depth from** and **Depth to** take the depths the map is of (an empty box is no limit), and only the matchups between them are counted and saved. Each location is coloured by its mean model bias (between those depths), on one scale whichever months are ticked, and a click on one plots its values: the model and the observations against depth, with arrows (or the ← and → keys) and a list to go through the times, or against time where there is only ever one depth. A location with only one depth and one time has nothing to plot. A stratification matchup is coloured by the bias in surface minus bottom temperature, and a click shows the temperature of each cast with its measures below. The column on the left counts the locations and matchups in the area the map shows. **Save matchups** saves those selected on the map as a csv file: the rows of the matchups in the ticked months and in the area the map shows, so zoom or move the map to choose it. The window it opens starts in the directory ``oceanval`` was run from; give the file a name (``.csv`` is added).
 
 Viewing the observational datastore
 -----------------------------------

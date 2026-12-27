@@ -6637,7 +6637,7 @@ class _Handler(recipes_gui._Handler):
             with open(os.path.join(os.path.dirname(viewer_app.bokeh_js()), url.path[1:]), "rb") as file:
                 self._reply(200, file.read(), "text/javascript; charset=utf-8")
         elif url.path == "/matchup_map.js":
-            # the script of the report's Map of point matchups page, which draws the window's too
+            # the script of the map of point matchups
             self._reply(200, matchup_map._data_file("matchup_map.js").encode("utf-8"), "text/javascript; charset=utf-8")
         elif url.path in PLOT_REPLIES:
             self._reply_json(200, getattr(self.app, PLOT_REPLIES[url.path])(query))

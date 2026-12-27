@@ -1214,7 +1214,7 @@
   .store__held ul { display: grid; gap: 3px; max-height: 150px; margin: 0; padding: 0; overflow-y: auto; list-style: none; color: var(--muted); font-size: 12.5px; }
   .store__menu { display: grid; justify-items: start; gap: 28px; width: 100%; max-width: 1100px; margin-top: 36px; }
   .store__menu .store__wrap { width: 100%; }
-  /* the report's map of point matchups, whose script draws it (data/matchup_map.js): its ids are that script's */
+  /* the map of point matchups, which data/matchup_map.js draws: its ids are that script's */
   .is-points .vw-stage { min-height: var(--vw-room); }
   .is-points .ov-map-box { position: relative; min-height: 300px; outline: none; }
   .is-points .ov-map-figure { width: 100%; height: 480px; }
@@ -1854,7 +1854,7 @@
       <button type="button" class="choice" data-action="datastore" id="home-datastore">
         <span class="choice__icon" data-icon="datastore"></span>
         <span class="choice__title">View the observational datastore</span>
-        <span class="choice__text">Map the observations OceanVal has downloaded, and add to them</span>
+        <span class="choice__text">Map observations&nbsp;| Download more</span>
       </button>
       <button type="button" class="choice" data-action="monitor" id="home-monitor">
         <span class="choice__icon" data-icon="monitor"></span>
@@ -2238,9 +2238,9 @@
     </article>
   </template>
 
-  <!-- the point matchups of an existing validation (see MatchupPoints), on the report's map of them -->
+  <!-- the point matchups of an existing validation (see MatchupPoints), on a map of them -->
   <section id="view-matchup-points" hidden>
-    <div class="vw-shared is-linked is-matchups is-points ov-map-page" id="mp">
+    <div class="vw-shared is-linked is-matchups is-points" id="mp">
       <div class="vw-shared__side">
         <aside class="vw-side card" aria-label="What to map">
           <div class="vw-control">
@@ -7615,8 +7615,8 @@
   }
   const matchupMaps = new MatchupMaps();
 
-  // ---- the point matchups, on the report's map of them ----
-  // The report's script (data/matchup_map.js) draws the map and its pop-out, from data the server writes as one is picked.
+  // ---- the point matchups, on a map of them ----
+  // data/matchup_map.js draws the map and its pop-out, from data the server writes as one is picked.
   // The data store's point datasets are on it too, with no model
   let pointMapLoading = null;
   async function ensurePointMap() {
@@ -7630,7 +7630,7 @@
     if (!pointMapLoading) {
       pointMapLoading = script("bokeh-gl.min.js").then(() => script("matchup_map.js")).then(() => {
         window.OceanValMap.setup({
-          source: (name) => `api/matchup/points/file?${query({ name: `${name}.js` })}`, clear: 48, ring: false,
+          source: (name) => `api/matchup/points/file?${query({ name: `${name}.js` })}`, clear: 48,
           problem: () => "The data of this map could not be read.",
           opened: () => { BEHIND.forEach((node) => { node.inert = true; }); }, closed: () => { BEHIND.forEach((node) => { node.inert = false; }); },
         });

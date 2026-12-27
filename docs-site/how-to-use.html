@@ -491,14 +491,7 @@ oceanval.<a href="api.html#validate"><span class="tok-fn">validate</span></a>(ma
     <p>The reports of <a href="analyzing.html">Analyze and Compare simulations</a> have the same two views. Their gallery is grouped by the analyses you picked: each one (for example Map climatologies, Map phenologies, Long-term time series or Seasonal cycles) is a coloured group named as the app names it, even when it has only one figure, and each tile&rsquo;s short description says which layer or transect it shows (for example &ldquo;Surface: annual mean&rdquo;).</p>
 
     <h3 id="matchup-map">Map of point matchups</h3>
-    <p>A report with point matchups has one page, <strong>Map of point matchups</strong>, with an interactive map of every location where the model and point observations were matched up. It is under <strong>Interactive maps</strong>, after Summaries, in the sidebar of every page. The buttons at the top choose the variable and source, and, if that has more than one month, a drop-down has a tick box for each calendar month: tick any of them to look at, or all of them. Each variable and source keeps its own ticks.</p>
-    <p>Each location is coloured by its mean model bias (model minus observation), over the ticked months, on one scale whatever is ticked. The line above the map counts the locations and matchups in the area it shows. Zoom and move the map, and click a location to plot what was matched up there:</p>
-    <ul class="param-list">
-      <li><p>With several depths, the model and the observations are plotted against depth. The arrows either side (or the &larr; and &rarr; keys) and the list of times go through its times.</p></li>
-      <li><p>With several times at one depth, such as a surface matchup, they are plotted against time.</p></li>
-    </ul>
-    <p>A location with only one depth and one time has nothing to plot, so clicking it does nothing.</p>
-    <p>A stratification matchup shows the temperature of each cast, with its measures below, and its map is coloured by the bias in surface minus bottom temperature. The page works without an internet connection, but needs the folder <code>matchup_map_data</code> beside it: if you copy the report elsewhere, copy the whole <code>notebooks</code> folder, or use <code>zip=True</code>. The page is not in the Word and PDF versions, or in the interim report.</p>
+    <p>An interactive map of the point matchups, where a click plots what was matched up at a location, is in the OceanVal app: choose <strong>View simulation output</strong> and then <strong>Existing validation</strong> (see <a href="viewing.html#validation">Visualization</a>).</p>
 
     <h3 id="formats">Word and PDF versions of the report</h3>
     <p>The report is HTML by default. If you need something to edit, circulate or drop into a deliverable, ask for a Word version as well:</p>

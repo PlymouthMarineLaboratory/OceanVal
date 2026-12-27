@@ -1,9 +1,10 @@
 """View simulation output's existing validation in a browser: the page that asks what to view, the one that asks where the
 validation is, and the pages of its gridded matchups (MatchupMaps in oceanval_app.html) and of its point matchups
-(MatchupPoints, with the report's data/matchup_map.js). Skipped where Chromium is not installed. tests/test_matchup_viewer.py
+(MatchupPoints, with data/matchup_map.js). Skipped where Chromium is not installed. tests/test_matchup_viewer.py
 checks the values."""
 
 import os
+import re
 
 import matchup_files as made
 import pandas as pd
@@ -12,6 +13,7 @@ from test_app import leftover_dir  # noqa: F401 (autouse)
 from test_matchup_map import profiles, surface
 
 from oceanval.app import App
+from oceanval.matchup_map import PROFILE, SERIES, VALUE
 
 
 @pytest.fixture(scope="module")
@@ -378,6 +380,264 @@ def _temperature_profiles(tab):
         tab.select_option("#mp-layer", "all")
         tab.wait_for_function("(id) => OceanValMap.state().ready && OceanValMap.state().shown !== id", arg=shown["shown"])
         _points(tab)
+
+
+def _tick(tab, *names):
+    """Tick these months only, in the list, which is left open."""
+    if tab.is_hidden("#ov-map-month-list"):
+        tab.click("#ov-map-months")
+    everything = tab.get_by_label("All months")
+    everything.check()
+    everything.uncheck()
+    for name in names:
+        tab.get_by_label(name, exact=True).check()
+
+
+def _click_point(tab, i):
+    """Click the i-th location of those on the point map, by its longitude."""
+    tab.mouse.click(*tab.evaluate("i => OceanValMap.where(i)", i))
+
+
+def _popped_out(tab):
+    tab.wait_for_function("() => { const drawn = OceanValMap.state().drawn; return drawn && drawn.model.length; }")
+    return tab.evaluate("OceanValMap.state().drawn")
+
+
+@pytest.fixture
+def point_map(browser, tmp_path):
+    """Opens the point map of the app on a matchup of the rows of df alone: point_map(df, ...) returns the page. What went
+    wrong in the pages is checked at the end."""
+    opened, problems = [], []
+
+    def show(df, *matchup, width=1400, record=None):
+        folder = str(tmp_path / f"validation{len(opened)}")
+        made.point(folder, df, *matchup)
+        app = App(cwd=folder)
+        app.leftovers_asked = True
+        tab = browser.new_page(viewport={"width": width, "height": 900})
+        opened.append((tab, app))
+        tab.set_default_timeout(20000)
+        tab.on("pageerror", lambda error: problems.append(str(error)))
+        tab.on("console", lambda said: problems.append(said.text) if said.type == "error" else None)
+        if record:
+            tab.add_init_script(record)
+        tab.goto(app.start())
+        _menu(tab)
+        tab.click("#matchups-point")
+        _points(tab)
+        return tab
+
+    yield show
+    for tab, app in opened:
+        tab.close()
+        app.close()
+    assert problems == []
+
+
+def several_months():
+    """A station with profiles in three months (the depths of which partly differ), one sampled once in each of two, and
+    one only in the month left out."""
+    rows = []
+    for year, month, depths, warm in ((2001, 3, (1.0, 10.0), 0.0), (2002, 5, (10.0, 50.0, 90.0), 1.0), (2003, 7, (5.0,), 4.0)):
+        rows += [(-4.0, 50.0, year, month, 1, depth, 10 + warm - depth / 100, 9.0) for depth in depths]
+    rows += [(-2.0, 49.0, 2001, 3, 2, 3.0, 8.0, 8.5), (-2.0, 49.0, 2004, 5, 2, 3.0, 14.0, 12.0)]
+    rows.append((-1.0, 51.0, 2001, 7, 3, 2.0, 7.0, 6.0))
+    return pd.DataFrame(rows, columns=["lon", "lat", "year", "month", "day", "depth", "model", "observation"])
+
+
+def test_several_months_are_put_together(point_map):
+    tab = point_map(several_months())
+    _tick(tab, "March", "May")
+    assert tab.inner_text("#ov-map-months") == "Mar, May"
+    state = _points(tab)
+    df = several_months().query("month in [3, 5]")
+    at = df.groupby("lon")
+    assert state["months"] == [3, 5] and state["locations"] == at.ngroups == 2 and state["kinds"] == [PROFILE, SERIES]
+    assert tab.inner_text("#ov-map-about").startswith(f"2 locations, {len(df)} matchups, 2001 to 2004")
+    bias = (df.model - df.observation).groupby(df.lon).mean()
+    for i, lon in enumerate(bias.index):
+        mine = at.get_group(lon)
+        assert tab.evaluate("i => OceanValMap.about(i, 'bias')", i) == tab.evaluate(
+            "x => OceanValMap.number(x)", float(bias[lon])) + " °C"
+        depths, times = mine.depth.nunique(), len(mine[["year", "month", "day"]].drop_duplicates())
+        assert tab.evaluate("i => OceanValMap.about(i, 'counts')", i) == (
+            f"{depths} depth{'' if depths == 1 else 's'}, {times} time{'' if times == 1 else 's'}")
+    tab.keyboard.press("Escape")
+    # a click has the ticked months' times only
+    _click_point(tab, 0)
+    _popped_out(tab)
+    assert tab.locator("#ov-map-times option").all_inner_texts() == ["1 March 2001", "1 May 2002"]
+
+
+def test_no_month_ticked_is_an_empty_map(point_map):
+    tab = point_map(surface(), "temperature", "ICES", "surface")
+    _tick(tab)
+    assert tab.inner_text("#ov-map-months") == "No months"
+    state = _points(tab)
+    assert state["locations"] == 0 and state["months"] == []
+    assert tab.inner_text("#ov-map-about").startswith("Tick a month to see its matchups")
+    tab.get_by_label("All months").check()
+    state = _points(tab)
+    assert state["locations"] == 2 and state["months"] == [2, 8]
+
+
+def test_a_series_pops_out_and_a_single_value_does_nothing(point_map):
+    tab = point_map(surface(), "temperature", "ICES", "surface")
+    assert _points(tab)["kinds"] == [SERIES, VALUE]
+    assert tab.evaluate("OceanValMap.about(1, 'click')") == "no plot (one value)"
+    _click_point(tab, 1)
+    tab.wait_for_timeout(400)
+    assert tab.is_hidden("#ov-map-dialog") and _points(tab)["drawn"] is None
+    # at once after the last click, which Bokeh takes for a double one
+    _click_point(tab, 0)
+    assert _popped_out(tab)["model"] == [6.0, 0.5]
+    assert tab.inner_text("#ov-map-dialog-when") == "February 2001 to August 2001" and tab.is_hidden("#ov-map-time")
+    tab.click("#ov-map-close")
+    assert tab.is_hidden("#ov-map-dialog")
+    # a double click leaves it open
+    tab.mouse.dblclick(*tab.evaluate("OceanValMap.where(0)"))
+    _popped_out(tab)
+    tab.wait_for_timeout(400)
+    assert tab.is_visible("#ov-map-dialog")
+    # one month of the two has one value there, and nothing to plot
+    tab.keyboard.press("Escape")
+    _tick(tab, "August")
+    assert _points(tab)["kinds"] == [VALUE, VALUE]
+
+
+def test_a_profile_is_stepped_through_its_times(point_map):
+    tab = point_map(profiles())
+    df = profiles().query("lon == -4.2")
+    _click_point(tab, 0)
+    drawn, first = _popped_out(tab), df.query("year == 2001")
+    for column in ("depth", "model", "observation"):
+        assert drawn[column] == pytest.approx(first[column].tolist(), rel=1e-6)
+    assert tab.inner_text("#ov-map-dialog-title") == "Temperature, 50.25°N, 4.2°W" and tab.is_disabled("#ov-map-prev")
+    # the tooltips' words, of the map's first location and the profile's second depth
+    assert [tab.evaluate("what => OceanValMap.about(0, what)", x) for x in ("place", "bias", "counts", "click")] == [
+        "50.25°N, 4.2°W", "0.5967 °C", "3 depths, 3 times", "values against depth"]
+    assert [tab.evaluate("what => OceanValMap.row(1, what)", x) for x in ("depth", "observation", "model")] == [
+        "10 m", "8.8 °C", "9.6 °C"]
+    # by the key and the list, stopping at the last
+    for _ in range(3):
+        tab.keyboard.press("ArrowRight")
+    assert tab.inner_text("#ov-map-count") == "3 of 3" and tab.is_disabled("#ov-map-next")
+    assert _popped_out(tab)["model"] == pytest.approx(df.query("month == 7").model.tolist(), rel=1e-6)
+    tab.select_option("#ov-map-times", "0")
+    assert _popped_out(tab)["model"] == pytest.approx(first.model.tolist(), rel=1e-6)
+    tab.keyboard.press("Escape")
+    # a profile at one time has nowhere to go
+    _click_point(tab, 1)
+    _popped_out(tab)
+    assert tab.is_hidden("#ov-map-time") and tab.is_hidden("#ov-map-next")
+
+
+# the point map's figure, and whether its colour bar is 80% as tall as it, and a kilometre as long up it as across it
+FIGURE = """[...Bokeh.index].find((view) => view.frame && view.model.x_range.name === "mm-x").model"""
+RIGHT = f"""() => {{
+    const figure = {FIGURE}, x = figure.x_range, y = figure.y_range, middle = (y.start + y.end) / 2 * Math.PI / 180;
+    const across = figure.inner_width / (x.end - x.start) / Math.cos(middle), up = figure.inner_height / (y.end - y.start);
+    const bar = figure.document.get_model_by_name("mm-bar");
+    return Math.abs(bar.height - 0.8 * figure.inner_height) <= 1 && Math.abs(across / up - 1) < 0.01;
+}}"""
+
+
+def _longitudes(tab):
+    return tab.evaluate(f"(() => {{ const x = {FIGURE}.x_range; return [x.start, x.end]; }})()")
+
+
+def test_the_point_map_keeps_its_proportions_and_its_zoom_as_the_window_changes(point_map):
+    tab = point_map(surface(), "temperature", "ICES", "surface")
+    tab.wait_for_function(RIGHT)
+    tab.set_viewport_size({"width": 1000, "height": 700})
+    tab.wait_for_timeout(300)
+    tab.wait_for_function(RIGHT)
+    # all of the locations still
+    west, east = _longitudes(tab)
+    assert west < -4 and east > 2
+    # zoomed in with the wheel, and the window changed again: still zoomed in
+    tab.mouse.move(*tab.evaluate("OceanValMap.where(1)"))
+    tab.mouse.wheel(0, -400)
+    tab.wait_for_function(f"width => {{ const x = {FIGURE}.x_range; return x.end - x.start < 0.9 * width; }}", arg=east - west)
+    zoomed = _longitudes(tab)
+    tab.set_viewport_size({"width": 1300, "height": 800})
+    tab.wait_for_timeout(300)
+    tab.wait_for_function(RIGHT)
+    assert _longitudes(tab) == pytest.approx(zoomed)
+    # the map's own tool goes back to all of it, and the line above the map follows
+    tab.locator('.ov-map-figure [title="Reset"]').click()
+    tab.wait_for_function("() => document.getElementById('ov-map-about').textContent.startsWith('2 locations')")
+
+
+# keeps every text drawn on a canvas, with how far across the canvas it is
+RECORD = """(() => {
+    window.written = [];
+    const draw = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y) {
+        const at = this.getTransform();
+        window.written.push([text, (at.a * x + at.c * y + at.e) / window.devicePixelRatio]);
+        return draw.apply(this, arguments);
+    };
+})();"""
+
+
+def test_what_is_written_round_a_map_of_the_world(point_map):
+    """In a window wider than a map of the world: no longitude or latitude beyond it, and right of the map only the colour
+    bar's numbers and title."""
+    tab = point_map(pd.DataFrame({
+        "lon": [-179.0, -30.0, 60.0, 179.0], "lat": [-70.0, 20.0, 0.0, 80.0], "month": 6,
+        "model": [1.0, 2.0, 3.0, 4.0], "observation": [2.0, 2.0, 2.5, 3.0],
+    }), "nitrate", "GLODAPv3", "surface", "mmol/m3", width=2380, record=RECORD)
+    tab.wait_for_function(RIGHT)
+    # drawn once more, now that everything has its place
+    tab.evaluate("window.written = []")
+    tab.set_viewport_size({"width": 2400, "height": 900})
+    tab.wait_for_function("window.written.length > 0")
+    tab.wait_for_timeout(300)
+    tab.wait_for_function(RIGHT)
+    west, east = _longitudes(tab)
+    assert west < -180 and east > 180
+    end = tab.evaluate(f"""() => {{
+        const figure = {FIGURE}, x = figure.x_range, lon = figure.document.get_model_by_name("mm-locations").data.lon[0];
+        return OceanValMap.where(0)[0] - document.getElementById("ov-map-figure").getBoundingClientRect().left
+            + (x.end - lon) / (x.end - x.start) * figure.inner_width; }}""")
+    written = tab.evaluate("window.written")
+    right = {text for text, across in written if across > end}
+    assert "Model bias (mmol m⁻³)" in right
+    numbers = [float(text.replace("−", "-")) for text in right - {"Model bias (mmol m⁻³)"}]
+    # the biases are -1 to 1: no latitudes, which Safari shows even at a text size of 0
+    assert len(numbers) > 2 and max(map(abs, numbers)) <= 1.5
+    labels = [re.fullmatch(r"([\d.]+)°([NSEW]?)", text) for text, _ in written if "°" in text]
+    assert {"100°W", "0°", "100°E"} <= {x.group(0) for x in labels}
+    for label in labels:
+        assert float(label.group(1)) <= (90 if label.group(2) in ("N", "S") else 180), label.group(0)
+
+
+def test_the_point_maps_tools_are_under_it_at_its_left(point_map):
+    tab = point_map(surface(), "temperature", "ICES", "surface")
+    tab.wait_for_function(RIGHT)
+    tab.wait_for_timeout(300)
+    found = tab.evaluate("""() => {
+        const buttons = [];
+        const walk = (root) => root.querySelectorAll("*").forEach((node) => {
+            if (node.classList.contains("bk-tool-icon")) {
+                const box = node.getRootNode().host.getBoundingClientRect();
+                buttons.push({left: box.left, top: box.top, width: box.width, height: box.height, bottom: box.bottom});
+            }
+            if (node.shadowRoot) walk(node.shadowRoot);
+        });
+        walk(document.getElementById("ov-map-figure"));
+        const view = [...Bokeh.index].find((view) => view.frame && view.model.x_range.name === "mm-x");
+        const box = view.el.getBoundingClientRect();
+        return {buttons, left: box.left + view.frame.bbox.left, under: box.top + view.frame.bbox.bottom,
+                bottom: document.getElementById("ov-map-figure").getBoundingClientRect().bottom};
+    }""")
+    buttons = found["buttons"]
+    assert len(buttons) == 6 and {(round(x["width"]), round(x["height"])) for x in buttons} == {(48, 48)}
+    # from the left of the map, clear of the longitudes under it, and inside the figure
+    assert min(x["left"] for x in buttons) == pytest.approx(found["left"], abs=2)
+    assert min(x["top"] for x in buttons) >= found["under"] + 30
+    assert max(x["bottom"] for x in buttons) <= found["bottom"] + 1
 
 
 def _show_area(tab, west, east, south, north):

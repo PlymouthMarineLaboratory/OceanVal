@@ -1,10 +1,9 @@
-"""The validation report's "Map of point matchups" page: one page, for every
-variable and source of point observations, with an interactive map of where
-the model and the observations were matched up.
+"""The OceanVal window's map of point matchups: where the model and the
+observations of an existing validation were matched up (oceanval.matchup_viewer),
+one variable and source at a time.
 
-A row of buttons picks the matchup shown. Its locations are coloured by their
-mean bias (model minus observation), and a click on one plots what was matched
-there (the user's choices, 2026-12-26):
+The locations are coloured by their mean bias (model minus observation), and a
+click on one plots what was matched there (the user's choices, 2026-12-26):
 
     PROFILE  some time has two or more depths: a pop-out of the model and the
              observations against depth, with arrows (and the left and right
@@ -16,7 +15,7 @@ there (the user's choices, 2026-12-26):
 
 If the matchup has more than one calendar month, a drop-down at the top has a
 tick box for each, and one for all of them, as it starts (the user's wishes,
-2026-12-26 and 2026-12-27); each matchup keeps its own ticks. The map then has
+2026-12-26 and 2026-12-27). The map then has
 the locations matched up in the ticked months, of whichever year, coloured by
 their bias over those months, and a click shows their times only. The line above
 the map counts what is in the area it shows, as it is zoomed and moved. The colours
@@ -27,48 +26,34 @@ the script puts those ticked together.
 A location is a longitude and latitude rounded to PLACES decimals (about 11 m),
 so that the noise of the last digits does not split a station.
 
-The page is written straight from the matchups' csv files, with no notebook, so
-the PDF and Word reports, which are made from the notebooks, do not have it. It
-is drawn by Bokeh, whose scripts are copied beside it, so it needs no network.
-A page opened from disk cannot fetch a file, but can load a script, so the data
-are scripts too, in DATA_FOLDER: one for each matchup (its map, and what there
-is at each location) and its rows in files of ROWS_MOST or so, each loaded only
-once it is needed. A page of a million rows opens as quickly as a small one.
+The data are written straight from a matchup's csv file, as scripts that the
+page loads (write_matchup): one for the matchup (its map, drawn by Bokeh, and
+what there is at each location) and its rows in files of ROWS_MOST or so, each
+loaded only once it is needed. A matchup of a million rows opens as quickly as a
+small one. data/matchup_map.js is the page's script, and its boxes and style are
+in data/oceanval_app.html.
 
 A stratification matchup is of measures, not depths: its pop-out shows the
 temperature of the cast, from the profiles kept beside the matchup, with the
 measures under it, and its map is of the bias of the surface minus bottom
 temperature.
 
-The oceanval window has the same map of the observations its data store holds, with no model
-(write_observations; see oceanval.store_viewer): the points are then coloured by the mean of their values, and the
-pop-out has one line.
+The same map shows the observations the data store holds, with no model
+(write_observations; see oceanval.store_viewer): the points are then coloured by
+the mean of their values, and the pop-out has one line.
 
-validate() saves which matchups are in the report as CONFIG in the report's
-folder (save_config); the report's builder, which rebuild() uses too, writes the
-page if that is there (write). data/matchup_map.js is the page's script and
-data/matchup_map.css its style.
+Validation reports had a page with this map until 2026-12-27, when the window's
+made it redundant (the user's decision).
 """
 
 import base64
-import html
 import importlib.resources
 import json
 import os
-import shutil
 from collections import namedtuple
 
 import numpy as np
 import pandas as pd
-
-# in the report's folder: the matchups in the report, and its limits
-CONFIG = "matchup_map.json"
-# beside the report's pages: the page, and the folder of its data
-PAGE = "matchup_map.html"
-DATA_FOLDER = "matchup_map_data"
-TITLE = "Map of point matchups"
-# the heading the sidebar has it under, after Summaries (the user's wish, 2026-12-26)
-SECTION = "Interactive maps"
 
 TIME_COLUMNS = ("year", "month", "day")
 VALUES = ("model", "observation")
@@ -86,7 +71,7 @@ MONTH_NAMES = (
     "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
     "November", "December",
 )
-# the font of the text of the report's other pages (nbconvert's --jp-content-font-family), for the page and its figures
+# the font of the figures' text, which is that of the report's pages (nbconvert's --jp-content-font-family)
 FONT = "system-ui, -apple-system, blinkmacsystemfont, 'Segoe UI', helvetica, arial, sans-serif"
 SEA, SHORE, GRID = "#f2f6f8", "#b4bcc1", "#e2e8eb"
 # a location with no bias to show (a cast with no surface minus bottom temperature)
@@ -111,26 +96,8 @@ ALL_MONTHS = 0
 Prepared = namedtuple("Prepared", ["locations", "times", "rows", "axis", "has_depth"])
 
 
-# ---- the matchups in the report ----
-
-
-def save_config(book_dir, matchups, lon_lim=None, lat_lim=None):
-    """Save which point matchups the report in book_dir has: matchups are
-    dicts of path (the matchup's csv), variable, source and layer. Nothing is
-    saved, and the report has no map, if there are none."""
-    if not matchups:
-        return
-    config = {
-        "matchups": [{key: str(m[key]) for key in ("path", "variable", "source", "layer")} for m in matchups],
-        "lon_lim": None if lon_lim is None else [float(x) for x in lon_lim],
-        "lat_lim": None if lat_lim is None else [float(x) for x in lat_lim],
-    }
-    with open(os.path.join(book_dir, CONFIG), "w") as file:
-        json.dump(config, file, indent=1)
-
-
 def _within(df, lon_lim, lat_lim):
-    """The rows of df in the report's limits, as the matchups' own pages take them."""
+    """The rows of df within the longitudes and latitudes ([low, high], both of which are in it; None for no limits)."""
     if lon_lim is not None:
         df = df[(df.lon >= lon_lim[0]) & (df.lon <= lon_lim[1])]
     if lat_lim is not None:
@@ -502,10 +469,6 @@ def map_figure(locations, mapper, bar_title, coloured="Mean bias", counted="Matc
         "lon", "lat", source=source, size=_point_size(len(locations)), fill_color={"field": "bias", "transform": mapper},
         line_color="#203047", line_width=0.7, line_alpha=0.65, name="mm-points",
     )
-    # the location clicked
-    picked = ColumnDataSource({"lon": [], "lat": []}, name="mm-picked")
-    plot.scatter("lon", "lat", source=picked, size=_point_size(len(locations)) + 9, fill_color=None, line_color="#0b0b0b",
-                 line_width=2.5)
     plot.add_tools(_hover(
         [points], [("lon", "Location", "place"), ("bias", coloured, "bias"), ("depths", counted, "counts"),
                    ("kind", "Click for", "click")],
@@ -646,12 +609,12 @@ def _with_units(text, units):
     return f"{text} ({units})" if units else text
 
 
-def _stratification(path, lon_lim, lat_lim):
+def _stratification(path):
     """The stratification matchup path (its csv, of measures): the temperature of its casts, as the matched table of a
     variable; and its measures, by location and time."""
     from oceanval import strat_match
 
-    measures = _within(pd.read_csv(path), lon_lim, lat_lim)
+    measures = pd.read_csv(path)
     profiles = pd.read_csv(strat_match.profile_path(path))
     keys = ["lon", "lat"] + [x for x in TIME_COLUMNS if x in measures.columns]
     # only the casts that could be compared
@@ -684,9 +647,9 @@ def _measures_of(prepared, measures):
     return bias, found
 
 
-def write_matchup(folder, number, matchup, lon_lim=None, lat_lim=None, most=ROWS_MOST, depths=None):
-    """Write the data of one matchup (as save_config takes it) in folder, its files named for number, and return what
-    the page's button of it needs (its id, label, source and layer), or None if nothing of it is in the limits.
+def write_matchup(folder, number, matchup, most=ROWS_MOST, depths=None):
+    """Write the data of one matchup (a dict of path, its csv, variable, source and layer) in folder, its files named for
+    number, and return its id, label, source and layer, or None if there is nothing of it to show.
 
     depths: the two the map is of (between_depths), for a matchup with depths: it is then of the casts with a value
     between them, coloured by their mean bias there, and a click still plots every depth."""
@@ -694,10 +657,10 @@ def write_matchup(folder, number, matchup, lon_lim=None, lat_lim=None, most=ROWS
     measures = bias = None
     stratified = variable == "stratification"
     if stratified:
-        df, table = _stratification(path, lon_lim, lat_lim)
+        df, table = _stratification(path)
     else:
         df = pd.read_csv(path)
-    df = around = _within(df, lon_lim, lat_lim)
+    around = df
     if depths is not None:
         around = df.dropna(subset=["lon", "lat", *VALUES])
         df = _casts_between(df, depths)
@@ -833,97 +796,8 @@ def _write(folder, number, prepared, seen, drawn, label, words, daily, measures,
     return key
 
 
-# ---- the page ----
+# ---- the script ----
 
 
 def _data_file(name):
     return importlib.resources.files("oceanval").joinpath(f"data/{name}").read_text(encoding="utf-8")
-
-
-def _labelled(entries):
-    """The buttons' words: the variable and its source, and the layer where that is not enough."""
-    names = [f"{x['label']} ({x['source']})" for x in entries]
-    layers = {"all": "all depths"}
-    return [
-        f"{x['label']} ({x['source']}, {layers.get(x['layer'], x['layer'])})" if names.count(name) > 1 else name
-        for x, name in zip(entries, names)
-    ]
-
-
-def page(entries):
-    """The page of the matchups entries (as write_matchup returns them), to which the report adds its navigation."""
-    from oceanval import report_gallery
-
-    buttons = "".join(
-        f'<button type="button" class="ov-map-pick" data-id="{x["id"]}" aria-pressed="false">{html.escape(label)}</button>'
-        for x, label in zip(entries, _labelled(entries))
-    )
-    chevron = (
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" '
-        'stroke-linejoin="round" aria-hidden="true"><path d="{}"/></svg>'
-    )
-    return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>{TITLE}</title>
-{report_gallery.style()}<style>:root{{--ov-map-font:{FONT}}}{_data_file("matchup_map.css")}</style>
-<script src="{DATA_FOLDER}/bokeh.min.js"></script><script src="{DATA_FOLDER}/bokeh-gl.min.js"></script>
-</head><body><main class="ov-map-page" data-folder="{DATA_FOLDER}">
-<h1>{TITLE}</h1>
-<p class="ov-map-lede">Each point is a location where the model and point observations were matched up, coloured by the mean model bias
-(model minus observation). Click a point with more than one depth or time to plot its values.</p>
-<div class="ov-map-picks" role="group" aria-label="Variable and source">{buttons}</div>
-<div class="ov-map-month" id="ov-map-month" hidden>Month <button type="button" id="ov-map-months" aria-expanded="false" aria-controls="ov-map-month-list"></button>
-<div class="ov-map-month__list" id="ov-map-month-list" role="group" aria-label="Months" hidden></div></div>
-<p class="ov-map-about" id="ov-map-about" aria-live="polite"></p>
-<div class="ov-map-box" id="ov-map-box" tabindex="-1"><div class="ov-map-figure" id="ov-map-figure"></div>
-<div class="ov-map-busy" id="ov-map-busy" role="status"><span class="ov-map-spinner"></span><span id="ov-map-busy-text">Reading the matchups</span></div></div>
-</main>
-<div class="ov-dialog" id="ov-map-dialog" role="dialog" aria-modal="true" aria-labelledby="ov-map-dialog-title" hidden>
-<button type="button" class="ov-dialog__nav ov-dialog__nav--prev" id="ov-map-prev" aria-label="Previous time" title="Previous time (←)">{chevron.format("M15 5l-7 7 7 7")}</button>
-<div class="ov-dialog__card"><div class="ov-dialog__head"><div class="ov-dialog__heading"><h2 id="ov-map-dialog-title"></h2>
-<p class="ov-dialog__section" id="ov-map-dialog-when"></p></div>
-<label class="ov-map-time" id="ov-map-time">Time <select id="ov-map-times"></select></label>
-<span class="ov-dialog__count" id="ov-map-count"></span>
-<button type="button" class="ov-dialog__close" id="ov-map-close" aria-label="Close">×</button></div>
-<div class="ov-dialog__body"><div class="ov-map-plot" id="ov-map-plot"></div><div id="ov-map-measures"></div></div></div>
-<button type="button" class="ov-dialog__nav ov-dialog__nav--next" id="ov-map-next" aria-label="Next time" title="Next time (→)">{chevron.format("M9 5l7 7-7 7")}</button>
-</div>
-<script>{_data_file("matchup_map.js")}</script>
-</body></html>
-"""
-
-
-def write(book_dir, pages_dir):
-    """Write the page of the report in book_dir, and its data, in pages_dir, the folder of the report's pages. Returns
-    the page's path, or None if the report has no point matchups (it has no CONFIG, or none is there to be read)."""
-    from oceanval.viewer_app import bokeh_js
-
-    config_path = os.path.join(book_dir, CONFIG)
-    if not os.path.exists(config_path):
-        return None
-    with open(config_path) as file:
-        config = json.load(file)
-    folder = os.path.join(pages_dir, DATA_FOLDER)
-    # an earlier build's
-    if os.path.exists(folder):
-        shutil.rmtree(folder)
-    os.makedirs(folder)
-    matchups = sorted(config["matchups"], key=lambda m: (m["variable"].lower(), m["source"].lower(), m["layer"]))
-    entries = []
-    for number, matchup in enumerate(matchups, 1):
-        if not os.path.exists(matchup["path"]):
-            continue
-        entry = write_matchup(folder, number, matchup, config["lon_lim"], config["lat_lim"])
-        if entry is not None:
-            entries.append(entry)
-    path = os.path.join(pages_dir, PAGE)
-    if not entries:
-        shutil.rmtree(folder)
-        if os.path.exists(path):
-            os.remove(path)
-        return None
-    script = bokeh_js()
-    for name in ("bokeh.min.js", "bokeh-gl.min.js"):
-        shutil.copyfile(os.path.join(os.path.dirname(script), name), os.path.join(folder, name))
-    with open(path, "w", encoding="utf-8") as file:
-        file.write(page(entries))
-    return path

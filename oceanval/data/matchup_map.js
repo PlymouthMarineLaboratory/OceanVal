@@ -1,10 +1,10 @@
-/* The script of the report's "Map of point matchups" page (oceanval/matchup_map.py, which writes the data it reads).
+/* The script of the OceanVal window's map of point matchups (oceanval/matchup_map.py writes the data it reads; the map's
+boxes and style are in oceanval_app.html).
 
-The data come as scripts, as a page opened from disk cannot fetch a file: each calls OceanValMap.index (a matchup: its
-map, and what there is at each location, over all months and in each, which combine puts together for those ticked) or OceanValMap.rows (the rows of some of its
+The data come as scripts: each calls OceanValMap.index (a matchup: its map, and what there is at each location, over all months and in each, which combine puts together for those ticked) or OceanValMap.rows (the rows of some of its
 locations). They are loaded once, when first needed.
 
-The OceanVal window has maps of observations alone too, whose index is "alone": they have no model, and the "bias" of a
+The data store's maps are of observations alone, whose index is "alone": they have no model, and the "bias" of a
 location is the mean of its values. */
 window.OceanValMap = (function () {
   "use strict";
@@ -21,19 +21,10 @@ window.OceanValMap = (function () {
 
   function $(id) { return document.getElementById(id); }
 
-  // Where a data file is, what is said if it cannot be read, what the window shows under the map (in pixels), and what is
-  // told of the pop-out opening and closing. These are the report's; the OceanVal window, which has the map in a page of
-  // its own (oceanval_app.html), gives others with setup
-  var settings = {
-    // whether the location clicked has a ring round it
-    ring: true,
-    source: function (name) { return folder() + "/" + name + ".js"; },
-    problem: function () { return "The data of this map could not be read. The folder " + folder() + " must be beside this page."; },
-    // what is said while a map is read
-    reading: "Reading the matchups",
-    clear: 110, opened: function () {}, closed: function () {},
-  };
-  function folder() { return document.querySelector(".ov-map-page").dataset.folder; }
+  // What the page gives with setup, before anything is picked: source (where a data file is), problem (what is said if it
+  // cannot be read), reading (what is said while a map is read), clear (the room left under the map, in pixels), and opened
+  // and closed (told of the pop-out opening and closing)
+  var settings = {};
   function setup(given) { Object.assign(settings, given); }
 
   // ---- reading the data ----
@@ -276,11 +267,6 @@ window.OceanValMap = (function () {
       lon: lon, lat: lat, bias: Array.from(seen.bias), depths: Array.from(seen.depths), kind: Array.from(seen.kind),
     };
     recount();
-    unpick();
-  }
-
-  function unpick() {
-    if (map) model(map, "mm-picked").data = { lon: [], lat: [] };
   }
 
   // the tick boxes: one for all the months, and one for each there is
@@ -365,8 +351,8 @@ window.OceanValMap = (function () {
     return zoomed(x, y) ? [x.start, x.end, y.start, y.end] : null;
   }
 
-  // The map's box is as tall as its distances need, but never more than the window shows with the report's
-  // wordmark clear of it under it (settings.clear). BESIDE and BELOW are what the axes, the colour bar and the tools take
+  // The map's box is as tall as its distances need, but never more than the window shows with some room under it
+  // (settings.clear). BESIDE and BELOW are what the axes, the colour bar and the tools take
   // of it.
   var BESIDE = 140, BELOW = 106;
   function size(data) {
@@ -379,9 +365,6 @@ window.OceanValMap = (function () {
   // to be given, of the map's "scales" (a map of observations alone)
   async function pick(id, given, shows, choose) {
     var turn = ++asked;
-    document.querySelectorAll(".ov-map-pick").forEach(function (button) {
-      button.setAttribute("aria-pressed", String(button.dataset.id === id));
-    });
     busy(settings.reading);
     try {
       await load(id);
@@ -474,7 +457,6 @@ window.OceanValMap = (function () {
     var id = shown, month = months[id], data = indexes[id], seen = view(), location = seen.location[i], turn = asked;
     // one depth and one time: there is nothing to plot
     if (seen.kind[i] === VALUE) return;
-    if (settings.ring) model(map, "mm-picked").data = { lon: [data.lon[location]], lat: [data.lat[location]] };
     var name = id + "_" + String(data.file[location]).padStart(4, "0");
     if (!files[id + "_" + data.file[location]]) {
       busy("Reading its values");
@@ -649,9 +631,6 @@ window.OceanValMap = (function () {
   }
 
   function start() {
-    document.querySelectorAll(".ov-map-pick").forEach(function (button) {
-      button.addEventListener("click", function () { if (button.dataset.id !== shown || !map) pick(button.dataset.id); });
-    });
     window.addEventListener("resize", function () { if (map) size(indexes[shown]); });
     $("ov-map-months").addEventListener("click", function () { openMonths($("ov-map-month-list").hidden); });
     $("ov-map-month-list").addEventListener("change", function (event) { ticked(event.target); });
@@ -681,8 +660,6 @@ window.OceanValMap = (function () {
       event.preventDefault();
       step(event.key === "ArrowLeft" ? -1 : 1);
     });
-    var first = document.querySelector(".ov-map-pick");
-    if (first) pick(first.dataset.id);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);

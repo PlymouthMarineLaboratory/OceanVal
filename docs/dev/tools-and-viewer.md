@@ -179,9 +179,21 @@ Mixin `MatchupSteps` of `App`.
 - **One scale for all times** (`GriddedMatchup.scale`) is of every time, or of `SCALE_TIMES` evenly spaced ones when there are more.
 - **A click** is `viewer_point.Points`/`CellData` for each of the two, drawn on one figure by `viewer_point_plots.draw_pair` in the report's colours (`plotnine_figures.LINES`). The pop-out is the viewer's (`#spot-dialog`),
   asked for at `spot.panel.pointPath`. A click on the difference map (`of=difference`) has one plot, the bias over time (`draw_bias`: `series`, or `seasonal` for a climatology), never logarithmic.
-- **Point**: `matchup_map.write_matchup` writes the matchup's scripts to a temporary folder, removed when the page is left, and `data/matchup_map.js`, the report's own script, draws them. A matchup is given
+- **Point**: `matchup_map.write_matchup` writes the matchup's scripts to a temporary folder, removed when the page is left, and `data/matchup_map.js` draws them. (The validation report had a page with this map, removed 2026-12-27, as this one made it redundant.) A matchup is given
   a new name each time (`m01`, `m02`...), as the page keeps the data it has loaded by name. Only the names written are served (`/api/matchup/points/file`).
-- **Save matchups** (the app only: the report's page is opened from disk): `OceanValMap.selection` gives the ticked months and the longitudes and latitudes the map
+  - **The data are scripts**: `m01.js` (the Bokeh figures as `json_item`, and what there is at each location) calls `OceanValMap.index`, and `m01_0000.js`... (its rows, `ROWS_MOST` a file, a location
+    never in two) call `OceanValMap.rows`. Each is loaded when first needed. Arrays are base64 of little-endian numbers (`packed`; `unpack` in the script).
+  - **What a click shows** is worked out in Python (`_view`): `PROFILE` (some time has two or more depths), `SERIES` (several times, never more than one depth at once) or `VALUE` (nothing to plot: a click
+    does nothing). A location is lon/lat to `PLACES` (4) decimals.
+  - **Months**: `views` gives that for all months and, if there is more than one, for each **calendar** month, whatever the year. The colour scale (`bias_span`) is one for all of them. Too many sets can be
+    ticked to work out in Python, so `combine` in the script puts the ticked months' views together: the bias weighted by `n` (the values it is the mean of, not the rows: a cast can have none), times and rows
+    summed (a time is of one month), depths as the union of each month's `levels`. The line above the map is written from `rows`, `first` and `last` (each location's years) and `where`, and counts only the
+    locations in the area the map shows (`inView`, at each change of its ranges, once a frame). The page carries the last ticks to the next matchup (the `ov-months` event).
+  - **Stratification** has measures, not depths: the pop-out is the cast's temperature from `_profiles.csv.gz`, with its measures in a table, and the map is the bias of `dt`.
+  - **Bokeh**: it takes a colour bar's height in pixels only, so the script sets it to 80% of the frame, and the bar's title is the label of an axis with no ticks, as Bokeh's own is on top (never hide an axis's
+    numbers with a text size of 0: Safari ignores it and draws them at 10px). The map's axes write nothing past 180° or 90° (`OceanValMap.tick`), which a wide window shows. Bokeh takes two clicks in 0.3 s for
+    a double one wherever they are, so the map listens for both `Tap` and `DoubleTap`. `OceanValMap.where` and `state` are for the tests.
+- **Save matchups** (point): `OceanValMap.selection` gives the ticked months and the longitudes and latitudes the map
   shows, and `/api/matchup/points/save` writes the csv's rows within them (`matchup_map.selected`, which compares the rounded coordinates the map draws). The name is
   asked by the folder browser in a save mode (`DESCRIBE["save-matchups"]`, `save`), which starts in the directory `oceanval` was run from with no name. `.csv` is added, a
   file there is only written over once ticked, and nothing is written inside an `oceanval_matchups` folder.

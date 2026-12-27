@@ -10,8 +10,8 @@ asks which directory it was made in and has a tile for each kind of matchup:
                         and of the observations at one time and depth, on one
                         colour scale, their difference, and a click's plots of
                         the two together
-    "matchup_points"    a point matchup: the map of the report's Map of point
-                        matchups page (oceanval.matchup_map), whose data are
+    "matchup_points"    a point matchup: the map of where it was matched up
+                        (oceanval.matchup_map), whose data are
                         written to a temporary folder as they are asked for
 
 Nothing is saved but those, which go when the page is left. The gridded matchups
