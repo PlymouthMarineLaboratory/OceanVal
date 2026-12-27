@@ -104,6 +104,7 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   and CDO 2.6 are fine): files xarray wrote have one. Ask for `surface.finite_missing(ds)` (`setmissval,1e20`)
   just before each of those operators (`analysis._pick_level`/`_reduce_column`, `matchall`, `gridded`, `surface`'s probe) - a new `topvalue`/`bottom`/
   `vertical_mean` must do so too (nctoolkit's `open_fvcom` writes a finite fill, 1e20). `TestTheBottomOfANaNFilledFile` checks it.
+  **It breaks CDO 2.4.1's `runmean` too** (all missing, even with no cell missing; CDO 2.5 is fine): `analysis_transects.annual_means` asks for it before `rolling_mean`.
   **It breaks CDO 2.4.1's regridding too** (`remapbil`, `remapnn`: nothing at all from a field with missing cells; CDO 2.5 is fine):
   `sim_unify._regrid` asks for it before `to_latlon`/`regrid` (FVCOM output put on a grid by OceanVal has a NaN missing value),
   as `sim_fvcom` does; `tests/test_sim_unify.py::TestBox::test_a_missing_value_of_nan_regrids_as_a_finite_one_does` checks it (2026-12-23).

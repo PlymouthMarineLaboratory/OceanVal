@@ -35,7 +35,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from oceanval import domain_mask, sim_unify, transects
+from oceanval import domain_mask, sim_unify, surface, transects
 from oceanval.analysis import (
     SURFACE, Z_LEVEL, _say, _time_dim, _year, monthly_means_of, thickness_data, thickness_is_z_up,
 )
@@ -338,6 +338,8 @@ def annual_means(extracted, key, line, times, spec, per_year, vertical=False):
     ds.subset(years=years)
     ds.tmean("year")
     if window > 1:
+        # CDO 2.4.1's runmean finds nothing where the missing value is NaN
+        surface.finite_missing(ds)
         ds.rolling_mean(window)
     ds.run()
     out_years = [time.year for time in ds.times]
