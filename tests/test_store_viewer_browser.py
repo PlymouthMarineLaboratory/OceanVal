@@ -442,6 +442,41 @@ def test_the_observations_selected_are_saved(page, tmp_path):
     assert len(saved) == 16
 
 
+def _years(tab):
+    return tab.input_value("#mp-year-from"), tab.input_value("#mp-year-to")
+
+
+def _until_drawn_of(tab, locations):
+    tab.wait_for_function(f"() => ({MAP_READY})() && OceanValMap.state().locations === {locations}")
+
+
+def test_the_years_are_chosen(page, tmp_path):
+    tab, _ = page
+    _points(tab, "nitrate", "glodapv3")
+    assert tab.is_visible("#mp-c-years") and _years(tab) == ("2001", "2003")
+    assert tab.locator("#mp-year-from option").all_text_contents() == ["2001", "2002", "2003"]
+    rows = made.glodapv3_rows()
+    tab.select_option("#mp-year-to", "2001")
+    _until_drawn_of(tab, len(rows[rows.year == 2001].groupby(["lon", "lat"])))
+    assert _years(tab) == ("2001", "2001")
+    # a From after the To takes the To with it
+    tab.select_option("#mp-year-from", "2002")
+    _until_drawn_of(tab, len(rows[rows.year == 2002].groupby(["lon", "lat"])))
+    assert _years(tab) == ("2002", "2002")
+    # and those are what is saved
+    _save_window(tab)
+    tab.fill("#picker-name", "mine")
+    tab.wait_for_function("() => !document.getElementById('picker-choose').disabled")
+    tab.click("#picker-choose")
+    tab.wait_for_selector("#picker", state="hidden")
+    assert set(pd.read_csv(tmp_path / "mine.csv").year) == {2002}
+    # another dataset starts with all of its own
+    _points(tab, "temperature", "ices")
+    assert _years(tab) == ("1999", "2001")
+    _points(tab, "nitrate", "glodapv3")
+    assert _years(tab) == ("2001", "2003")
+
+
 def test_a_validations_pages_are_as_they_were_after_the_stores(browser, store, tmp_path):
     """The two share their pages: one is not left with the other's words."""
     import matchup_files

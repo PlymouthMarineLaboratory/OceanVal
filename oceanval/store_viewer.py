@@ -34,7 +34,7 @@ import numpy as np
 from oceanval import data_store, figure_labels, skill, store_expand, store_view, viewer_catalogue, viewer_point
 from oceanval.matchup_viewer import (
     KINDS, MONTHS, NOTHING, SAME_PLACE, SCALE_TIMES, answer, answered_of, cell_clicked, depths_asked, limits, no_scale,
-    time_words,
+    time_words, years_asked,
 )
 from oceanval.netcdf_lock import LOCK
 from oceanval.viewer_linked import _ends, _number
@@ -752,7 +752,8 @@ class StoreSteps:
 
     def store_points(self, query):
         """Write the data of a point dataset's map, if they are not written, as matchup_points. Asked for no depths, it is
-        of ALL_DEPTHS."""
+        of ALL_DEPTHS, and asked for no years, of all of them. "all_years" are the years there are to choose from, none
+        where the observations have no year, and "years" the first and last of those mapped."""
         from oceanval import matchup_map
 
         def written():
@@ -760,14 +761,18 @@ class StoreSteps:
             with self._store_opening:
                 row, name, df = self._store_observations(query.get("key", ""))
             depths = (asked or ALL_DEPTHS) if "depth" in df.columns else None
+            there = matchup_map.years_of(df)
+            years = (years_asked(query.get("years")) or (there[0], there[-1])) if there else None
+            mapped = matchup_map.between_years(df, years)
             words = {
                 "title": row["variable"], "name": figure_labels.name(row["name"]), "units": units_of(row), "source": row["dataset"],
                 "log": skill.is_log(row["name"]), "depths": depths,
             }
-            return self._points_reply(
-                name, depths, lambda folder, number: matchup_map.write_observations(folder, number, df, **words),
-                "observations", "There are no observations of this dataset in the data store.",
+            reply = self._points_reply(
+                (name, years), depths, lambda folder, number: matchup_map.write_observations(folder, number, mapped, **words),
+                f"observations{matchup_map.year_words(matchup_map.narrowed(years, there))}", "There are no observations of this dataset in the data store.",
             )
+            return {**reply, "years": years, "all_years": there}
 
         return answer(written)
 

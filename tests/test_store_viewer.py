@@ -411,7 +411,8 @@ def test_values_that_are_never_above_0_have_no_logarithmic_scale(points, monkeyp
 
 def test_depths_with_nothing_at_them_are_said_and_can_be_changed(points):
     reply = points.store_points({"key": GLODAPV3, "depths": "[20, 30]"})
-    assert reply == {"ok": False, "error": "There are no observations between 20 and 30 m.", "depths": (20, 30)}
+    assert reply == {"ok": False, "error": "There are no observations between 20 and 30 m.", "depths": (20, 30),
+                     "years": (2001, 2003), "all_years": [2001, 2002, 2003]}
 
 
 @pytest.mark.parametrize("depths", ["[5, 1]", "[-1, 5]", '["a", 5]', "[1]", "x", "3", "[NaN, 5]", "[0, Infinity]"])
@@ -453,6 +454,55 @@ def test_nothing_is_saved_in_the_store(points, store):
         "directory": data_store.root(str(store)), "name": "mine",
     })
     assert not reply["ok"] and "outside the data store" in reply["error"] and files(store) == before
+
+
+@pytest.mark.parametrize("first, last", [(2001, 2001), (2002, 2003), (2001, 2003)])
+def test_the_map_is_of_the_years_asked_for(points, first, last):
+    reply = ask(points, "store_points", key=GLODAPV3, years=json.dumps([first, last]))
+    assert tuple(reply["years"]) == (first, last) and reply["all_years"] == [2001, 2002, 2003]
+    rows = made.glodapv3_rows()
+    rows = rows[rows.year.between(first, last)].groupby(["lon", "lat"]).observation.agg(["mean", "size"])
+    got = seen(index_of(points, reply))
+    assert set(got) == set(rows.index)
+    for place, (value, n) in got.items():
+        assert value == pytest.approx(rows.loc[place, "mean"], rel=1e-5) and n == rows.loc[place, "size"]
+
+
+def test_the_map_starts_with_every_year(points):
+    reply = ask(points, "store_points", key=GLODAPV3)
+    assert tuple(reply["years"]) == (2001, 2003) and reply["all_years"] == [2001, 2002, 2003]
+
+
+def test_observations_with_no_year_have_no_choice_of_them(points, monkeypatch):
+    rows = made.nsbs_rows().drop(columns="year")
+    monkeypatch.setattr(store_viewer, "stored_points", lambda *_: rows)
+    reply = ask(points, "store_points", key="macrobenthos/nsbs", years="[1990, 1991]")
+    assert reply["years"] is None and reply["all_years"] == [] and len(seen(index_of(points, reply))) == 3
+
+
+def test_nothing_at_the_depths_in_the_years_names_both(points):
+    reply = points.store_points({"key": GLODAPV3, "depths": "[20, 30]", "years": "[2001, 2002]"})
+    assert reply["error"] == "There are no observations in 2001 to 2002 between 20 and 30 m."
+    assert reply["all_years"] == [2001, 2002, 2003] and tuple(reply["years"]) == (2001, 2002)
+
+
+@pytest.mark.parametrize("years", ["[2003, 2001]", '["a", 2001]', "[2001]", "x", "2001"])
+def test_years_that_are_not_are_refused(points, years):
+    reply = points.store_points({"key": GLODAPV3, "years": years})
+    assert not reply["ok"] and ("years" in reply["error"] or "From" in reply["error"])
+
+
+def test_only_the_years_chosen_are_saved(points, tmp_path):
+    folder = tmp_path / "saved"
+    folder.mkdir()
+    reply = points.store_points_save({
+        "key": GLODAPV3, "years": [2002, 2002], "months": None, "lon": [-180, 180], "lat": [-90, 90],
+        "directory": str(folder), "name": "mine",
+    })
+    rows = made.glodapv3_rows()
+    expected = rows[rows.year == 2002]
+    assert reply["ok"] and reply["rows"] == len(expected)
+    pd.testing.assert_frame_equal(pd.read_csv(folder / "mine.csv"), expected.reset_index(drop=True), check_dtype=False)
 
 
 # ---- it only looks, and only at the store ----

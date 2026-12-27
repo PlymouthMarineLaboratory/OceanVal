@@ -342,6 +342,20 @@ def depths_asked(value):
     return low, high
 
 
+def years_asked(value):
+    """The two years the page asks for a point map of, [from, to] or its JSON; None if it asks for none. Raises
+    ValueError, in words."""
+    if value in (None, ""):
+        return None
+    try:
+        first, last = (int(year) for year in (json.loads(value) if isinstance(value, str) else value))
+    except (TypeError, ValueError):
+        raise ValueError("The years must be whole numbers.") from None
+    if first > last:
+        raise ValueError("From must not be after To.")
+    return first, last
+
+
 def answered_of(opened):
     """What makes an endpoint, reply(self, found, query), answer the page: of what opened(self, the query's "key") finds,
     or with what went wrong, in words."""
@@ -631,8 +645,10 @@ class MatchupSteps:
 
     def matchup_points(self, query):
         """Write the data of a point matchup's map, if they are not written: {"ok", "id" (what its files are named for),
-        "label", "depths"}, or what went wrong, in words. "depths" is those it is of (as depths_asked has them, which the
-        query's are), or None for a matchup that has none to choose: one of a single layer, or of measures."""
+        "label", "depths", "years", "all_years"}, or what went wrong, in words. "depths" is those it is of (as depths_asked
+        has them, which the query's are), or None for a matchup that has none to choose: one of a single layer, or of
+        measures. "all_years" are the years there are to choose from, none for a matchup with no years, and "years" the
+        first and last of those mapped (all of them if the query asks for none)."""
         import pandas as pd
 
         from oceanval import matchup_map
@@ -644,11 +660,16 @@ class MatchupSteps:
             depths = None
             if record["layer"] == "all" and record["variable"] != "stratification" and "depth" in pd.read_csv(path, nrows=0):
                 depths = depths_asked(query.get("depths")) or (None, None)
-            return self._points_reply(
-                (path, os.path.getmtime(path)), depths,
-                lambda folder, number: matchup_map.write_matchup(folder, number, dict(record, path=path), depths=depths),
-                "matchups", "There is nothing in this matchup.",
+            there = matchup_map.years_of(pd.read_csv(path, usecols=lambda name: name in ("lon", "lat", "year", "model", "observation")))
+            years = (years_asked(query.get("years")) or (there[0], there[-1])) if there else None
+            reply = self._points_reply(
+                ((path, os.path.getmtime(path)), years), depths,
+                lambda folder, number: matchup_map.write_matchup(
+                    folder, number, dict(record, path=path), depths=depths, years=years,
+                ),
+                f"matchups{matchup_map.year_words(matchup_map.narrowed(years, there))}", "There is nothing in this matchup.",
             )
+            return {**reply, "years": years, "all_years": there}
 
         return answer(written)
 
@@ -687,7 +708,8 @@ class MatchupSteps:
 
     def matchup_points_save(self, payload):
         """Save the rows of a point matchup that are selected on its map as a csv file. payload has the matchup's key, the
-        months ticked (None for all), the longitudes and latitudes the map shows (lon and lat, each [low, high]), the depths, the
+        months ticked (None for all), the longitudes and latitudes the map shows (lon and lat, each [low, high]), the depths
+        and years, the
         directory and name of the file, to which .csv is added, and replace: whether a file that is there may be written
         over. Returns {"ok", "path", "rows"}; {"ok": False, "exists": the file's name} if there is such a file and replace
         was not given; or what went wrong, in words."""
@@ -700,7 +722,8 @@ class MatchupSteps:
         )
 
     def _save_points(self, payload, rows_of, what):
-        """matchup_points_save of the rows that rows_of(the months, the longitudes, the latitudes, the depths) gives, which are of
+        """matchup_points_save of the rows that rows_of(the months, the longitudes, the latitudes, the depths, the years)
+        gives, which are of
         what: "matchups" or "observations"."""
         try:
             name = str(payload.get("name") or "").strip()
@@ -723,7 +746,7 @@ class MatchupSteps:
             if months is not None:
                 months = [int(x) for x in months]
             lon, lat = ([float(x) for x in payload[key]] for key in ("lon", "lat"))
-            rows = rows_of(months, lon, lat, depths_asked(payload.get("depths")))
+            rows = rows_of(months, lon, lat, depths_asked(payload.get("depths")), years_asked(payload.get("years")))
             if not len(rows):
                 raise ValueError(f"There are no {what} in those months and that area.")
             rows.to_csv(target, index=False)

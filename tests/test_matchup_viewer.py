@@ -438,7 +438,9 @@ def test_a_point_matchup_between_two_depths(app, tmp_path):
     assert some["depths"] == [10, 20] and some["id"] != whole["id"]
     assert " from 10 to 20 m" in get(app, "/api/matchup/points/file", name=f"{some['id']}.js")[1]
     none = _ask(app, "points", "temperature/ICES/all", depths="[60, 70]")
-    assert none == {"ok": False, "error": "There are no matchups between 60 and 70 m.", "depths": [60, 70]}
+    there = sorted(profiles().year.unique().tolist())
+    assert none == {"ok": False, "error": "There are no matchups between 60 and 70 m.", "depths": [60, 70],
+                    "years": [there[0], there[-1]], "all_years": there}
     assert not _ask(app, "points", "temperature/ICES/all", depths="[9, 1]")["ok"]
     reply = _save(app, depths=[10, 20], directory=str(tmp_path), name="deep")
     expected = profiles().query("10 <= depth <= 20")
@@ -474,6 +476,35 @@ def test_every_kind_has_a_view():
 
     assert set(matchup_viewer.VIEWS) == {"gridded", "point"}
     assert all(callable(getattr(App, name)) for name in MATCHUP_REPLIES.values())
+
+
+def test_a_point_matchup_of_some_years(tmp_path):
+    rows = pd.concat([profiles().assign(year=2001), profiles().iloc[::2].assign(year=2003)], ignore_index=True)
+    made.point(str(tmp_path), rows)
+    app = _start(tmp_path)
+    try:
+        _open(app, "point")
+        whole = _ask(app, "points", "temperature/ICES/all")
+        assert whole["years"] == [2001, 2003] and whole["all_years"] == [2001, 2003]
+        later = _ask(app, "points", "temperature/ICES/all", years="[2003, 2003]")
+        assert later["years"] == [2003, 2003] and later["id"] != whole["id"]
+        assert not _ask(app, "points", "temperature/ICES/all", years="[2003, 2001]")["ok"]
+        reply = _save(app, years=[2003, 2003], directory=str(tmp_path), name="later")
+        assert reply["rows"] == len(profiles().iloc[::2])
+        assert set(pd.read_csv(tmp_path / "later.csv").year) == {2003}
+    finally:
+        app.close()
+
+
+def test_a_point_matchup_with_no_year_has_no_choice_of_them(tmp_path):
+    made.point(str(tmp_path), profiles().drop(columns="year", errors="ignore"))
+    app = _start(tmp_path)
+    try:
+        _open(app, "point")
+        reply = _ask(app, "points", "temperature/ICES/all", years="[2001, 2001]")
+        assert reply["ok"] and reply["years"] is None and reply["all_years"] == []
+    finally:
+        app.close()
 
 
 # ---- saving the point matchups selected on the map ----

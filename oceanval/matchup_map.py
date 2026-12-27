@@ -128,6 +128,33 @@ def depth_words(depths, first="from", then="to"):
     return f" at {low:.10g} m" if low == high else f" {first} {low:.10g} {then} {high:.10g} m"
 
 
+def years_of(df):
+    """The years of the rows of df that a map can show, in order: none if it has no years."""
+    if "year" not in df.columns:
+        return []
+    drawn = df.dropna(subset=[x for x in ("lon", "lat", *VALUES) if x in df.columns])
+    return sorted(int(year) for year in drawn.year.dropna().unique())
+
+
+def between_years(df, years):
+    """The rows of df of those years (first, last), both of which are in it; None for all of them, as of data with no years."""
+    if not years or "year" not in df.columns:
+        return df
+    return df[df.year.between(*years)]
+
+
+def narrowed(years, there):
+    """years (first, last) if they leave out some of there, the years there are, else None."""
+    return years if years and (years[0] > there[0] or years[1] < there[-1]) else None
+
+
+def year_words(years):
+    """Those years in words, after a space, or "" for none: " in 2001 to 2003"."""
+    if not years:
+        return ""
+    return f" in {years[0]}" if years[0] == years[1] else f" in {years[0]} to {years[1]}"
+
+
 def _casts_between(df, depths):
     """The rows of the casts (a place at a time) of df that have a value between depths, each with all its depths."""
     valued = df.dropna(subset=[x for x in ("lon", "lat", *TIME_COLUMNS, "depth", *VALUES) if x in df.columns])
@@ -281,18 +308,18 @@ def _script(path, function, *arguments):
 # ---- the rows selected on a map ----
 
 
-def selected(path, months=None, lon_lim=None, lat_lim=None, depths=None):
+def selected(path, months=None, lon_lim=None, lat_lim=None, depths=None, years=None):
     """The rows of the matchup's csv that its map shows, with all their columns: those with a model value and an
     observation, in the months (1 to 12; None for all of them) and within the longitudes and latitudes ([low, high]; None
     for all), which are compared with the locations as the map draws them, rounded to PLACES, and between the depths
-    (between_depths). The rows of a stratification matchup are of measures."""
-    return selected_rows(pd.read_csv(path), months, lon_lim, lat_lim, depths)
+    (between_depths), and of the years (between_years). The rows of a stratification matchup are of measures."""
+    return selected_rows(pd.read_csv(path), months, lon_lim, lat_lim, depths, years)
 
 
-def selected_rows(df, months=None, lon_lim=None, lat_lim=None, depths=None):
+def selected_rows(df, months=None, lon_lim=None, lat_lim=None, depths=None, years=None):
     """The rows of a table that its map shows, as selected has them."""
     needed = [x for x in ("lon", "lat", *TIME_COLUMNS, "depth", *VALUES) if x in df.columns]
-    df = df.dropna(subset=needed)
+    df = between_years(df.dropna(subset=needed), years)
     if months is not None and "month" in df.columns:
         df = df[df.month.isin(months)]
     if "depth" in df.columns:
@@ -647,19 +674,22 @@ def _measures_of(prepared, measures):
     return bias, found
 
 
-def write_matchup(folder, number, matchup, most=ROWS_MOST, depths=None):
+def write_matchup(folder, number, matchup, most=ROWS_MOST, depths=None, years=None):
     """Write the data of one matchup (a dict of path, its csv, variable, source and layer) in folder, its files named for
     number, and return its id, label, source and layer, or None if there is nothing of it to show.
 
     depths: the two the map is of (between_depths), for a matchup with depths: it is then of the casts with a value
-    between them, coloured by their mean bias there, and a click still plots every depth."""
+    between them, coloured by their mean bias there, and a click still plots every depth. years: the first and last
+    the map is of (between_years), for a matchup with years."""
     path, variable = matchup["path"], matchup["variable"]
     measures = bias = None
     stratified = variable == "stratification"
     if stratified:
         df, table = _stratification(path)
+        table = between_years(table, years)
     else:
         df = pd.read_csv(path)
+    df = between_years(df, years)
     around = df
     if depths is not None:
         around = df.dropna(subset=["lon", "lat", *VALUES])

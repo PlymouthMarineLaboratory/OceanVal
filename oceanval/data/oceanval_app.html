@@ -2254,6 +2254,10 @@
                 <label><span class="g-label">Depth to (m)</span><input class="s-input is-num" id="mp-to" inputmode="decimal" placeholder="No limit" spellcheck="false" autocomplete="oceanval-none"></label>
               </div>
               <p class="vw-years-note is-error" id="mp-depths-note" role="status" hidden></p></div>
+            <div class="vw-minmax" id="mp-c-years" hidden>
+              <label><span class="g-label">Year from</span><select class="s-select" id="mp-year-from"></select></label>
+              <label><span class="g-label">Year to</span><select class="s-select" id="mp-year-to"></select></label>
+            </div>
             <div class="is-points__month" id="ov-map-month" hidden><span class="g-label">Month</span><button type="button" class="s-input is-points__months" id="ov-map-months" aria-expanded="false" aria-controls="ov-map-month-list"></button>
               <div class="is-points__list" id="ov-map-month-list" role="group" aria-label="Months" hidden></div></div>
             <div id="mp-c-colours" hidden>
@@ -7648,6 +7652,8 @@
     key: null,  // the matchup on the map
     asked: {},  // the depths typed ([from, to], null where there is no limit), of the store and of each validation: see folder
     depths: null,  // those the map is of, or null if it has none to choose
+    chosenYears: null,  // the years chosen ([from, to]) of what is on the map, or null for all of them
+    years: null,  // those the map is of, or null if its observations have none
     // the colours chosen, of a variable of the store: log null until it is ticked or unticked, a limit null for its own
     colour: { variable: "", log: null, low: null, high: null },
     scales: null,  // the scales of the map drawn, with their own limits (matchup_map.write_observations)
@@ -7663,6 +7669,7 @@
       if (this.folder !== folder) Object.assign(this, { folder, months: undefined, pick: { variable: "", source: "", layer: "" } });
       this.matchups = point;
       this.showDepths(null);
+      this.showYears([], null);
       $("mp-c-colours").hidden = true;
       $("mp-save").textContent = store ? "Save observations" : "Save matchups";
       $("mp-held").hidden = !store;
@@ -7727,6 +7734,24 @@
         $(id).value = depths[i] === null ? "" : String(depths[i]);
         $(id).classList.toggle("is-oceanval", !own && depths[i] !== null);
       });
+    },
+
+    // the lists of the years there are, at those the map is of; hidden where the observations have no year
+    showYears(all, years) {
+      this.years = years;
+      $("mp-c-years").hidden = !years;
+      if (!years) return;
+      const options = all.map((year) => [String(year), String(year)]);
+      fillChoice("mp-year-from", options, String(years[0]));
+      fillChoice("mp-year-to", options, String(years[1]));
+    },
+
+    // a year was chosen: the other end moves with it, rather than From being after To
+    choseYear(end) {
+      const years = ["mp-year-from", "mp-year-to"].map((id) => Number($(id).value));
+      if (years[0] > years[1]) years[1 - end] = years[end];
+      this.chosenYears = years;
+      this.show();
     },
 
     // what a choice of colours is on the map drawn: {log, low, high}, or {wrong: what is wrong with it}
@@ -7795,6 +7820,7 @@
     async show() {
       const number = ++this.number, before = this.key, key = this.chosen();
       this.key = key;
+      if (before !== key) { this.chosenYears = null; this.showYears([], null); }
       this.area = before === key ? (window.OceanValMap && window.OceanValMap.area()) || this.area : null;
       if (this.of === "store" && this.colour.variable !== this.pick.variable) {
         this.colour = { variable: this.pick.variable, log: null, low: null, high: null };
@@ -7805,15 +7831,19 @@
         $("ov-map-month").hidden = true;
         this.layers([]);
         this.showDepths(null);
+        this.showYears([], null);
         $("mp-c-colours").hidden = true;
         this.say(NOT_HELD, true);
         return;
       }
       const { reading } = MAPS_OF[this.of], own = this.asked[this.folder];
       this.say(reading);
-      const [ready, reply] = await Promise.all([ensurePointMap(), askServer(`${this.api}/points`, { key, ...(own ? { depths: JSON.stringify(own) } : {}) })]);
+      const [ready, reply] = await Promise.all([ensurePointMap(), askServer(`${this.api}/points`, {
+        key, ...(own ? { depths: JSON.stringify(own) } : {}), ...(this.chosenYears ? { years: JSON.stringify(this.chosenYears) } : {}),
+      })]);
       if (number !== this.number) return;
       if (reply.depths !== undefined) this.showDepths(reply.depths);
+      if (reply.all_years) this.showYears(reply.all_years, reply.years);
       if (!reply.ok && reply.depths) {
         // nothing at those depths, which can be changed
         if (window.OceanValMap) window.OceanValMap.leave();
@@ -7833,6 +7863,7 @@
     $(id).addEventListener("input", () => $(id).classList.remove("is-oceanval"));
     $(id).addEventListener("change", () => matchupPoints.typedDepths());
   }
+  ["mp-year-from", "mp-year-to"].forEach((id, end) => $(id).addEventListener("change", () => matchupPoints.choseYear(end)));
   for (const id of ["mp-vmin", "mp-vmax", "mp-log"]) $(id).addEventListener("change", () => matchupPoints.choseColours(id === "mp-log"));
   $("ov-map-month").addEventListener("ov-months", (event) => { matchupPoints.months = event.detail; });
 
@@ -14677,7 +14708,7 @@
     if (!locations) { toast(`There are no ${things} in the area shown.`); return; }
     const when = !months ? "all months" : months.map((month) => MONTHS_IN_FULL[month - 1]).join(", ");
     matchupPoints.selected = {
-      form: { key: matchupPoints.key, depths: matchupPoints.depths, months, lon, lat },
+      form: { key: matchupPoints.key, depths: matchupPoints.depths, years: matchupPoints.years, months, lon, lat },
       // (a stratification matchup's rows are of measures)
       one: store ? "observation" : matchupPoints.pick.variable === "stratification" ? "row" : "matchup",
       words: `${plural(locations, "location")} in the area on the map: ${when}.`,

@@ -382,6 +382,18 @@ def _temperature_profiles(tab):
         _points(tab)
 
 
+def test_the_years_of_a_point_matchup_are_chosen(page):
+    tab, _ = page
+    _temperature_profiles(tab)
+    assert tab.is_visible("#mp-c-years")
+    years = tab.locator("#mp-year-from option").all_text_contents()
+    assert (tab.input_value("#mp-year-from"), tab.input_value("#mp-year-to")) == (years[0], years[-1])
+    shown = tab.evaluate("OceanValMap.state().shown")
+    if len(years) > 1:
+        tab.select_option("#mp-year-to", years[0])
+        tab.wait_for_function("(id) => OceanValMap.state().ready && OceanValMap.state().shown !== id", arg=shown)
+
+
 def _tick(tab, *names):
     """Tick these months only, in the list, which is left open."""
     if tab.is_hidden("#ov-map-month-list"):
