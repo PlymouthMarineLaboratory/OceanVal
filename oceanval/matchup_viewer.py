@@ -26,9 +26,12 @@ surface, which the report's maps are of, and else a level of the matchup through
 the water column, which is a file of its own (_vertical.nc).
 """
 
+import contextlib
 import functools
+import glob
 import itertools
 import json
+import math
 import os
 import re
 import tempfile
@@ -38,7 +41,7 @@ from collections import OrderedDict
 
 import numpy as np
 
-from oceanval import skill, viewer_catalogue, viewer_cells, viewer_compare, viewer_point
+from oceanval import data_store, skill, viewer_catalogue, viewer_cells, viewer_compare, viewer_point
 from oceanval.viewer_linked import _ends, _number
 
 # the action of these steps
@@ -64,7 +67,11 @@ KINDS = ("series", "seasonal", "profile", "meanprofile")
 BIAS_TITLE = "Time series of the bias"
 # how far apart, in degrees, a cell of the surface's file and of the depths' can be and be the same
 SAME_PLACE = 1e-3
+# what a click on nothing finds
+NOTHING = {"ok": True, "found": False, "text": "There is no data there."}
 # a file of a point matchup's data, as matchup_map.write_matchup names them
+# the most point maps whose data are kept, as there is no end of the depths one can be of
+POINT_MAPS = 8
 _DATA_FILE = re.compile(r"m\d+(_\d+)?\.js")
 MONTHS = (
     "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
@@ -306,19 +313,75 @@ def limits(ends, log):
     return [low, high] if low < high else list(colour_limits(shown, log=log)[0])
 
 
-def _answered(reply):
-    """What an endpoint of a gridded matchup answers the page with: reply(self, found, query), of the GriddedMatchup the
-    query names, or what went wrong, in words."""
-    @functools.wraps(reply)
-    def answered(self, query):
-        try:
-            return reply(self, self._matchup(query.get("key", "")), query)
-        except (ValueError, KeyError) as error:
-            return {"ok": False, "error": str(error.args[0]) if error.args else str(error)}
-        except Exception as error:  # noqa: BLE001 - told to the page
-            traceback.print_exc()
-            return {"ok": False, "error": f"{type(error).__name__}: {error}"}
-    return answered
+def answer(reply):
+    """What the page is told: reply(), or what went wrong, in words."""
+    try:
+        return reply()
+    except (ValueError, KeyError) as error:
+        return {"ok": False, "error": str(error.args[0]) if error.args else str(error)}
+    except Exception as error:  # noqa: BLE001 - told to the page
+        traceback.print_exc()
+        return {"ok": False, "error": f"{type(error).__name__}: {error}"}
+
+
+def depths_asked(value):
+    """The two depths the page asks for a point map of, [from, to] or its JSON, as numbers, None at an end with no limit;
+    None if it asks for none. Raises ValueError, in words."""
+    if value in (None, ""):
+        return None
+    try:
+        low, high = json.loads(value) if isinstance(value, str) else value
+        low, high = (None if end is None else float(end) for end in (low, high))
+    except (TypeError, ValueError):
+        raise ValueError("The depths must be numbers.") from None
+    ends = [end for end in (low, high) if end is not None]
+    if not all(math.isfinite(end) and end >= 0 for end in ends):
+        raise ValueError("The depths must be 0 or more.")
+    if len(ends) == 2 and low > high:
+        raise ValueError("From must not be deeper than To.")
+    return low, high
+
+
+def answered_of(opened):
+    """What makes an endpoint, reply(self, found, query), answer the page: of what opened(self, the query's "key") finds,
+    or with what went wrong, in words."""
+    def made(reply):
+        @functools.wraps(reply)
+        def answered(self, query):
+            return answer(lambda: reply(self, opened(self, query.get("key", "")), query))
+        return answered
+    return made
+
+
+# an endpoint of a gridded matchup: found is the GriddedMatchup the query names
+_answered = answered_of(lambda self, key: self._matchup(key))
+
+
+def no_scale(log):
+    """What the page is told where there is nothing to make a colour scale of."""
+    return {"ok": False, "error": "There are no values above 0, so the scale cannot be logarithmic." if log
+            else "There is no data at this depth."}
+
+
+def cell_clicked(points, catalogue, stream, name, step, level, query):
+    """(where the cells of a map are, the cell a click is on, where the ring round it goes), or None if the click is on
+    none: the query has its x and y, and the number of the map drawn, which points (viewer_point.Points) keeps the cells
+    of. The map is of the variable name, at a step and level of a file type of the catalogue."""
+    from oceanval import viewer_plots
+
+    x, y = _number(query.get("x")), _number(query.get("y"))
+    if x is None or y is None:
+        return None
+    cells = points.cells_of(int(query.get("drawn") or 0))
+    if cells is None:
+        data, _ = catalogue.field(stream, [name], step, level)
+        cells = viewer_plots.cells_of(data, catalogue.combined(stream, [name]), name, centre=_number(query.get("centre")))
+    cell = cells.at(x, y)
+    if cell is None:
+        return None
+    kind = getattr(cells, "inner", cells)
+    place = catalogue.position(stream, [name], cell) if isinstance(kind, viewer_cells.RasterCells) else ()
+    return cells, cell, cells.centre(cell, *place)
 
 
 class MatchupSteps:
@@ -335,7 +398,7 @@ class MatchupSteps:
         # the folder the point matchups' data are written to, what is written, and the numbers its files are named for,
         # which start again with the window alone, as the page keeps what it has loaded by its name
         self._points_folder = None
-        self._points_written = {}
+        self._points_written = OrderedDict()
         self._points_numbers = getattr(self, "_points_numbers", None) or itertools.count(1)
 
     def _matchups_state(self):
@@ -362,7 +425,7 @@ class MatchupSteps:
         """Let go of the matchups open: what _matchups_close closes, once the lock, which is held, is let go of."""
         opened, self._matchups_open = list(self._matchups_open.values()), OrderedDict()
         folder, self._points_folder = self._points_folder, None
-        self._points_written = {}
+        self._points_written = OrderedDict()
         return opened, folder
 
     @staticmethod
@@ -424,8 +487,7 @@ class MatchupSteps:
         there is none): {"ok", "vmin", "vmax", "dmax"}."""
         got, top = found.scale(int(query.get("level") or SURFACE), query.get("log") == "1")
         if got is None:
-            return {"ok": False, "error": "There are no values above 0, so the scale cannot be logarithmic." if query.get("log") == "1"
-                    else "There is no data at this depth."}
+            return no_scale(query.get("log") == "1")
         return {"ok": True, "vmin": got[0], "vmax": got[1], "dmax": top or None}
 
     @_answered
@@ -452,29 +514,18 @@ class MatchupSteps:
     def matchup_point(self, found, query):
         """What a click at x and y of the maps finds, as viewer_point: the "cell" is where it is in each of the files. "of"
         is "difference" for a click on the map of that, which has one plot: the bias over time."""
-        from oceanval import viewer_plots
-
-        nothing = {"ok": True, "found": False, "text": "There is no data there."}
+        nothing = dict(NOTHING)
         step, level = int(query.get("step") or 0), int(query.get("level") or SURFACE)
         stream, at, depth = found.at(step, level)
-        x, y = _number(query.get("x")), _number(query.get("y"))
-        if x is None or y is None:
-            return nothing
-        about = found.catalogue.combined(stream, ["model"])
         # both maps, and their difference, have the same cells in the same places
-        cells = found.layers["model"].points.cells_of(int(query.get("drawn") or 0))
-        if cells is None:
-            data, _ = found.catalogue.field(stream, ["model"], at, depth)
-            cells = viewer_plots.cells_of(data, about, "model")
-        cell = cells.at(x, y)
-        if cell is None:
+        clicked = cell_clicked(found.layers["model"].points, found.catalogue, stream, "model", at, depth, query)
+        if clicked is None:
             return nothing
+        cells, cell, mark = clicked
         there = found.cells(stream, cell)
         kinds, look = found.kinds(there, step, level)
         if look is None:
             return nothing
-        kind = getattr(cells, "inner", cells)
-        mark = cells.centre(cell, *(found.catalogue.position(stream, ["model"], cell) if isinstance(kind, viewer_cells.RasterCells) else ()))
         bias = query.get("of") == "difference"
         if bias:
             kinds = [kind for kind in ("series", "seasonal") if kind in kinds][:1]
@@ -569,40 +620,122 @@ class MatchupSteps:
 
     # ---- a point matchup ----
 
+    def _point_matchup(self, key):
+        """The csv of a point matchup of the page's, by its key, and its record."""
+        folder, record = self._matchup_record("point", key)
+        path = os.path.join(
+            folder, "oceanval_matchups", "point", record["layer"], record["variable"], record["source"],
+            f"{record['source']}_{record['layer']}_{record['variable']}.csv",
+        )
+        return path, record
+
     def matchup_points(self, query):
         """Write the data of a point matchup's map, if they are not written: {"ok", "id" (what its files are named for),
-        "label"}, or what went wrong, in words."""
+        "label", "depths"}, or what went wrong, in words. "depths" is those it is of (as depths_asked has them, which the
+        query's are), or None for a matchup that has none to choose: one of a single layer, or of measures."""
+        import pandas as pd
+
         from oceanval import matchup_map
 
-        try:
-            folder, record = self._matchup_record("point", query.get("key", ""))
-            path = os.path.join(
-                folder, "oceanval_matchups", "point", record["layer"], record["variable"], record["source"],
-                f"{record['source']}_{record['layer']}_{record['variable']}.csv",
+        def written():
+            path, record = self._point_matchup(query.get("key", ""))
+            if not os.path.isfile(path):
+                raise ValueError("That matchup is not there.")
+            depths = None
+            if record["layer"] == "all" and record["variable"] != "stratification" and "depth" in pd.read_csv(path, nrows=0):
+                depths = depths_asked(query.get("depths")) or (None, None)
+            return self._points_reply(
+                (path, os.path.getmtime(path)), depths,
+                lambda folder, number: matchup_map.write_matchup(folder, number, dict(record, path=path), depths=depths),
+                "matchups", "There is nothing in this matchup.",
             )
-            with self._matchup_opening:
-                name = path, os.path.getmtime(path)
-                with self._lock:
-                    if name in self._points_written:
-                        return self._points_written[name]
-                    if self._points_folder is None:
-                        self._points_folder = tempfile.TemporaryDirectory(prefix="oceanval-points-")
-                    into, number = self._points_folder.name, next(self._points_numbers)
-                entry = matchup_map.write_matchup(into, number, dict(record, path=path))
-                if entry is None:
-                    raise ValueError("There is nothing in this matchup.")
-                reply = {"ok": True, **entry}
-                with self._lock:
-                    if self._points_folder is not None and self._points_folder.name == into:
-                        self._points_written[name] = reply
-                return reply
-        except FileNotFoundError:
-            return {"ok": False, "error": "That matchup is not there."}
+
+        return answer(written)
+
+    def _points_reply(self, name, depths, write, what, nothing):
+        """The reply of matchup_points for the map of name between depths, whose data write(folder, number) writes when
+        it is asked for (matchup_map.write_matchup, or write_observations) and is not among the last POINT_MAPS. nothing:
+        what is said if there is nothing in it at all; what: what there is none of between the depths."""
+        from oceanval import matchup_map
+
+        name = name, depths
+        with self._matchup_opening:
+            with self._lock:
+                if name in self._points_written:
+                    self._points_written.move_to_end(name)
+                    return self._points_written[name]
+                if self._points_folder is None:
+                    self._points_folder = tempfile.TemporaryDirectory(prefix="oceanval-points-")
+                into, number = self._points_folder.name, next(self._points_numbers)
+            entry = write(into, number)
+            if entry is None:
+                words = matchup_map.depth_words(depths, "between", "and")
+                # (with the depths, which the page then has boxes to change)
+                return {"ok": False, "error": f"There are no {what}{words}." if words else nothing, "depths": depths}
+            reply = {"ok": True, **entry, "depths": depths}
+            old = []
+            with self._lock:
+                if self._points_folder is not None and self._points_folder.name == into:
+                    self._points_written[name] = reply
+                    while len(self._points_written) > POINT_MAPS:
+                        old.append(self._points_written.popitem(last=False)[1]["id"])
+            for one in old:
+                for path in (os.path.join(into, f"{one}.js"), *glob.glob(os.path.join(glob.escape(into), f"{one}_*.js"))):
+                    with contextlib.suppress(OSError):
+                        os.remove(path)
+            return reply
+
+    def matchup_points_save(self, payload):
+        """Save the rows of a point matchup that are selected on its map as a csv file. payload has the matchup's key, the
+        months ticked (None for all), the longitudes and latitudes the map shows (lon and lat, each [low, high]), the depths, the
+        directory and name of the file, to which .csv is added, and replace: whether a file that is there may be written
+        over. Returns {"ok", "path", "rows"}; {"ok": False, "exists": the file's name} if there is such a file and replace
+        was not given; or what went wrong, in words."""
+        from oceanval import matchup_map
+
+        return self._save_points(
+            payload,
+            lambda *limits: matchup_map.selected(self._point_matchup(str(payload.get("key", "")))[0], *limits),
+            "matchups",
+        )
+
+    def _save_points(self, payload, rows_of, what):
+        """matchup_points_save of the rows that rows_of(the months, the longitudes, the latitudes, the depths) gives, which are of
+        what: "matchups" or "observations"."""
+        try:
+            name = str(payload.get("name") or "").strip()
+            if not name.lower().endswith(".csv"):
+                name += ".csv"
+            if name.lower() == ".csv" or os.path.basename(name) != name:
+                raise ValueError("Give a file name, with no directories in it.")
+            directory = _folder(payload.get("directory"), self.cwd)
+            if not os.path.isdir(directory):
+                raise ValueError("That directory is not there.")
+            target = os.path.join(directory, name)
+            # (a selection there could be written over a matchup, or be taken for one)
+            if "oceanval_matchups" in os.path.realpath(target).split(os.sep):
+                raise ValueError("Choose a directory outside oceanval_matchups, which holds the matchups themselves.")
+            if data_store.ROOT_NAME in os.path.realpath(target).split(os.sep):
+                raise ValueError("Choose a directory outside the data store, which OceanVal looks after.")
+            if os.path.exists(target) and not payload.get("replace"):
+                return {"ok": False, "exists": name}
+            months = payload.get("months")
+            if months is not None:
+                months = [int(x) for x in months]
+            lon, lat = ([float(x) for x in payload[key]] for key in ("lon", "lat"))
+            rows = rows_of(months, lon, lat, depths_asked(payload.get("depths")))
+            if not len(rows):
+                raise ValueError(f"There are no {what} in those months and that area.")
+            rows.to_csv(target, index=False)
         except ValueError as error:
             return {"ok": False, "error": str(error)}
+        except OSError as error:
+            return {"ok": False, "error": f"The file could not be saved: {error.strerror or error}."}
         except Exception as error:  # noqa: BLE001 - told to the page
             traceback.print_exc()
             return {"ok": False, "error": f"{type(error).__name__}: {error}"}
+        relative = os.path.relpath(target, self.cwd)
+        return {"ok": True, "path": target if relative.startswith("..") else relative, "rows": len(rows)}
 
     def matchup_points_file(self, name):
         """The path of a file of a point matchup's data, by its name, or None if there is none of that name."""

@@ -269,6 +269,7 @@ class CellData:
         self.catalogue = catalogue
         self.stream = int(stream)
         self.names = list(names)
+        self.cell = dict(cell)
         self.missing = list(missing)
         self.about = about = catalogue.combined(stream, names)
         record = catalogue.streams[self.stream]
@@ -349,6 +350,7 @@ class CellData:
                 values = decoded(raw.reshape(-1, len(levels)), attributes, self.missing)
                 # missing in one of them is missing in the sum, as on the map
                 total = values if total is None else total + values
+            total = self.catalogue.put_right(self.stream, total, self.cell)
             at = np.concatenate([
                 self._base[answer["file"]] + np.arange(answer["start"], answer["stop"]) for answer in members
             ])
@@ -849,9 +851,11 @@ class Job:
 
 class Points:
     """What a panel of the viewer keeps for the clicks on its map: which cell is where on the maps drawn last, the
-    data of the cells clicked last, and the reading of the plot each page (a browser tab) is showing."""
+    data of the cells clicked last (as many as cells_kept), and the reading of the plot each page (a browser tab) is
+    showing."""
 
-    def __init__(self):
+    def __init__(self, cells_kept=CELLS_KEPT):
+        self._cells_kept = cells_kept
         self._lock = threading.Lock()
         self._numbers = itertools.count(1)
         self._drawn = OrderedDict()
@@ -898,7 +902,7 @@ class Points:
             if found is None or found.catalogue is not catalogue:
                 found = CellData(catalogue, stream, names, cell, missing)
             self._cells[key] = found
-            while len(self._cells) > CELLS_KEPT:
+            while len(self._cells) > self._cells_kept:
                 self._cells.popitem(last=False)
         return found
 

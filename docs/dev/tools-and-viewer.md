@@ -4,7 +4,7 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
 
 ### The compatibility check (`oceanval/compat_check.py`)
 
-- **There is no page of its own any more** (removed 2026-11-09: the output step's per-pattern checks, `pattern_checks.py`, do the job). Tools & info has four tiles
+- **There is no page of its own any more** (removed 2026-11-09: the output step's per-pattern checks, `pattern_checks.py`, do the job). Tools & info has three tiles
   (`#view-help`: bank, data store, Preferences, About; two by two). `compat_check` is the engine `pattern_checks` runs for each file pattern.
 - A grid of six questions per file, each with a turning circle (`gridMark`, the matchup grid's marks plus `warning`; `COMPAT_MARKS` in the page), then a tick,
   a warning or a cross, and a message under it. `compat_check.ROWS`: `cdo` (`cdo sinfo` runs and finds a variable on a grid; a crash is
@@ -22,7 +22,7 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
 ### View simulation output (`oceanval/viewer_*.py`)
 
 - Ported from the standalone ncviewer (2026-10-28): **netCDF files** (`#menu-viewer`, `data-action="viewer"`, `viewer_app.VIEWER`) on the page the
-  landing page's first tile opens (`#home-viewer`, `data-action="viewer_menu"`, since 2026-12-27; Tools & checks is last); the landing page's four tiles are 2 x 2 (`.choices.is-four`). Mixin
+  landing page's first tile opens (`#home-viewer`, `data-action="viewer_menu"`, since 2026-12-27; Tools & checks is last); the landing page's six tiles are 3 x 2 (`.choices.is-side`). Mixin
   `viewer_app.ViewerSteps` of `App`. **Up to four simulations are shown side by side (2026-11-10, the user's redesign).** The tile opens the
   viewer page at once (`App.view == "viewer"` for the whole action; there is no setup page and `viewer_scanning` is no longer a view):
   each simulation is a panel, a `viewer_app.ViewerSlot` kept in `App.viewers {1..VIEWERS_MOST: slot}` (`slot.view`
@@ -181,4 +181,33 @@ Mixin `MatchupSteps` of `App`.
   asked for at `spot.panel.pointPath`. A click on the difference map (`of=difference`) has one plot, the bias over time (`draw_bias`: `series`, or `seasonal` for a climatology), never logarithmic.
 - **Point**: `matchup_map.write_matchup` writes the matchup's scripts to a temporary folder, removed when the page is left, and `data/matchup_map.js`, the report's own script, draws them. A matchup is given
   a new name each time (`m01`, `m02`...), as the page keeps the data it has loaded by name. Only the names written are served (`/api/matchup/points/file`).
+- **Save matchups** (the app only: the report's page is opened from disk): `OceanValMap.selection` gives the ticked months and the longitudes and latitudes the map
+  shows, and `/api/matchup/points/save` writes the csv's rows within them (`matchup_map.selected`, which compares the rounded coordinates the map draws). The name is
+  asked by the folder browser in a save mode (`DESCRIBE["save-matchups"]`, `save`), which starts in the directory `oceanval` was run from with no name. `.csv` is added, a
+  file there is only written over once ticked, and nothing is written inside an `oceanval_matchups` folder.
 - Tests: `tests/test_matchup_viewer.py` (HTTP, checked with xarray and the values the files were made of: `tests/matchup_files.py`), `test_matchup_viewer_browser.py`.
+
+### View the observational datastore: its maps (`oceanval/store_viewer.py`, 2026-12-27)
+
+The data store's own maps, largely the same as an existing validation's. Mixin `StoreSteps` of `App`; what is held of each dataset is `store_view`'s ([data-store.md](data-store.md)).
+
+- **Views**: `home` → `datastore` → `store_maps` or `store_points`, which use the existing validation's sections (`#view-matchup-maps`, `#view-matchup-points`) in a store mode: `MAPS_OF` in the page has the
+  endpoints (`api/store/...`), the maps there are and the words of each, and `enter(of)` changes between them. The lists have what is held first (`fillHeldFirst`, two `optgroup`s).
+- **It only looks, and only at the store.** A request names a dataset (`nitrate/woa23`, `temperature/woa23/2005-2014` for a decade), never a path; the files are `data_store.pieces`' of the saved folder.
+  Nothing in the store is written, locked or removed, nothing is downloaded, and a csv is refused inside it.
+- **`StoredGrid`: the files of a dataset need not have the same area, or depths.** They are grouped into `Part`s (one box, one set of levels, so one grid), each a stream of one catalogue, and the parts' times are
+  put in one order (`Time`). Each map is drawn from its own file, but every one in the frame of all the area held (`viewer_plots.draw_map(frame=)`, the coastline too), its longitudes on one convention, so the
+  map does not move as the time does; `said_of` says which area the time is held for. The colour scale is of every part (`scale`).
+- **A click** finds the cell by its place in every part that has it (`cell`, one for each), and their readings are joined (`_joined`) with a gap where a time does not have the place. The mean profile is of the
+  times with the water column.
+- **What is shown is what a validation uses**: only the recipe's variable, climatologies by month, GLODAP's own depths, and sea ice as `sea_ice.prepare` has it (`SeaIce`, through `Catalogue.put_right`): open water is
+  0 where OISST's mask is in the store, and `OPEN_WATER` says so where it is not.
+- **Point**: `matchup_map.write_observations` is `write_matchup` without a model (`alone` in the index, read by `data/matchup_map.js`): viridis, of the mean of each location's values. The map opens on the
+  mean of all depths (`ALL_DEPTHS`: From 0, To empty; the user's choice, 2026-12-27).
+- **From and To** (the user's choice, 2026-12-27) are the depths of both point maps, the store's and a validation's water-column matchup's: the `depths` of the request, `[from, to]`, null for no limit, both ends
+  included (`matchup_viewer.depths_asked`, `matchup_map.between_depths`). The map is of the casts with a value there, coloured by the mean of the values (or biases) there, which are what is counted and saved; a click
+  still plots the whole cast. Its extent is that of every depth, so it does not move as they change. The reply's `depths` is null where there are none to choose. The last `POINT_MAPS` maps written are kept.
+- **The colour scale** of the store's point map (2026-12-27): `write_observations` writes a regular and a logarithmic scale, each with a colour bar, one of them hidden, and their own limits in the index's `scales`. The page
+  changes between them and sets their ends (`OceanValMap.colours`), with nothing read again; `matchupPoints.colour` keeps the choice until the variable changes. A bias has one scale.
+- ICES's exports go through `ices`' own reading, so its failed values are left out.
+- Tests: `tests/test_store_viewer.py` and `test_store_viewer_browser.py`, on the made-up store of `tests/store_files.py`.

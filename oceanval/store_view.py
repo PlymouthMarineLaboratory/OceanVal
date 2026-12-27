@@ -1,23 +1,33 @@
-"""What the window's "View the data store" page shows: every built-in dataset,
-with what the data store holds of it (if anything). It only looks: see
-data_store.pieces."""
+"""What the window's View data store pages say of each built-in dataset the
+data store can keep: whether it is empty, partial or complete, what is held of
+it and what is missing. It only looks: see data_store.pieces. The maps are
+oceanval.store_viewer's."""
 
+import calendar
 import datetime
 import os
 
 from oceanval import data_store, netcdf_lock, store_expand
-from oceanval.create_recipes import _WOA23_PERIODS, RECIPE_CATALOGUE
+from oceanval.create_recipes import _WOA23_PERIODS, POINT_RECIPE_CATALOGUE, RECIPE_CATALOGUE
 from oceanval.parsers import find_recipe
 
 NOT_SET = (
-    "No data store is set, so nothing is kept. Set a folder in Tools & checks, Preferences, "
+    "No data store is set, so nothing is kept. Set a folder in Tools & info, Preferences, "
     "to keep the observations OceanVal downloads."
 )
 EMPTY = "There is nothing in the data store yet."
 NOT_DOWNLOADED = "Not downloaded"
 
+# how much of a dataset the store holds
+EMPTY_STATE, PARTIAL, COMPLETE = "empty", "partial", "complete"
+
 _coverage = {(e["variable"], e["recipe"]): e["coverage"]["years"].split(",")[0] for e in RECIPE_CATALOGUE}
+_point_coverage = {
+    (e["variable"], e["recipe"]): e["coverage"]["years"].split(",")[0]
+    for e in POINT_RECIPE_CATALOGUE if (e.get("coverage") or {}).get("years")
+}
 _recipes = {}
+MONTHS = tuple(calendar.month_name[month] for month in range(1, 13))
 
 # A dataset is complete when the store holds all of it: every year (or file) it
 # has, its whole area and, for WOA23, the whole water column. Then the page shows
@@ -27,6 +37,13 @@ _recipes = {}
 # holds all of them: ICES's, and the World Ocean Database's, whose files NCEI
 # rewrites as data reach it
 LIVE = ("ices", "wod")
+LIVE_WORDS = {
+    "ices": "ICES keeps adding observations to past years, so this is never marked complete.",
+    "wod": "The World Ocean Database keeps gaining observations of past years, so this is never marked complete.",
+}
+# what is not a variable of its own but worked out from others, so the pages do not list it: ICES's stratification is made
+# from the exports of its temperature and salinity (Expand can still be asked for it)
+WORKED_OUT = ("stratification",)
 # the years of a dataset kept a year at a time, (first, last), last None for "to
 # the present" (the catalogue's range), by (variable, recipe): COBE2's sea ice
 # ends before its sea surface temperature
@@ -98,33 +115,134 @@ def _gridded_state(name, recipe, mine):
     return label, whole == units
 
 
-def _recipe(name, recipe):
-    """What find_recipe says of a built-in (no network is used), kept: the
-    variable in the data's files and, for ICES, the datasets it is from."""
-    if (name, recipe) not in _recipes:
+def periods(name, recipe):
+    """What a gridded dataset is made of, in order, as (what they are: "Years",
+    "Decades", "Months" or None where it is one file, [(the period: a year, a
+    decade's (first, last), a month or None, the units of it)]). A unit is what
+    the store keeps a piece of: (url, year), one of the two None."""
+    key = ("periods", name, recipe)
+    if recipe in data_store.BY_YEAR:
+        # (not kept: the last year moves)
+        first, last = _ranges[name, recipe]
+        first = _FIRST_KEPT.get(recipe, first)
+        last = _last_full_year() if last is None else last
+        return "Years", [(year, [(None, year)]) for year in range(first, last + 1)]
+    if key not in _recipes:
+        urls, climatology, decadal = _urls(name, recipe)
+        if recipe == "occci":
+            from oceanval.gridded import _occci_year_month
+
+            years = {}
+            for url in urls:
+                years.setdefault(_occci_year_month(url)[0], []).append((url, None))
+            made = "Years", sorted(years.items())
+        elif decadal:
+            each = len(urls) // len(_WOA23_PERIODS)
+            made = "Decades", [
+                ((first, last), [(url, None) for url in urls[number * each:(number + 1) * each]])
+                for number, (first, last) in enumerate(_WOA23_PERIODS)
+            ]
+        elif len(urls) == 12 and climatology:
+            made = "Months", [(month, [(url, None)]) for month, url in enumerate(urls, 1)]
+        else:
+            made = None, [(None, [(url, None) for url in urls])]
+        _recipes[key] = made
+    return _recipes[key]
+
+
+def _periods_text(what, found):
+    """Some of a dataset's periods (see periods) in words."""
+    if what == "Years":
+        return years_text(found)
+    if what == "Decades":
+        return ", ".join(f"{first}–{last}" for first, last in found)
+    return ", ".join(MONTHS[a - 1] if a == b else f"{MONTHS[a - 1]}–{MONTHS[b - 1]}" for a, b in _runs(found))
+
+
+def _missing(name, recipe, mine):
+    """What of a gridded dataset the pieces of the store lack: {"text" (a
+    sentence for each thing), "periods" (the years or decades not held, in
+    words, None if there are none), "held" (those that are, None if it is not
+    made of any), "areas" ([{"when", "area"}], where they are not the same for
+    every period held)}."""
+    what, every = periods(name, recipe)
+    by_unit = {}
+    for piece in mine:
+        unit = (None, piece.get("year")) if recipe in data_store.BY_YEAR else (piece.get("url"), None)
+        by_unit.setdefault(unit, []).append(piece)
+    lacking, held = [], []
+    for period, units in every:
+        found = [by_unit.get(unit) for unit in units]
+        if all(found):
+            # the widest of a unit's, as the maps show it
+            held.append((period, [max(pieces, key=lambda p: data_store.area_fraction(p["box"])) for pieces in found], found))
+        else:
+            lacking.append((period, any(found)))
+    text, not_held = [], None
+    if lacking and what is not None:
+        not_held = _periods_text(what, [period for period, _ in lacking])
+        some = [period for period, part in lacking if part]
+        text.append(f"{what} not in the data store: {not_held}." + (
+            f" Only some months of {_periods_text(what, some)} are held." if some and what != "Months" else ""
+        ))
+    domain = data_store.DOMAINS.get(recipe, data_store.GLOBAL)
+    areas = {}
+    for period, widest, _ in held:
+        for piece in widest:
+            areas.setdefault(tuple(piece["box"]), []).append((period, piece))
+    if any(not data_store.contains(list(box), domain) for box in areas):
+        whole = "the globe" if domain == data_store.GLOBAL else "its area"
+        text.append(f"Only part of {whole} is held" + (", and not the same part for each time." if len(areas) > 1 else "."))
+    by_area = []
+    if len(areas) > 1 and what is not None:
+        for box, members in areas.items():
+            when = list(dict.fromkeys(period for period, _ in members))
+            by_area.append({"when": _periods_text(what, when), "area": _extent([members[0][1]])})
+    if store_expand.needs_levels(recipe):
+        top = [period for period, _, found in held if not all(any(p.get("levels") == "all" for p in pieces) for pieces in found)]
+        if top:
+            of = "" if len(top) == len(held) or what is None else f" for {_periods_text(what, top)}"
+            text.append(f"Only the surface is held{of}, not the water column.")
+    has = _periods_text(what, [period for period, _, _ in held]) if held and what is not None else None
+    return {"text": text, "periods": not_held, "held": has, "areas": by_area}
+
+
+def recipe_of(name, recipe):
+    """What find_recipe says of a built-in (no network is used), kept. That of
+    WOA23's temperature and salinity, which are published for each decade, is
+    of the last."""
+    key = ("recipe", name, recipe)
+    if key not in _recipes:
         try:
-            found = find_recipe({name: recipe})
+            _recipes[key] = find_recipe({name: recipe})
         except ValueError:
-            # WOA23 temperature and salinity are published for each decade
             first, last = _WOA23_PERIODS[-1]
-            found = find_recipe({name: recipe}, start=first, end=last)
-        codes = found.get("ices_dataset")
-        _recipes[name, recipe] = (
-            found.get("obs_variable"),
-            [codes] if isinstance(codes, str) else list(codes or []),
-        )
-    return _recipes[name, recipe]
+            _recipes[key] = find_recipe({name: recipe}, start=first, end=last)
+    return _recipes[key]
+
+
+def _recipe(name, recipe):
+    """The variable in a built-in's files and, for ICES, the datasets it is
+    from."""
+    found = recipe_of(name, recipe)
+    codes = found.get("ices_dataset")
+    return found.get("obs_variable"), [codes] if isinstance(codes, str) else list(codes or [])
+
+
+def _runs(numbers):
+    """The [first, last] of each run of whole numbers."""
+    runs = []
+    for number in sorted(set(numbers)):
+        if runs and number == runs[-1][1] + 1:
+            runs[-1][1] = number
+        else:
+            runs.append([number, number])
+    return runs
 
 
 def years_text(years):
     """Years as the runs of them: [1995, 1997, 1998, 1999] is "1995, 1997–1999"."""
-    runs = []
-    for year in sorted(set(years)):
-        if runs and year == runs[-1][1] + 1:
-            runs[-1][1] = year
-        else:
-            runs.append([year, year])
-    return ", ".join(str(a) if a == b else f"{a}–{b}" for a, b in runs)
+    return ", ".join(str(a) if a == b else f"{a}–{b}" for a, b in _runs(years))
 
 
 def extent_text(boxes):
@@ -217,6 +335,19 @@ def _extent(pieces):
     return extent_text(boxes) if boxes else "Could not be read"
 
 
+def pieces_of(row, held):
+    """The pieces of the store (data_store.pieces) that are of a dataset (a row
+    of app.BUILTIN_DATASETS)."""
+    recipe = row["recipe"]
+    if not row["point"]:
+        variable = _recipe(row["name"], recipe)[0]
+        return [p for p in held if p["kind"] == "gridded" and p["dataset"] == recipe and p["variable"] == variable]
+    if recipe == "ices":
+        # one export of an ICES dataset and year serves every variable from it
+        return [p for p in held if p["kind"] == "ices" and p["dataset"] in _recipe(row["name"], recipe)[1]]
+    return [p for p in held if p["kind"] == recipe and p.get("variable") == row["name"]]
+
+
 def _stored(row, held, extent=True):
     """How a dataset is held: the year, the water column, the extent (None if
     not extent, as the files are read for it), the text shown when all its years
@@ -224,7 +355,7 @@ def _stored(row, held, extent=True):
     area = _extent if extent else (lambda pieces: None)
     if row["point"] and row["recipe"] in ("glodapv3", "hansell", "nsbs", "geotraces"):
         # the whole globe and every year of the variable, in one piece: complete once held
-        mine = [p for p in held if p["kind"] == row["recipe"] and p["variable"] == row["name"]]
+        mine = pieces_of(row, held)
         if not mine:
             return None, None, None, None, False
         if row["recipe"] in ("hansell", "nsbs", "geotraces"):
@@ -239,7 +370,7 @@ def _stored(row, held, extent=True):
     if row["point"] and row["recipe"] == "wod":
         # a piece for each variable and year; NCEI's files keep gaining bottle data,
         # so it is never complete (LIVE)
-        mine = [p for p in held if p["kind"] == "wod" and p.get("variable") == row["name"]]
+        mine = pieces_of(row, held)
         with_data = [p for p in mine if p.get("rows")]
         if not with_data:
             return ("No data found" if mine else None), None, None, None, False
@@ -247,7 +378,7 @@ def _stored(row, held, extent=True):
     if row["point"]:
         # one export of an ICES dataset and year serves every variable from it;
         # its years keep gaining observations, so it is never complete (LIVE)
-        mine = [p for p in held if p["kind"] == "ices" and p["dataset"] in _recipe(row["name"], row["recipe"])[1]]
+        mine = pieces_of(row, held)
         with_data = [p for p in mine if p.get("rows")]
         if not with_data:
             return ("No data found" if mine else None), None, None, None, False
@@ -258,8 +389,7 @@ def _stored(row, held, extent=True):
             None,
             False,
         )
-    variable = _recipe(row["name"], row["recipe"])[0]
-    mine = [p for p in held if p["kind"] == "gridded" and p["dataset"] == row["recipe"] and p["variable"] == variable]
+    mine = pieces_of(row, held)
     if not mine:
         return None, None, None, None, False
     years = [p["year"] for p in mine if isinstance(p.get("year"), int)]
@@ -288,38 +418,68 @@ def complete(datasets, settings):
     return {(row["name"], row["recipe"]) for row in datasets if _stored(row, held, extent=False)[4]}
 
 
-def view(datasets, settings):
-    """The page's reply, as {"ok", "has_store", "root", "note", "rows"}: a row
-    for each of datasets (app.BUILTIN_DATASETS), whether in the store or not,
-    with whether the store has all its years (years_complete) and all of it
-    (complete).
-    The folder is the one saved in settings, never one the page names."""
+def _filled(mine):
+    """What the Expand form starts with for a dataset held in part: the area
+    of all its pieces together ("box"), and "all" or "top" of the water column
+    ("levels")."""
+    boxes = [p["box"] for p in mine if isinstance(p.get("box"), list) and len(p["box"]) == 4]
+    levels = {p.get("levels") for p in mine}
+    return {
+        "box": data_store.union(*boxes) if boxes else None,
+        "levels": "all" if "all" in levels else "top" if "top" in levels else None,
+    }
+
+
+def store_of(settings):
+    """(the pieces of the data store saved in settings, its root, what to say
+    of it: that none is set, or it is empty, or could not be read)."""
     folder = (settings or {}).get("data_store") or ""
     root = data_store.root(folder) if folder else None
-    held, note = [], None
     if not folder:
-        note = NOT_SET
-    elif not os.path.isdir(root):
-        note = EMPTY
-    else:
-        held, problem = data_store.pieces(root)
-        if problem:
-            note = f"The data store's index could not be read, so nothing is shown of it: {problem}"
-        elif not held:
-            note = EMPTY
+        return [], root, NOT_SET
+    if not os.path.isdir(root):
+        return [], root, EMPTY
+    held, problem = data_store.pieces(root)
+    if problem:
+        return [], root, f"The data store's index could not be read, so nothing is shown of it: {problem}"
+    return held, root, None if held else EMPTY
+
+
+def view(datasets, settings):
+    """The pages' reply, as {"ok", "has_store", "root", "note", "rows",
+    "counts"}: a row for each of datasets (app.BUILTIN_DATASETS) the store
+    keeps, whether in it or not (but for those of WORKED_OUT), with how much of
+    it is held ("state") and what is not ("missing"); counts is how many of the
+    gridded and of the point ones are in each state.
+    The folder is the one saved in settings, never one the page names."""
+    held, root, note = store_of(settings)
+    datasets = [row for row in datasets if store_expand.kept(row["recipe"])]
     rows = []
     for row in datasets:
+        if row["name"] in WORKED_OUT:
+            continue
         year, column, extent, all_years, whole = _stored(row, held)
-        covered = None if row["point"] else _coverage.get((row["name"], row["recipe"]))
+        covered = (_point_coverage if row["point"] else _coverage).get((row["name"], row["recipe"]))
+        mine = pieces_of(row, held) if year is not None else []
+        # (what is held whole has every period: its "years_complete")
+        missing = {"text": [], "periods": None, "held": None, "areas": []}
+        if mine and not whole:
+            missing = (
+                {"text": [LIVE_WORDS[row["recipe"]]], "periods": None, "held": year, "areas": []} if row["recipe"] in LIVE
+                else _missing(row["name"], row["recipe"], mine)
+            )
         rows.append(
             {
                 "name": row["name"],
                 "recipe": row["recipe"],
+                "point": row["point"],
                 "variable": row["variable"],
                 "source": row["dataset"],
+                "region": row["region"],
                 "url": row["url"],
                 "year": year or NOT_DOWNLOADED,
-                "year_covered": covered,
+                "year_covered": None if row["point"] else covered,
+                "covers": covered,
                 "downloaded": year is not None,
                 "water_column": column or ("Yes" if row["water_column"] else "No"),
                 "water_column_stored": column is not None,
@@ -327,6 +487,17 @@ def view(datasets, settings):
                 # "All years" (decades, months) when every one is held, else None
                 "years_complete": all_years,
                 "complete": whole,
+                "state": COMPLETE if whole else PARTIAL if year is not None else EMPTY_STATE,
+                # in sentences, and the years (decades) alone, for the Expand form
+                "missing": missing["text"],
+                "missing_periods": missing["periods"],
+                # the years, decades or months held, of a dataset held in part
+                "periods": missing["held"],
+                # the area of each time, where they are not the same
+                "areas": missing["areas"],
+                "filled": _filled(mine) if mine else None,
+                # whether there is anything to map (a year can have been looked for and have nothing)
+                "mappable": any(p.get("path") for p in mine),
             }
         )
     # what the Expand form can fetch: each dataset, and which of its boxes make a difference to it
@@ -340,4 +511,12 @@ def view(datasets, settings):
         }
         for row in datasets
     ]
-    return {"ok": True, "has_store": bool(folder), "root": root, "note": note, "rows": rows, "datasets": fetchable}
+    counts = {
+        kind: {state: sum(row["point"] == point and row["state"] == state for row in rows)
+               for state in (COMPLETE, PARTIAL, EMPTY_STATE)}
+        for kind, point in (("gridded", False), ("point", True))
+    }
+    return {
+        "ok": True, "has_store": bool((settings or {}).get("data_store")), "root": root, "note": note, "rows": rows,
+        "counts": counts, "datasets": fetchable,
+    }

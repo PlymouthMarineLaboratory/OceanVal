@@ -14,11 +14,15 @@ there (the user's choices, 2026-12-26):
     VALUE    one depth and one time: there is nothing to plot, and a click does
              nothing
 
-If the matchup has more than one calendar month, a drop-down at the top picks
-the month looked at (the user's wish, 2026-12-26), or all of them, as it starts;
-each matchup keeps its own. The map then has the locations matched up in that
-month, of whichever year, coloured by its bias, and a click shows its times
-only. The colours are on one scale whatever the month, so months can be compared.
+If the matchup has more than one calendar month, a drop-down at the top has a
+tick box for each, and one for all of them, as it starts (the user's wishes,
+2026-12-26 and 2026-12-27); each matchup keeps its own ticks. The map then has
+the locations matched up in the ticked months, of whichever year, coloured by
+their bias over those months, and a click shows their times only. The line above
+the map counts what is in the area it shows, as it is zoomed and moved. The colours
+are on one scale whatever is ticked, so months can be compared. There are too
+many sets of months to work each out here, so the data are of each month, and
+the script puts those ticked together.
 
 A location is a longitude and latitude rounded to PLACES decimals (about 11 m),
 so that the noise of the last digits does not split a station.
@@ -35,6 +39,10 @@ A stratification matchup is of measures, not depths: its pop-out shows the
 temperature of the cast, from the profiles kept beside the matchup, with the
 measures under it, and its map is of the bias of the surface minus bottom
 temperature.
+
+The oceanval window has the same map of the observations its data store holds, with no model
+(write_observations; see oceanval.store_viewer): the points are then coloured by the mean of their values, and the
+pop-out has one line.
 
 validate() saves which matchups are in the report as CONFIG in the report's
 folder (save_config); the report's builder, which rebuild() uses too, writes the
@@ -63,6 +71,7 @@ TITLE = "Map of point matchups"
 SECTION = "Interactive maps"
 
 TIME_COLUMNS = ("year", "month", "day")
+VALUES = ("model", "observation")
 # the decimals a location's longitude and latitude are rounded to
 PLACES = 4
 # the most rows a file has, unless one location has more
@@ -82,10 +91,20 @@ FONT = "system-ui, -apple-system, blinkmacsystemfont, 'Segoe UI', helvetica, ari
 SEA, SHORE, GRID = "#f2f6f8", "#b4bcc1", "#e2e8eb"
 # a location with no bias to show (a cast with no surface minus bottom temperature)
 NO_BIAS = "#8a8f94"
+# the map's tool buttons, in pixels: Bokeh's own are 30, and these are twice that less a fifth (the user's wishes,
+# 2026-12-27)
+TOOL_SIZE = 48
+# (Bokeh has no setting for the size or the side of a toolbar: this is its stylesheet. Bokeh keeps them at the right)
+TOOL_STYLE = (
+    ":host(.bk-below){justify-content:flex-start}"
+    f":host > *{{--button-width:{TOOL_SIZE}px;--button-height:{TOOL_SIZE}px}}"
+    f":host(.bk-below) .bk-divider{{height:{TOOL_SIZE // 3}px}}"
+)
 
 # every month, as a view of a matchup (views); the others are 1 to 12
 ALL_MONTHS = 0
 
+# (the model is left out where there are observations alone)
 # locations: a row for each (lon, lat, start, count), whose rows are rows[start:start + count]; times: a row for each time
 # (label, its place x on the time axis, month, 0 if it has none, and year, if they have them); rows: location, time,
 # depth, model and observation, by location, time and depth
@@ -117,6 +136,37 @@ def _within(df, lon_lim, lat_lim):
     if lat_lim is not None:
         df = df[(df.lat >= lat_lim[0]) & (df.lat <= lat_lim[1])]
     return df
+
+
+def between_depths(df, depths):
+    """The rows of df between two depths in metres (from, to), both of which are in it; None at an end is no limit there,
+    and None for depths none at all. From 0 is from the surface, so it leaves nothing out."""
+    low, high = depths or (None, None)
+    if low:
+        df = df[df.depth >= low]
+    if high is not None:
+        df = df[df.depth <= high]
+    return df
+
+
+def depth_words(depths, first="from", then="to"):
+    """Those depths in words, after a space, or "" for all of them: " from 0 to 5 m"."""
+    low, high = depths or (None, None)
+    if not low and high is None:
+        return ""
+    if low is None:
+        return f" down to {high:.10g} m"
+    if high is None:
+        return f" from {low:.10g} m down"
+    return f" at {low:.10g} m" if low == high else f" {first} {low:.10g} {then} {high:.10g} m"
+
+
+def _casts_between(df, depths):
+    """The rows of the casts (a place at a time) of df that have a value between depths, each with all its depths."""
+    valued = df.dropna(subset=[x for x in ("lon", "lat", *TIME_COLUMNS, "depth", *VALUES) if x in df.columns])
+    there = valued.index.isin(between_depths(valued, depths).index)
+    cast = [valued.lon.round(PLACES), valued.lat.round(PLACES), *(valued[x] for x in TIME_COLUMNS if x in valued.columns)]
+    return valued[pd.Series(there, index=valued.index).groupby(cast).transform("any")]
 
 
 def _time_label(when):
@@ -156,10 +206,11 @@ def _time_table(times):
 
 def prepare(df):
     """The matched table df (lon, lat, model, observation, and those there are of year, month, day and depth) by
-    location, as Prepared."""
+    location, as Prepared. With no model, it is of observations alone."""
     has_depth = "depth" in df.columns
     columns = [x for x in TIME_COLUMNS if x in df.columns]
-    df = df.loc[:, ["lon", "lat", *columns, *(["depth"] if has_depth else []), "model", "observation"]].dropna()
+    values = [x for x in VALUES if x in df.columns]
+    df = df.loc[:, ["lon", "lat", *columns, *(["depth"] if has_depth else []), *values]].dropna()
     # (+ 0.0: a rounded -0.00001 is -0.0, which is not written as 0)
     df = df.assign(lon=df.lon.round(PLACES) + 0.0, lat=df.lat.round(PLACES) + 0.0)
     if not has_depth:
@@ -169,8 +220,8 @@ def prepare(df):
     keys = ["location", "time", "depth"]
     if df.duplicated(keys).any():
         # two places the rounding made one
-        means = df.groupby(keys, dropna=False)[["model", "observation"]].transform("mean")
-        df = df.assign(model=means.model, observation=means.observation).drop_duplicates(keys)
+        means = df.groupby(keys, dropna=False)[values].transform("mean")
+        df = df.assign(**{x: means[x] for x in values}).drop_duplicates(keys)
     df = df.sort_values(keys, kind="stable").reset_index(drop=True)
 
     if columns:
@@ -186,19 +237,22 @@ def prepare(df):
     locations = df.groupby("location").agg(lon=("lon", "first"), lat=("lat", "first"), count=("time", "size"))
     locations["start"] = locations["count"].cumsum() - locations["count"]
     return Prepared(
-        locations.reset_index(drop=True), times, df.loc[:, [*keys, "model", "observation"]], axis, has_depth
+        locations.reset_index(drop=True), times, df.loc[:, [*keys, *values]], axis, has_depth
     )
 
 
 def _view(rows, bias):
     """What there is at each location that has any of rows: its mean bias (of bias, a value for each location, time or
-    row: a frame of location and bias), how many depths, times and rows, and what a click shows."""
+    row: a frame of location and bias) and how many values that is the mean of (n), how many depths, times and rows, and
+    what a click shows."""
     by_location = rows.groupby("location")
     view = by_location.agg(depths=("depth", "nunique"), times=("time", "nunique"), count=("time", "size"))
     # the most depths there are at any one time
     at_once = rows.groupby(["location", "time"]).size().groupby("location").max()
     view["kind"] = np.where(at_once >= 2, PROFILE, np.where(view.times >= 2, SERIES, VALUE))
-    view["bias"] = bias.groupby("location").bias.mean().reindex(view.index)
+    found = bias.groupby("location").bias
+    view["bias"] = found.mean().reindex(view.index)
+    view["n"] = found.count().reindex(view.index, fill_value=0)
     return view.reset_index()
 
 
@@ -216,6 +270,14 @@ def views(prepared, bias=None):
         for number in months:
             found[number] = _view(rows[month[rows.time] == number], bias[month[bias.time] == number])
     return found
+
+
+def levels(rows, depths):
+    """The depths at each location of rows, by location: each as its number among depths (a pandas Index of all the
+    matchup's). The script needs which they are, not only how many, to count those of several months, so every month's
+    are numbered alike."""
+    codes = rows.loc[:, ["location"]].assign(depth=depths.get_indexer(rows.depth))
+    return codes.drop_duplicates().sort_values(["location", "depth"]).depth.to_numpy()
 
 
 def split(counts, most=ROWS_MOST):
@@ -247,6 +309,29 @@ def _script(path, function, *arguments):
     text = ",".join(json.dumps(x, separators=(",", ":"), allow_nan=False) for x in arguments)
     with open(path, "w", encoding="utf-8") as file:
         file.write(f"OceanValMap.{function}({text});\n")
+
+
+# ---- the rows selected on a map ----
+
+
+def selected(path, months=None, lon_lim=None, lat_lim=None, depths=None):
+    """The rows of the matchup's csv that its map shows, with all their columns: those with a model value and an
+    observation, in the months (1 to 12; None for all of them) and within the longitudes and latitudes ([low, high]; None
+    for all), which are compared with the locations as the map draws them, rounded to PLACES, and between the depths
+    (between_depths). The rows of a stratification matchup are of measures."""
+    return selected_rows(pd.read_csv(path), months, lon_lim, lat_lim, depths)
+
+
+def selected_rows(df, months=None, lon_lim=None, lat_lim=None, depths=None):
+    """The rows of a table that its map shows, as selected has them."""
+    needed = [x for x in ("lon", "lat", *TIME_COLUMNS, "depth", *VALUES) if x in df.columns]
+    df = df.dropna(subset=needed)
+    if months is not None and "month" in df.columns:
+        df = df[df.month.isin(months)]
+    if "depth" in df.columns:
+        df = between_depths(df, depths)
+    drawn = df.assign(lon=df.lon.round(PLACES) + 0.0, lat=df.lat.round(PLACES) + 0.0)
+    return df.loc[_within(drawn, lon_lim, lat_lim).index]
 
 
 # ---- the figures ----
@@ -341,27 +426,68 @@ def _point_size(count):
     return 11 if count <= 300 else 8 if count <= 3_000 else 6 if count <= 30_000 else 4
 
 
-def map_figure(locations, bias, bar_title):
-    """The map the locations are drawn on (by the page, which fills it with those of the month looked at), with the land
-    under them and the colours of a bias like bias, every one there is; and the height its frame needs for its width, for
-    its distances to be right."""
-    from bokeh.events import DoubleTap, Tap
-    from bokeh.models import (
-        ColorBar, ColumnDataSource, CustomJS, CustomJSTickFormatter, FixedTicker, LinearAxis, LinearColorMapper,
-    )
+def bias_colours(bias):
+    """The colours of a bias like bias, every one there is: 0 in the middle."""
+    from bokeh.models import LinearColorMapper
     from matplotlib import colormaps
     from matplotlib.colors import to_hex
 
     from oceanval import plotnine_figures
+
+    span = plotnine_figures.bias_span(bias)
+    colours = colormaps[plotnine_figures.BIAS_COLOURS]
+    return LinearColorMapper(
+        palette=[to_hex(colours(x)) for x in np.linspace(0, 1, 256)], low=-span, high=span, nan_color=NO_BIAS,
+    )
+
+
+def value_colours(values, log=False):
+    """The colours of observations like values, every one there is, but for the lowest and the highest hundredth of them,
+    which a mistake can be among: those have the colours of the ends. log: on a logarithmic scale, if any is above 0."""
+    from bokeh.models import LinearColorMapper, LogColorMapper
+    from matplotlib import colormaps
+    from matplotlib.colors import to_hex
+
+    values = np.asarray(values, dtype="float64")
+    values = values[np.isfinite(values)]
+    log = log and bool((values > 0).any())
+    low, high = np.percentile(values[values > 0] if log else values, (1, 99))
+    if low == high:
+        low, high = (low * 0.99, high * 1.01) if low > 0 else (low - 0.5, high + 0.5)
+    colours = colormaps["viridis"]
+    palette = [to_hex(colours(x)) for x in np.linspace(0, 1, 256)]
+    return (LogColorMapper if log else LinearColorMapper)(palette=palette, low=float(low), high=float(high), nan_color=NO_BIAS)
+
+
+def map_figure(locations, mapper, bar_title, coloured="Mean bias", counted="Matched up", around=None, other=None):
+    """The map the locations are drawn on (by the page, which fills it with those of the month looked at), with the land
+    under them and the colours of mapper (bias_colours, value_colours); and the height its frame needs for its width, for
+    its distances to be right. coloured and counted: what a point's tooltip calls what it is coloured by, and how much
+    there is at it. around: the places (lon and lat) the map is wide enough for, if not the locations alone. other: another
+    mapper the page can change to, whose colour bar is hidden until then."""
+    from bokeh.events import DoubleTap, Tap
+    from bokeh.models import (
+        ColorBar, ColumnDataSource, CustomJS, CustomJSTickFormatter, FixedTicker, InlineStyleSheet, LinearAxis,
+        LogColorMapper,
+    )
+
+    from oceanval import plotnine_figures
     from oceanval.viewer_plots import frame_aspect
 
-    x_range, y_range = map_box(locations.lon, locations.lat)
-    box = land_box(locations.lon, locations.lat)
+    around = locations if around is None else around
+    x_range, y_range = map_box(around.lon, around.lat)
+    box = land_box(around.lon, around.lat)
     plot = _figure(
         "", "",
         x_range=_range("mm-x", *x_range, bounds=(box[0], box[2])), y_range=_range("mm-y", *y_range, bounds=(box[1], box[3])),
         output_backend="webgl" if len(locations) > WEBGL_FROM else "canvas",
+        # the tools are under the map (the user's wish, 2026-12-27), and not stuck to the frame, over the longitudes
+        toolbar_location="below", toolbar_sticky=False,
     )
+    plot.toolbar.stylesheets = [InlineStyleSheet(css=TOOL_STYLE)]
+    # Bokeh keeps only 30 pixels for a toolbar, whatever its size, and starts it half way down the room under the map:
+    # twice the buttons' height holds the longitudes and all of them
+    plot.min_border_bottom = 2 * TOOL_SIZE
     plot.background_fill_color = SEA
     for axis, letters in ((plot.xaxis, "EW"), (plot.yaxis, "NS")):
         axis.formatter = CustomJSTickFormatter(args={"letters": letters}, code="return OceanValMap.tick(tick, letters);")
@@ -370,23 +496,18 @@ def map_figure(locations, bias, bar_title):
     if xs:
         plot.multi_polygons(xs, ys, fill_color=SHORE, line_color=None)
 
-    span = plotnine_figures.bias_span(bias)
-    colours = colormaps[plotnine_figures.BIAS_COLOURS]
-    mapper = LinearColorMapper(
-        palette=[to_hex(colours(x)) for x in np.linspace(0, 1, 256)], low=-span, high=span, nan_color=NO_BIAS,
-    )
     # (a tooltip takes a column for each of its rows: depths and kind are only that)
     source = ColumnDataSource({"lon": [], "lat": [], "bias": [], "depths": [], "kind": []}, name="mm-locations")
     points = plot.scatter(
         "lon", "lat", source=source, size=_point_size(len(locations)), fill_color={"field": "bias", "transform": mapper},
-        line_color="#203047", line_width=0.7, line_alpha=0.65,
+        line_color="#203047", line_width=0.7, line_alpha=0.65, name="mm-points",
     )
     # the location clicked
     picked = ColumnDataSource({"lon": [], "lat": []}, name="mm-picked")
     plot.scatter("lon", "lat", source=picked, size=_point_size(len(locations)) + 9, fill_color=None, line_color="#0b0b0b",
                  line_width=2.5)
     plot.add_tools(_hover(
-        [points], [("lon", "Location", "place"), ("bias", "Mean bias", "bias"), ("depths", "Matched up", "counts"),
+        [points], [("lon", "Location", "place"), ("bias", coloured, "bias"), ("depths", counted, "counts"),
                    ("kind", "Click for", "click")],
         "return OceanValMap.about(special_vars.index, what);",
     ))
@@ -395,12 +516,15 @@ def map_figure(locations, bias, bar_title):
         plot.js_on_event(event, CustomJS(code="OceanValMap.tapped(cb_obj.x, cb_obj.y);"))
 
     # on the right, 80% as tall as the map and in the middle of it, its title on its right reading downwards
-    bar = ColorBar(
-        color_mapper=mapper, width=14, height=300, location="center", title=None, bar_line_color=None,
-        major_label_text_font=FONT, major_label_text_font_size="13px", major_label_text_color=plotnine_figures.MUTED,
-        major_tick_line_color=plotnine_figures.MUTED, background_fill_color=None, name="mm-bar", padding=10,
-    )
-    plot.add_layout(bar, "right")
+    for one in (mapper, other):
+        if one is None:
+            continue
+        plot.add_layout(ColorBar(
+            color_mapper=one, width=14, height=300, location="center", title=None, bar_line_color=None,
+            major_label_text_font=FONT, major_label_text_font_size="13px", major_label_text_color=plotnine_figures.MUTED,
+            major_tick_line_color=plotnine_figures.MUTED, background_fill_color=None, padding=10, visible=one is mapper,
+            name="mm-bar-log" if isinstance(one, LogColorMapper) else "mm-bar",
+        ), "right")
     # (the title is an axis with nothing but its name, which Bokeh writes in the middle, reading downwards. It has no
     # ticks, or it would have the latitudes: Safari writes them even at a text size of 0)
     plot.add_layout(LinearAxis(
@@ -413,19 +537,23 @@ def map_figure(locations, bias, bar_title):
 
 
 def _lines(plot, source, x, y):
-    """The observations' and the model's lines, with a dot at each value, and their legend above the plot."""
+    """The observations' line and, if the source has one, the model's, with a dot at each value; and with both, their
+    legend above the plot."""
     from bokeh.models import Legend, LegendItem
 
     from oceanval import plotnine_figures
 
     items, dots = [], []
-    for name, column in (("Observations", "observation"), ("Model", "model")):
+    both = "model" in source.data
+    for name, column in (("Observations", "observation"), ("Model", "model"))[:2 if both else 1]:
         colour = plotnine_figures.LINES[name]
         across, up = (column if x is None else x), (column if y is None else y)
         line = plot.line(across, up, source=source, line_color=colour, line_width=2)
         dot = plot.scatter(across, up, source=source, size=7, fill_color=colour, line_color="#ffffff", line_width=1)
         items.append(LegendItem(label=name, renderers=[line, dot]))
         dots.append(dot)
+    if not both:
+        return dots
     plot.add_layout(Legend(
         items=items, orientation="horizontal", border_line_color=None, label_text_font=FONT, label_text_font_size="14px",
         label_text_color=plotnine_figures.INK, location="center", padding=4,
@@ -436,23 +564,26 @@ def _lines(plot, source, x, y):
 ROW_HOVER = "return OceanValMap.row(special_vars.index, what);"
 
 
-def profile_figure(label):
-    """The pop-out's plot against depth, which the page fills with a location's values at one time."""
+# the values in a pop-out's tooltip
+VALUE_ROWS = [("observation", "Observation", "observation"), ("model", "Model", "model")]
+
+
+def profile_figure(label, columns=VALUES):
+    """The pop-out's plot against depth, which the page fills with a location's values (columns: the observations' alone,
+    or with the model's) at one time."""
     from bokeh.models import ColumnDataSource
 
     plot = _figure(label, "Depth (m)", x_range=_range("mm-x", 0, 1), y_range=_range("mm-y", 1, 0))
-    source = ColumnDataSource({"depth": [], "model": [], "observation": []}, name="mm-rows")
+    source = ColumnDataSource({"depth": [], **{x: [] for x in columns}}, name="mm-rows")
     dots = _lines(plot, source, None, "depth")
-    plot.add_tools(_hover(
-        dots, [("depth", "Depth", "depth"), ("observation", "Observation", "observation"), ("model", "Model", "model")],
-        ROW_HOVER,
-    ))
+    plot.add_tools(_hover(dots, [("depth", "Depth", "depth"), *(x for x in VALUE_ROWS if x[0] in columns)], ROW_HOVER))
     return plot
 
 
-def series_figure(label, axis, has_depth, daily=True):
+def series_figure(label, axis, has_depth, daily=True, columns=VALUES):
     """The pop-out's plot against time (an axis of DATES, MONTHS or NUMBERS), which the page fills with a location's
-    values. Dates that are not daily, of months or years, have no day on their axis: the page puts its ticks at months."""
+    values (columns, as profile_figure has them). Dates that are not daily, of months or years, have no day on their axis:
+    the page puts its ticks at months."""
     from bokeh.models import ColumnDataSource, CustomJSTickFormatter, FixedTicker
 
     x_range = _range("mm-x", 0.5, 12.5) if axis == MONTHS else _range("mm-x", 0, 1)
@@ -464,9 +595,9 @@ def series_figure(label, axis, has_depth, daily=True):
     if axis == DATES and not daily:
         plot.xaxis.ticker = FixedTicker(ticks=[], name="mm-ticks")
         plot.xaxis.formatter = CustomJSTickFormatter(code="return OceanValMap.monthOf(tick);")
-    source = ColumnDataSource({"x": [], "depth": [], "model": [], "observation": []}, name="mm-rows")
+    source = ColumnDataSource({"x": [], "depth": [], **{x: [] for x in columns}}, name="mm-rows")
     dots = _lines(plot, source, "x", None)
-    rows = [("x", "Time", "time"), ("observation", "Observation", "observation"), ("model", "Model", "model")]
+    rows = [("x", "Time", "time"), *(x for x in VALUE_ROWS if x[0] in columns)]
     if has_depth:
         rows.insert(1, ("depth", "Depth", "depth"))
     plot.add_tools(_hover(dots, rows, ROW_HOVER))
@@ -553,23 +684,12 @@ def _measures_of(prepared, measures):
     return bias, found
 
 
-def _about(view, month, times, layer):
-    """The line above the map: what is on it, in the month looked at."""
-    count, rows = len(view), int(view["count"].sum())
-    text = f"{count:,} location{'' if count == 1 else 's'}, {rows:,} matchup{'' if rows == 1 else 's'}"
-    text += {"surface": " at the surface", "bottom": " at the bottom"}.get(layer, "")
-    if "year" in times.columns:
-        years = times.year if month == ALL_MONTHS else times.year[times.month == month]
-        first, last = int(years.min()), int(years.max())
-        text += f", {first}" if first == last else f", {first} to {last}"
-    return text
-
-
-def write_matchup(folder, number, matchup, lon_lim=None, lat_lim=None, most=ROWS_MOST):
+def write_matchup(folder, number, matchup, lon_lim=None, lat_lim=None, most=ROWS_MOST, depths=None):
     """Write the data of one matchup (as save_config takes it) in folder, its files named for number, and return what
-    the page's button of it needs (its id, label, source and layer), or None if nothing of it is in the limits."""
-    from bokeh.embed import json_item
+    the page's button of it needs (its id, label, source and layer), or None if nothing of it is in the limits.
 
+    depths: the two the map is of (between_depths), for a matchup with depths: it is then of the casts with a value
+    between them, coloured by their mean bias there, and a click still plots every depth."""
     path, variable = matchup["path"], matchup["variable"]
     measures = bias = None
     stratified = variable == "stratification"
@@ -577,7 +697,10 @@ def write_matchup(folder, number, matchup, lon_lim=None, lat_lim=None, most=ROWS
         df, table = _stratification(path, lon_lim, lat_lim)
     else:
         df = pd.read_csv(path)
-    df = _within(df, lon_lim, lat_lim)
+    df = around = _within(df, lon_lim, lat_lim)
+    if depths is not None:
+        around = df.dropna(subset=["lon", "lat", *VALUES])
+        df = _casts_between(df, depths)
     if len(df) == 0:
         return None
     prepared = prepare(df)
@@ -593,7 +716,75 @@ def write_matchup(folder, number, matchup, lon_lim=None, lat_lim=None, most=ROWS
         name, units = "Temperature", "°C"
         bias_of = "Mean bias, surface minus bottom temperature"
         bar_title = _with_units(f"Model bias, {stratification.LABELS['dt'].lower()}", units)
+    seen = views(prepared, bias) if depths is None else _views_between(prepared, depths)
+    # one scale of colours for every month
+    colours = bias_colours(np.concatenate([view.bias for view in seen.values()]))
+    key = _write(
+        folder, number, prepared, seen, map_figure(prepared.locations, colours, bar_title, around=None if depths is None else around),
+        _with_units(name, units),
+        {
+            # the words of the line above the map for where in the water column
+            "where": {"surface": " at the surface", "bottom": " at the bottom"}.get(matchup["layer"], depth_words(depths)),
+            "name": name, "units": units, "bias": bias_of,
+        },
+        "day" in df.columns, measures, most,
+    )
+    return {"id": key, "label": title, "source": matchup["source"], "layer": matchup["layer"]}
 
+
+def _views_between(prepared, depths):
+    """views, coloured by the mean of the values between depths, or of the biases if there is a model; the line above the
+    map counts those values."""
+    rows = between_depths(prepared.rows, depths)
+    value = rows.model - rows.observation if "model" in rows.columns else rows.observation
+    seen = views(prepared, rows.loc[:, ["location", "time"]].assign(bias=value))
+    for view in seen.values():
+        view["count"] = view.n
+    return seen
+
+
+def write_observations(folder, number, df, name, units, title, source, depths=None, log=False, most=ROWS_MOST):
+    """Write the data of a map of observations alone, as write_matchup does of a matchup: df has lon, lat, observation,
+    and those there are of year, month, day and depth. name, units, title and source are what they are of, in
+    words.
+
+    The points are coloured by the mean of their values (log: on a logarithmic scale to start with), or of those between
+    two depths, as write_matchup's are. The index has the limits of each scale the page can choose: "scales", whose
+    logarithmic is None if no mean is above 0."""
+    from bokeh.models import LogColorMapper
+
+    around = df.dropna(subset=["lon", "lat", "observation"])
+    if depths is not None:
+        df = _casts_between(df, depths)
+    prepared = prepare(df)
+    if len(prepared.rows) == 0:
+        return None
+    seen = _views_between(prepared, depths)
+    means = np.concatenate([view.bias for view in seen.values()])
+    regular, logarithmic = value_colours(means), value_colours(means, log=True)
+    if not isinstance(logarithmic, LogColorMapper):
+        logarithmic = None
+    log = log and logarithmic is not None
+    first, other = (logarithmic, regular) if log else (regular, logarithmic)
+    label = _with_units(name, units)
+    key = _write(
+        folder, number, prepared, seen, map_figure(prepared.locations, first, label, "Mean value", "Observed", around, other), label,
+        {"where": depth_words(depths), "name": name, "units": units, "bias": "Mean value", "alone": True,
+         "scales": {"log": log, "regular": [regular.low, regular.high],
+                    "logarithmic": logarithmic and [logarithmic.low, logarithmic.high]}},
+        "day" in df.columns, None, most,
+    )
+    return {"id": key, "label": title, "source": source}
+
+
+def _write(folder, number, prepared, seen, drawn, label, words, daily, measures, most):
+    """Write a map's files, named for number: its rows (prepared), and its index, of what there is at each location in
+    each of the views seen (views), the map drawn (map_figure's figure and aspect) and the pop-out's figures, whose axis
+    is label. words are the index's, as the page's script has them; measures those of a stratification matchup. Returns
+    its id."""
+    from bokeh.embed import json_item
+
+    columns = [x for x in VALUES if x in prepared.rows.columns]
     locations, times, rows = prepared.locations, prepared.times, prepared.rows
     files, starts = split(locations["count"], most)
     key = f"m{number:02d}"
@@ -601,38 +792,45 @@ def write_matchup(folder, number, matchup, lon_lim=None, lat_lim=None, most=ROWS
         mine = np.flatnonzero(files == file)
         first = int(locations.start.iloc[mine[0]])
         part = rows.iloc[first:first + int(locations["count"].iloc[mine].sum())]
-        data = {"time": packed(part.time, "i4"), "model": packed(part.model), "observation": packed(part.observation)}
+        data = {"time": packed(part.time, "i4"), **{x: packed(part[x]) for x in columns}}
         if prepared.has_depth:
             data["depth"] = packed(part.depth)
         if measures is not None:
             data["measures"] = {str(i): measures[i] for i in mine.tolist() if i in measures}
         _script(os.path.join(folder, f"{key}_{file:04d}.js"), "rows", key, file, data)
 
-    label = _with_units(name, units)
-    seen = views(prepared, bias)
-    # one scale of colours for every month
-    plot, aspect = map_figure(locations, np.concatenate([view.bias for view in seen.values()]), bar_title)
+    plot, aspect = drawn
     kinds = {kind for view in seen.values() for kind in view.kind}
+    month_of = times.month.to_numpy()[rows.time]
+    year_of = times.year.to_numpy()[rows.time] if "year" in times.columns else None
+    location_of = rows.location.to_numpy()
+    depths = pd.Index(np.unique(rows.depth)) if prepared.has_depth else None
+    shown = {}
+    for month, view in seen.items():
+        mine = slice(None) if month == ALL_MONTHS else month_of == month
+        shown[str(month)] = entry = {
+            "location": packed(view.location, "i4"), "bias": packed(view.bias), "n": packed(view.n, "i4"),
+            "kind": packed(view.kind, "i4"), "depths": packed(view.depths, "i4"), "times": packed(view.times, "i4"),
+            "rows": packed(view["count"], "i4"),
+        }
+        if prepared.has_depth:
+            entry["levels"] = packed(levels(rows[mine], depths), "i4")
+        if year_of is not None:
+            # each location's first and last, as the line above the map is of those in the area shown
+            years = pd.Series(year_of[mine]).groupby(location_of[mine]).agg(["min", "max"])
+            entry["first"], entry["last"] = packed(years["min"], "i4"), packed(years["max"], "i4")
     index = {
-        "views": {
-            str(month): {
-                "about": _about(view, month, times, matchup["layer"]),
-                "location": packed(view.location, "i4"), "bias": packed(view.bias), "kind": packed(view.kind, "i4"),
-                "depths": packed(view.depths, "i4"), "times": packed(view.times, "i4"),
-            }
-            for month, view in seen.items()
-        },
-        "name": name, "units": units, "bias": bias_of, "hasDepth": prepared.has_depth, "aspect": aspect,
+        "views": shown, **words, "hasDepth": prepared.has_depth, "aspect": aspect,
         "map": json_item(plot),
-        "profile": json_item(profile_figure(label)) if PROFILE in kinds else None,
-        "series": json_item(series_figure(label, prepared.axis, prepared.has_depth, "day" in df.columns)) if SERIES in kinds else None,
+        "profile": json_item(profile_figure(label, columns)) if PROFILE in kinds else None,
+        "series": json_item(series_figure(label, prepared.axis, prepared.has_depth, daily, columns)) if SERIES in kinds else None,
         "axis": prepared.axis,
         "times": {"label": times.label.tolist(), "x": times.x.tolist(), "month": times.month.tolist()},
         "lon": packed(locations.lon, "f8"), "lat": packed(locations.lat, "f8"),
         "file": packed(files, "i4"), "start": packed(starts, "i4"), "count": packed(locations["count"], "i4"),
     }
     _script(os.path.join(folder, f"{key}.js"), "index", key, index)
-    return {"id": key, "label": title, "source": matchup["source"], "layer": matchup["layer"]}
+    return key
 
 
 # ---- the page ----
@@ -673,7 +871,8 @@ def page(entries):
 <p class="ov-map-lede">Each point is a location where the model and point observations were matched up, coloured by the mean model bias
 (model minus observation). Click a point with more than one depth or time to plot its values.</p>
 <div class="ov-map-picks" role="group" aria-label="Variable and source">{buttons}</div>
-<label class="ov-map-month" id="ov-map-month" hidden>Month <select id="ov-map-months"></select></label>
+<div class="ov-map-month" id="ov-map-month" hidden>Month <button type="button" id="ov-map-months" aria-expanded="false" aria-controls="ov-map-month-list"></button>
+<div class="ov-map-month__list" id="ov-map-month-list" role="group" aria-label="Months" hidden></div></div>
 <p class="ov-map-about" id="ov-map-about" aria-live="polite"></p>
 <div class="ov-map-box" id="ov-map-box" tabindex="-1"><div class="ov-map-figure" id="ov-map-figure"></div>
 <div class="ov-map-busy" id="ov-map-busy" role="status"><span class="ov-map-spinner"></span><span id="ov-map-busy-text">Reading the matchups</span></div></div>

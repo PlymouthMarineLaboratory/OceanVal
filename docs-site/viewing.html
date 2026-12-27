@@ -94,6 +94,7 @@
       <li><a href="#map">The map</a></li>
       <li><a href="#location">Plots of a location</a></li>
       <li><a href="#validation">An existing validation</a></li>
+      <li><a href="#datastore">The observational datastore</a></li>
     </ul>
   </aside>
 
@@ -179,7 +180,24 @@
       <li><strong>Click the model or observations map</strong> to plot the model and the observations at that grid cell together: the time series, the seasonal cycle, the depth profile at a time and the mean depth profile, whichever the matchup has the data for. Click the model minus observations map for a time series of the bias (model minus observations), by month for a climatology.</li>
     </ul>
     <h3>Point matchups</h3>
-    <p>Each location is coloured by the mean model bias (model minus observation). Choose the variable, the observations and the month on the left, and whether to look at the surface, near the bottom or the whole water column if there are matchups of more than one. Click a location for its values: a profile for each time it was sampled, or a time series. This is the map a validation report has on its <strong>Map of point matchups</strong> page.</p>
+    <p>Each location is coloured by the mean model bias (model minus observation). Choose the variable, the observations and the months (tick boxes, one or several) on the left, and whether to look at the surface, near the bottom or the whole water column if there are matchups of more than one. For the whole water column, type depths in <strong>Depth from</strong> and <strong>Depth to</strong> to colour the map by the mean bias between them; an empty box is no limit. Click a location for its values: a profile for each time it was sampled, or a time series. The column on the left counts the locations and matchups in the area the map shows. This is the map a validation report has on its <strong>Map of point matchups</strong> page.</p>
+
+    <p><strong>Save matchups</strong> saves those selected on the map as a csv file: the rows of the matchups in the ticked months and in the area the map shows, so zoom or move the map to choose it. The window it opens starts in the directory <code>oceanval</code> was run from; give the file a name (<code>.csv</code> is added).</p>
+
+    <h2 id="datastore">The observational datastore</h2>
+    <p><strong>View the observational datastore</strong>, at the bottom left of the first page, maps the observations OceanVal has kept in your <a href="app.html#data-store">data store</a>, with no simulation or matchup. Choose <strong>Gridded data</strong> or <strong>Point data</strong>; each says how many datasets are complete, partial and not downloaded. It only looks: nothing is downloaded, and nothing in the store is changed, unless you choose Expand.</p>
+    <p>The <strong>Variable</strong> and <strong>Dataset</strong> lists have what is in the data store first, then what is not downloaded. Below them is how much of the dataset is held:</p>
+    <ul>
+      <li><strong>Complete</strong>: every year, all of its area and, where it has one, the water column.</li>
+      <li><strong>Partial</strong>: what is held, and what is not: the years, decades or months, the rest of the area, or the depths below the surface. ICES and the World Ocean Database are always partial, as their past years keep gaining observations.</li>
+      <li><strong>Not downloaded</strong>: there is no map, only the years the dataset covers.</li>
+    </ul>
+    <p><strong>Expand</strong>, below a partial or missing dataset, <a href="app.html#expand">adds to it</a> in the background. The page says while it is being added to, and the map has the new data once it ends.</p>
+    <h3>Gridded data</h3>
+    <p>One map of the observations, with the time slider, depths and colour scale of an existing validation&rsquo;s. The data store can hold a different area for each year, as each matchup keeps the area it needed. The map then stays on all of the area held, so it does not move as you step through the times, and a line above it says which area the time shown is held for. World Ocean Atlas 2023 temperature and salinity have a <strong>Decade</strong> list.</p>
+    <p>Click the map for the time series, the seasonal cycle, the depth profile at a time and the mean depth profile there, whichever the dataset has the data for. A time series has a gap where a year does not cover the place.</p>
+    <h3>Point data</h3>
+    <p>Each location is coloured by the mean of its observations over all depths; for a range of them, type depths in <strong>Depth from</strong> and <strong>Depth to</strong> (an empty box is no limit). <strong>Minimum</strong> and <strong>Maximum</strong> set the ends of the colour scale (an empty box shows the end OceanVal chose), and <strong>Logarithmic</strong> makes it logarithmic; they stay until you change the variable. Tick the months to look at, and click a location for its profiles or its time series. <strong>Save observations</strong> saves those in the ticked months, the depths chosen and the area the map shows as a csv file, outside the data store.</p>
 
     <p>To look at a simulation&rsquo;s climatologies and time series, see <a href="analyzing.html">Analyzing simulations</a>.</p>
   </div>

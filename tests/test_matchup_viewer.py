@@ -12,6 +12,7 @@ import urllib.request
 
 import matchup_files as made
 import numpy as np
+import pandas as pd
 import pytest
 import xarray as xr
 from test_app import get, get_json, leftover_dir, post  # noqa: F401 (leftover_dir is autouse)
@@ -429,6 +430,30 @@ def test_a_point_matchups_data_are_written_and_removed(app):
     assert _ask(app, "points", "temperature/ICES/all")["id"] not in (reply["id"], "m02")
 
 
+def test_a_point_matchup_between_two_depths(app, tmp_path):
+    _open(app, "point")
+    whole = _ask(app, "points", "temperature/ICES/all")
+    assert whole["depths"] == [None, None] and _ask(app, "points", "temperature/ICES/surface")["depths"] is None
+    some = _ask(app, "points", "temperature/ICES/all", depths="[10, 20]")
+    assert some["depths"] == [10, 20] and some["id"] != whole["id"]
+    assert " from 10 to 20 m" in get(app, "/api/matchup/points/file", name=f"{some['id']}.js")[1]
+    none = _ask(app, "points", "temperature/ICES/all", depths="[60, 70]")
+    assert none == {"ok": False, "error": "There are no matchups between 60 and 70 m.", "depths": [60, 70]}
+    assert not _ask(app, "points", "temperature/ICES/all", depths="[9, 1]")["ok"]
+    reply = _save(app, depths=[10, 20], directory=str(tmp_path), name="deep")
+    expected = profiles().query("10 <= depth <= 20")
+    assert reply["rows"] == len(expected) == 4
+    pd.testing.assert_frame_equal(pd.read_csv(tmp_path / "deep.csv"), expected.reset_index(drop=True), check_dtype=False)
+    # only the last few maps are kept, and that looked at again is one of them
+    made = []
+    for depth in range(matchup_viewer.POINT_MAPS):
+        made.append(_ask(app, "points", "temperature/ICES/all", depths=f"[0, {depth + 1}]")["id"])
+        assert _ask(app, "points", "temperature/ICES/all", depths="[10, 20]")["id"] == some["id"]
+    names = os.listdir(app._points_folder.name)
+    assert {name[:-3].split("_")[0] for name in names} == {some["id"], *made[1:]}
+    assert _ask(app, "points", "temperature/ICES/all")["id"] not in (whole["id"], *made)
+
+
 @pytest.mark.parametrize("path", [
     *(f"/api/matchup/{name}" for name in ("open", "maps", "limits", "values", "point", "point/plot", "points", "points/file")),
     "/matchup_map.js", "/bokeh-gl.min.js",
@@ -449,3 +474,66 @@ def test_every_kind_has_a_view():
 
     assert set(matchup_viewer.VIEWS) == {"gridded", "point"}
     assert all(callable(getattr(App, name)) for name in MATCHUP_REPLIES.values())
+
+
+# ---- saving the point matchups selected on the map ----
+
+
+def _save(app, **form):
+    asked = {"key": "temperature/ICES/all", "months": None, "lon": [-180, 180], "lat": [-90, 90], "replace": False, **form}
+    status, reply = post(app, "/api/matchup/points/save", asked)
+    assert status == 200
+    return reply
+
+
+def test_the_matchups_selected_are_saved_as_a_csv(app, tmp_path):
+    assert _open(app, "point")[0] == 200
+    reply = _save(app, months=[3], lon=[-3.5, 0.0], lat=[49.0, 51.0], directory=str(tmp_path), name="some")
+    assert reply == {"ok": True, "path": str(tmp_path / "some.csv"), "rows": 2}
+    expected = profiles().query("month == 3 and -3.5 <= lon <= 0 and 49 <= lat <= 51")
+    pd.testing.assert_frame_equal(pd.read_csv(tmp_path / "some.csv"), expected.reset_index(drop=True), check_dtype=False)
+    # a file that is there is only written over when told to
+    before = (tmp_path / "some.csv").read_text()
+    assert _save(app, directory=str(tmp_path), name="some.csv") == {"ok": False, "exists": "some.csv"}
+    assert (tmp_path / "some.csv").read_text() == before
+    assert _save(app, directory=str(tmp_path), name="some", replace=True)["rows"] == len(profiles()) == 14
+    pd.testing.assert_frame_equal(pd.read_csv(tmp_path / "some.csv"), profiles(), check_dtype=False)
+    # an extension typed is not doubled, whatever its case
+    assert _save(app, directory=str(tmp_path), name=" Other.CSV ")["path"] == str(tmp_path / "Other.CSV")
+    # with no directory, it is the one oceanval was run from, and the path is shown from there
+    reply = _save(app, key="temperature/ICES/surface", directory="", name="here")
+    assert reply == {"ok": True, "path": "here.csv", "rows": 3}
+    os.remove(os.path.join(app.cwd, "here.csv"))
+
+
+def test_what_cannot_be_saved_is_said_in_words(app, tmp_path):
+    assert _open(app, "point")[0] == 200
+    for name in ("", "  ", "a/b", "../up"):
+        assert _save(app, directory=str(tmp_path), name=name)["error"] == "Give a file name, with no directories in it."
+    assert _save(app, directory=str(tmp_path / "gone"), name="x")["error"] == "That directory is not there."
+    inside = os.path.join(app.cwd, "oceanval_matchups", "point")
+    assert "outside oceanval_matchups" in _save(app, directory=inside, name="x")["error"]
+    assert not os.path.exists(os.path.join(inside, "x.csv"))
+    # nor by way of a link into it
+    os.symlink(inside, tmp_path / "link")
+    assert "outside oceanval_matchups" in _save(app, directory=str(tmp_path / "link"), name="x")["error"]
+    none = "There are no matchups in those months and that area."
+    assert _save(app, lon=[100, 120], directory=str(tmp_path), name="x")["error"] == none
+    assert _save(app, months=[], directory=str(tmp_path), name="x")["error"] == none
+    assert _save(app, key="nothing/here/all", directory=str(tmp_path), name="x")["error"] == "That matchup is not there."
+    locked = tmp_path / "locked"
+    locked.mkdir(mode=0o500)
+    try:
+        assert _save(app, directory=str(locked), name="x")["error"].startswith("The file could not be saved:")
+    finally:
+        locked.chmod(0o700)
+    assert not list(tmp_path.rglob("*.csv"))
+
+
+def test_the_csv_files_are_listed_only_to_save_one(app, tmp_path):
+    for name in ("b.csv", "A.csv", "c.txt"):
+        (tmp_path / name).write_text("")
+    found = get_json(app, "/api/browse", path=str(tmp_path), csv="1")[1]
+    assert found["csv_list"] == [{"name": "A.csv"}, {"name": "b.csv"}] and found["csv_more"] == 0 and found["csv_files"] == 2
+    found = get_json(app, "/api/browse", path=str(tmp_path))[1]
+    assert "csv_list" not in found and found["csv_files"] == 2

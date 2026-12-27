@@ -64,29 +64,31 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
 
 ### The data store page and Expand (`oceanval/store_view.py`, `store_expand.py`)
 
-- **View the data store** (Tools & checks' second tile, view `datastore`, `POST /api/data_store_view`, `App.view_data_store`, the user's design, 2026-11-09): every
-  built-in dataset (`app.BUILTIN_DATASETS`) in **two tables**, "In the data store" (Environmental variable, Data source, Web link, Year, Water-column, lon-lat extent) and
-  "Not in the data store" (the years it covers, grey "Covers ..." beside the years held). `store_view.view` only looks (`data_store.pieces`: read-only, nothing written or
-  locked). **The extent is read from the stored files themselves** (`_box_of_file`: netCDF lon/lat, ICES csv columns; longitudes above 180 wrapped), never the index's `box`,
+- **View the observational datastore** (the landing page's fourth tile, bottom left, `#home-datastore`, view `datastore`, 2026-12-27; it replaced "View the data store", two tables in Tools & info): two tiles,
+  **Gridded data** and **Point data**, with how many datasets are complete, partial and not downloaded, then the maps (`store_viewer.py`, see [tools-and-viewer.md](tools-and-viewer.md)).
+  `POST /api/data_store_view` (`App.view_data_store`, `store_view.view`) has a row for every built-in dataset the store keeps: not EN4 (`store_expand.kept`), nor stratification
+  (`WORKED_OUT`: it is worked out from temperature and salinity, though Expand still offers it). `view` only looks (`data_store.pieces`: read-only, nothing written or locked).
+  A row's `state` is `empty`, `partial` or `complete`; `missing` is what is lacking in sentences, `periods` and `missing_periods` the years, decades or months held and not (`store_view.periods` says what a
+  dataset is made of), `areas` the area of each where they differ, and `filled` what the Expand form starts with (the box of all that is held, and `all`/`top`).
+  **The extent is read from the stored files themselves** (`_box_of_file`: netCDF lon/lat, ICES csv columns; longitudes above 180 wrapped), never the index's `box`,
   which is what was asked for (NSBC's file is lon -15..13, the index says -20..13). A file under a netCDF read holds `netcdf_lock.LOCK`. The folder is the one saved in the settings,
   never one the request names.
-- **Expand** (any built-in dataset; a button on every row opens the form with that dataset fixed, **Expand multiple variables** at the top picks several with +/- buttons):
+- **Expand** (any built-in dataset; a button on each dataset's page opens the form with that dataset fixed and its area and levels filled in (`fillFromHeld`, marked `is-oceanval`) and the years not held listed, **Add to the datastore** below the two tiles picks several with +/- buttons):
   year range (year-based datasets, and the decades of WOA23 temperature/salinity), lon-lat extent (not GLODAP or Hansell, kept whole), water column Yes/No (WOA23 only: `all`/`top`).
   `store_expand.check` validates the form, `store_expand.run` fetches **with the arguments a matchup gives**, through `data_store.gridded(..., store_only=True, on_piece=)` and
   `data_store.ices(..., store_only=True, on_piece=)` (nothing opened or read back; they return counts; a callback that raises never stops the work), with the use mode forced to
   "always" (what is held is not downloaded again; `data_store.wod` for WOD, one item for every WOD variable), so areas widen, levels replace only as a matchup's do, and `top` never downgrades `all`. It runs in a killable child (`app_child expand <json>`,
   news by `prompts.tell` `{"kind": "expand", ...}`), **in the background and one job at a time** (`App._store_jobs`, `state()["store_expand"]["jobs"]`, routes
-  `/api/store_expand`, `_cancel`, `_clear`): a circle turns beside the button while any is queued/working, the form closes on submit so another can be asked for, a working job
+  `/api/store_expand`, `_cancel`, `_clear`): a circle turns beside the button (and on the datasets' pages, `[data-adding]`) while any is queued/working, the open page is read again when one ends, the form closes on submit so another can be asked for, a working job
   counts in `_busy()` (closing the browser does not kill it), Restart and quit stop every job (`_drop_store_expand`), and what was downloaded stays. Tests: `tests/test_store_expand.py`.
-- **Complete** (the user's design, 2026-11-13): a row the store holds all of shows a teal **✓ Complete** tag (`.store__complete`, a span, not a `.btn`) in place of
-  Expand, and one whose years are all held shows **✓ All years** (`All decades` for WOA23 temperature/salinity, `All months` for WOA23's monthly climatologies) in place of the
-  grey "Covers ...". `store_view._stored` works it out from the index alone (no file read; `store_view.complete` is the same for the server): each unit (a server file,
+- **Complete** (the user's design, 2026-11-13): a dataset the store holds all of says **Complete** (a green tick, read and not pressed) and has no
+  Expand, and one whose years are all held says so (`all years`, `all decades` for WOA23 temperature/salinity, `all months` for WOA23's monthly climatologies) in what is held. `store_view._stored` works it out from the index alone (no file read; `store_view.complete` is the same for the server): each unit (a server file,
   `url` from `data_store.pieces`; or a year, for `BY_YEAR`) must be held, by a piece whose `box` contains the dataset's domain (`data_store.GLOBAL`, or
   `data_store.DOMAINS` for NSBC, its grid's outer cell centres) and, for WOA23, with `levels == "all"`. A 1° global fetch is `box == GLOBAL` (`_widen`). Units:
   `find_recipe`'s files (every decade's for WOA23 T/S; OCCCI's 1998-2024 list), or for `BY_YEAR` every year of the catalogue `range`, an open end being
   **last year** (`_last_full_year`; the year now is never kept), from 1982 for OISST (`_FIRST_KEPT`: 1981 has 4 months). Kept-whole datasets (GLODAPv3, Hansell,
   and the plain files SOCAT, MPI-SOM, COPEPOD, GLODAP) are complete once held. **ICES and WOD are never complete** (`LIVE`: past years keep gaining data). Complete rows are
-  "complete" and cannot be picked in Expand multiple variables, and `App.store_expand` refuses a request of complete datasets alone.
+  "complete" and cannot be picked in Add to the datastore, and `App.store_expand` refuses a request of complete datasets alone.
 - **Complete means no download, for any model area** (2026-11-16, a global model re-downloaded NSBC that the page called Complete): the lookup
   (`gridded`'s `_covering`) needs the held piece's box to contain the model's box, but the page needs only the dataset's `DOMAINS`. So `gridded` cuts the
   model's box to the dataset's domain first (`within_domain`; a box not over the domain at all is the domain), and a global model, or one partly outside NSBC, is

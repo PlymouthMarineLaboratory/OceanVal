@@ -408,6 +408,8 @@ def _seasonal(state, about, values, style):
     low, high = (np.array([rows[pick(means[rows])] for rows in these]) for pick in (np.argmin, np.argmax))
     mean = np.array([means[rows].mean() for rows in these])
     log = _logarithmic(style["log"], mean)
+    # (a climatology has one of each month, so there are no years to compare)
+    several = any(len(rows) > 1 for rows in these)
     source = _source("pt-line", {
         "x": found.astype("float64"), "y": mean, "flat": _flat(mean, len(mean), log), "month": [MONTHS[month - 1] for month in found],
         "low": means[low], "high": means[high], "low_year": years[low], "high_year": years[high],
@@ -415,13 +417,15 @@ def _seasonal(state, about, values, style):
     breaks = np.diff(found) > 1
     drawn = _source("pt-drawn", {"x": _broken(found, breaks), "y": _broken(mean, breaks)})
     plot = _figure(None, _titled(about), x_range=_range("pt-x", 0.6, 12.4), log="y" if log else None)
-    band = plot.patches("along", "across", **_band(found.astype("float64"), mean, means[low], means[high], breaks, log))
-    _fit(plot, "y", mean, log, band, _line(plot, drawn, "x", "y"), _dots(plot, source, "x", "y"))
+    shown = []
+    if several:
+        shown.append(plot.patches("along", "across", **_band(found.astype("float64"), mean, means[low], means[high], breaks, log)))
+    _fit(plot, "y", mean, log, *shown, _line(plot, drawn, "x", "y"), _dots(plot, source, "x", "y"))
     _month_axis(plot.xaxis[0])
     _hover(plot, source, units, [
         ("", "@month"), ("Mean", "@y{value}"), ("Lowest", "@low{value} in @low_year"),
         ("Highest", "@high{value} in @high_year"),
-    ])
+    ] if several else [("", "@month"), (_named(about)[0], "@y{value}")])
     return Made(plot, [], log)
 
 

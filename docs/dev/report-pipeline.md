@@ -234,7 +234,13 @@ concise or detailed, with no option. It is **not a notebook**, so PDF and Word, 
   never more than one depth at once) or `VALUE` (nothing to plot: a click does nothing). Nothing is written below the map
   (the user's choice, 2026-12-26: it was not useful). A location is lon/lat to `PLACES` (4) decimals.
 - **Months**: `views` gives that for all months and, if there is more than one, for each **calendar** month, whatever the year; what a
-  click shows can differ between them. The colour scale (`bias_span`) is one for all of them. The page keeps each matchup's month.
+  click shows can differ between them. The colour scale (`bias_span`) is one for all of them.
+- **Ticking months** (2026-12-27): the drop-down is tick boxes, any set of months. Too many sets to work out in Python, so
+  `combine` in the script puts the ticked months' views together: the bias weighted by `n` (the values it is the mean of, not the
+  rows: a cast can have none), times and rows summed (a time is of one month), depths as the union of each month's `levels`, and
+  the line above the map written from `rows`, `first` and `last` (each location's years) and `where`. That line counts only the
+  locations in the area the map shows (`inView`, at each change of its ranges, once a frame). The page keeps each matchup's ticks; the app carries the last
+  ones to the next matchup (the `ov-months` event).
 - **Stratification** has measures, not depths: the pop-out is the cast's temperature from `_profiles.csv.gz`, with its measures in a
   table, and the map is the bias of `dt`.
 - `data/matchup_map.js` and `.css` are the page's script and style; the pop-out has `report_gallery`'s classes. The page is not made by

@@ -1,8 +1,11 @@
 /* The script of the report's "Map of point matchups" page (oceanval/matchup_map.py, which writes the data it reads).
 
 The data come as scripts, as a page opened from disk cannot fetch a file: each calls OceanValMap.index (a matchup: its
-map, and what there is at each location, over all months and in each) or OceanValMap.rows (the rows of some of its
-locations). They are loaded once, when first needed. */
+map, and what there is at each location, over all months and in each, which combine puts together for those ticked) or OceanValMap.rows (the rows of some of its
+locations). They are loaded once, when first needed.
+
+The OceanVal window has maps of observations alone too, whose index is "alone": they have no model, and the "bias" of a
+location is the mean of its values. */
 window.OceanValMap = (function () {
   "use strict";
   var VALUE = 0, SERIES = 1, PROFILE = 2, ALL = "0";
@@ -11,7 +14,7 @@ window.OceanValMap = (function () {
   // a click this near a location's point (in pixels, from its middle) is on it
   var NEAR = 12;
   var indexes = {}, files = {}, loading = {};
-  // the matchup shown, the month of each matchup looked at, and the map's Bokeh view
+  // the matchup shown, the ticked months of each matchup looked at (null for all of them), and the map's Bokeh view
   var shown = null, months = {}, map = null, asked = 0;
   // the pop-out: what is in it, its plot, and what had the focus before it
   var open = null, plot = null, before = null;
@@ -26,6 +29,8 @@ window.OceanValMap = (function () {
     ring: true,
     source: function (name) { return folder() + "/" + name + ".js"; },
     problem: function () { return "The data of this map could not be read. The folder " + folder() + " must be beside this page."; },
+    // what is said while a map is read
+    reading: "Reading the matchups",
     clear: 110, opened: function () {}, closed: function () {},
   };
   function folder() { return document.querySelector(".ov-map-page").dataset.folder; }
@@ -56,9 +61,12 @@ window.OceanValMap = (function () {
     ["file", "start", "count"].forEach(function (key) { data[key] = unpack(data[key], Int32Array); });
     Object.keys(data.views).forEach(function (month) {
       var view = data.views[month];
-      ["location", "kind", "depths", "times"].forEach(function (key) { view[key] = unpack(view[key], Int32Array); });
+      ["location", "n", "kind", "depths", "times", "rows", "levels", "first", "last"].forEach(function (key) {
+        if (view[key] !== undefined) view[key] = unpack(view[key], Int32Array);
+      });
       view.bias = unpack(view.bias, Float32Array);
     });
+    data.combined = {};
     indexes[id] = data;
   }
 
@@ -106,9 +114,90 @@ window.OceanValMap = (function () {
 
   function counted(count, one) { return count.toLocaleString("en-GB") + " " + one + (count === 1 ? "" : "s"); }
 
+  // what a map is of, and the values its rows have
+  function one(data) { return data.alone ? "observation" : "matchup"; }
+  function values(data) { return data.alone ? ["observation"] : ["model", "observation"]; }
+
   function place(data, location) { return degrees(data.lat[location], "NS") + ", " + degrees(data.lon[location], "EW"); }
 
-  function view() { return indexes[shown].views[months[shown]]; }
+  // the calendar months a matchup has to tick, in order: none if it has only one
+  function monthsOf(data) {
+    return Object.keys(data.views).filter(function (month) { return month !== ALL; }).map(Number)
+      .sort(function (a, b) { return a - b; });
+  }
+
+  // What there is at each location over the ticked months, as a month's view is: null is all of them
+  function combine(data, ticked) {
+    if (!ticked) return data.views[ALL];
+    if (ticked.length === 1) return data.views[ticked[0]];
+    var key = ticked.join();
+    if (data.combined[key]) return data.combined[key];
+    var at = new Map(), dated = data.views[ALL].first !== undefined;
+    ticked.forEach(function (month) {
+      var one = data.views[month], level = 0;
+      one.location.forEach(function (location, i) {
+        var sum = at.get(location);
+        if (!sum) {
+          at.set(location, sum = {
+            total: 0, n: 0, times: 0, rows: 0, depths: new Set(), profile: false, first: Infinity, last: -Infinity,
+          });
+        }
+        if (dated) { sum.first = Math.min(sum.first, one.first[i]); sum.last = Math.max(sum.last, one.last[i]); }
+        // a location with no bias to show in a month has no values of it either
+        if (one.n[i]) { sum.total += one.bias[i] * one.n[i]; sum.n += one.n[i]; }
+        sum.times += one.times[i];
+        sum.rows += one.rows[i];
+        if (one.kind[i] === PROFILE) sum.profile = true;
+        if (one.levels) for (var k = 0; k < one.depths[i]; k++) sum.depths.add(one.levels[level++]);
+      });
+    });
+    var locations = Array.from(at.keys()).sort(function (a, b) { return a - b; });
+    function each(Type, value) { return Type.from(locations, function (location) { return value(at.get(location)); }); }
+    return (data.combined[key] = {
+      location: Int32Array.from(locations),
+      bias: each(Float32Array, function (sum) { return sum.n ? sum.total / sum.n : NaN; }),
+      // (with no depths, every location has its one, as in a month's view)
+      depths: each(Int32Array, function (sum) { return sum.depths.size || 1; }),
+      times: each(Int32Array, function (sum) { return sum.times; }),
+      rows: each(Int32Array, function (sum) { return sum.rows; }),
+      // a time is of one month, so the times of the months add up, and each is as deep as it was
+      kind: each(Int32Array, function (sum) { return sum.profile ? PROFILE : sum.times >= 2 ? SERIES : VALUE; }),
+      first: dated ? each(Int32Array, function (sum) { return sum.first; }) : undefined,
+      last: dated ? each(Int32Array, function (sum) { return sum.last; }) : undefined,
+    });
+  }
+
+  function view() { return combine(indexes[shown], months[shown]); }
+
+  // the locations on the map (by their place in the view of the ticked months) that are in the area it shows
+  function inView() {
+    var figure = map[0].model, source = model(map, "mm-locations").data, x = figure.x_range, y = figure.y_range, inside = [];
+    for (var i = 0; i < source.lon.length; i++) {
+      if (source.lon[i] >= x.start && source.lon[i] <= x.end && source.lat[i] >= y.start && source.lat[i] <= y.end) inside.push(i);
+    }
+    return inside;
+  }
+
+  // the line above the map: what is in the area it shows, in the ticked months
+  function aboutView(data, seen, inside) {
+    if (!seen.location.length) return "Tick a month to see its " + one(data) + "s";
+    if (!inside.length) return "No " + one(data) + "s in the area shown";
+    var rows = 0, first = Infinity, last = -Infinity;
+    inside.forEach(function (i) {
+      rows += seen.rows[i];
+      if (seen.first) { first = Math.min(first, seen.first[i]); last = Math.max(last, seen.last[i]); }
+    });
+    var text = counted(inside.length, "location") + ", " + counted(rows, one(data)) + data.where;
+    if (seen.first) text += ", " + first + (last === first ? "" : " to " + last);
+    return text;
+  }
+
+  // write that line, at a change of the ticked months or of the area shown
+  function recount() {
+    var text = aboutView(indexes[shown], view(), inView());
+    // (it is read aloud when it changes, so it is not written again the same)
+    if ($("ov-map-about").textContent !== text) $("ov-map-about").textContent = text;
+  }
 
   function found(data, seen, i) {
     return (data.hasDepth ? counted(seen.depths[i], "depth") + ", " : "") + counted(seen.times[i], "time");
@@ -186,7 +275,7 @@ window.OceanValMap = (function () {
     model(map, "mm-locations").data = {
       lon: lon, lat: lat, bias: Array.from(seen.bias), depths: Array.from(seen.depths), kind: Array.from(seen.kind),
     };
-    $("ov-map-about").textContent = seen.about;
+    recount();
     unpick();
   }
 
@@ -194,32 +283,106 @@ window.OceanValMap = (function () {
     if (map) model(map, "mm-picked").data = { lon: [], lat: [] };
   }
 
+  // the tick boxes: one for all the months, and one for each there is
   function monthList(id) {
-    var data = indexes[id], there = Object.keys(data.views).filter(function (month) { return month !== ALL; });
-    there.sort(function (a, b) { return a - b; });
+    var there = monthsOf(indexes[id]);
+    openMonths(false);
     $("ov-map-month").hidden = !there.length;
-    $("ov-map-months").replaceChildren.apply($("ov-map-months"), [ALL].concat(there).map(function (month) {
-      return element("option", { value: month }, month === ALL ? "All months" : MONTHS[month - 1]);
+    $("ov-map-month-list").replaceChildren.apply($("ov-map-month-list"), [0].concat(there).map(function (month) {
+      var box = element("input", { type: "checkbox", class: "tick", value: String(month) });
+      return element("label", { class: "tick-label" }, box, element("span", {}, month ? MONTHS[month - 1] : "All months"));
     }));
-    $("ov-map-months").value = months[id];
+    showTicks(id);
+  }
+
+  // the ticks, and the words on the button that opens them
+  function showTicks(id) {
+    var ticked = months[id];
+    $("ov-map-month-list").querySelectorAll("input").forEach(function (box) {
+      var month = Number(box.value);
+      box.checked = !ticked || ticked.indexOf(month) >= 0;
+      box.indeterminate = !month && Boolean(ticked && ticked.length);
+    });
+    var text = !ticked ? "All months" : !ticked.length ? "No months" : ticked.length === 1 ? MONTHS[ticked[0] - 1]
+      : ticked.map(function (month) { return MONTHS[month - 1].slice(0, 3); }).join(", ");
+    $("ov-map-months").textContent = $("ov-map-months").title = text;
+  }
+
+  // the ticked months as they are kept: null if that is every month there is
+  function kept(data, ticked) { return ticked.length === monthsOf(data).length ? null : ticked; }
+
+  function openMonths(yes) {
+    $("ov-map-month-list").hidden = !yes;
+    $("ov-map-months").setAttribute("aria-expanded", String(yes));
+  }
+
+  // a box has been ticked or unticked
+  function ticked(box) {
+    if (!shown) return;
+    var data = indexes[shown], month = Number(box.value), now = months[shown] || monthsOf(data);
+    if (!month) now = box.checked ? monthsOf(data) : [];
+    else {
+      now = now.filter(function (one) { return one !== month; });
+      if (box.checked) now.push(month);
+      now.sort(function (a, b) { return a - b; });
+    }
+    months[shown] = kept(data, now);
+    showTicks(shown);
+    // (the OceanVal window keeps them for the next matchup)
+    $("ov-map-month").dispatchEvent(new CustomEvent("ov-months", { detail: months[shown] }));
+    if (map) drawMonth();
+  }
+
+  function barsOf(views) {
+    return ["mm-bar", "mm-bar-log"].map(function (name) { return model(views, name); }).filter(Boolean);
+  }
+
+  // colour the points on the logarithmic scale or the regular one, between two values
+  function colours(choice) {
+    if (!map) return;
+    barsOf(map).forEach(function (bar) {
+      var mine = (bar.name === "mm-bar-log") === choice.log;
+      if (mine) {
+        bar.color_mapper.setv({ low: choice.low, high: choice.high });
+        var glyph = model(map, "mm-points").glyph;
+        glyph.fill_color = { field: "bias", transform: bar.color_mapper };
+        // (Bokeh does not colour the points again for new ends of the scale they have)
+        glyph.change.emit();
+      }
+      bar.visible = mine;
+    });
+  }
+
+  // whether the map has been zoomed or moved from all of it
+  function zoomed(x, y) {
+    return [x.start, x.end, y.start, y.end].join() !== [x.reset_start, x.reset_end, y.reset_start, y.reset_end].join();
+  }
+
+  // the area the map shows, for another map of the same places to start with; null if it is all of it, or there is none
+  function area() {
+    if (!map) return null;
+    var x = map[0].model.x_range, y = map[0].model.y_range;
+    return zoomed(x, y) ? [x.start, x.end, y.start, y.end] : null;
   }
 
   // The map's box is as tall as its distances need, but never more than the window shows with the report's
   // wordmark clear of it under it (settings.clear). BESIDE and BELOW are what the axes, the colour bar and the tools take
   // of it.
-  var BESIDE = 170, BELOW = 40;
+  var BESIDE = 140, BELOW = 106;
   function size(data) {
     var box = $("ov-map-figure"), room = window.innerHeight - box.getBoundingClientRect().top - window.scrollY - settings.clear;
     box.style.height = Math.round(Math.max(300, Math.min((box.clientWidth - BESIDE) * data.aspect + BELOW, room))) + "px";
   }
 
-  // show a matchup, in the month last looked at, or the one given if there are matchups in it
-  async function pick(id, month) {
+  // show a matchup, in the months last ticked, or in those of the ones given that it has (null, or if it has none of
+  // them: all). shows: the area it starts with, as area gives it, if not all of it. choose: gives what colours is
+  // to be given, of the map's "scales" (a map of observations alone)
+  async function pick(id, given, shows, choose) {
     var turn = ++asked;
     document.querySelectorAll(".ov-map-pick").forEach(function (button) {
       button.setAttribute("aria-pressed", String(button.dataset.id === id));
     });
-    busy("Reading the matchups");
+    busy(settings.reading);
     try {
       await load(id);
     } catch (error) {
@@ -231,8 +394,11 @@ window.OceanValMap = (function () {
     release(map);
     map = null;
     shown = id;
-    if (month !== undefined && data.views[month]) months[id] = month;
-    if (!months[id]) months[id] = ALL;
+    if (given !== undefined) {
+      var there = given ? monthsOf(data).filter(function (month) { return given.indexOf(month) >= 0; }) : [];
+      months[id] = there.length ? kept(data, there) : null;
+    }
+    if (months[id] === undefined) months[id] = null;
     monthList(id);
     var box = $("ov-map-figure");
     box.replaceChildren();
@@ -240,13 +406,13 @@ window.OceanValMap = (function () {
     var made = await embed(data.map, box);
     if (turn !== asked) { release(made); return; }
     map = made;
-    var figure = made[0].model, bar = model(made, "mm-bar"), x = figure.x_range, y = figure.y_range;
+    var figure = made[0].model, bars = barsOf(made), x = figure.x_range, y = figure.y_range;
     var start = [x.start, x.end, y.start, y.end], land = x.bounds.concat(y.bounds), fitted = false;
     function resized() {
       if (map !== made || !(figure.inner_width > 0 && figure.inner_height > 0)) return;
       // all of it, unless it has been zoomed or moved: then what is shown is kept, and Reset goes back to all of it
-      var now = [x.start, x.end, y.start, y.end];
-      var moved = fitted && now.join() !== [x.reset_start, x.reset_end, y.reset_start, y.reset_end].join();
+      var now = fitted ? [x.start, x.end, y.start, y.end] : shows;
+      var moved = fitted ? zoomed(x, y) : Boolean(shows);
       fit(figure, start, land);
       fitted = true;
       if (moved) {
@@ -256,13 +422,23 @@ window.OceanValMap = (function () {
       }
       // the colour bar is 80% as tall as the map, which Bokeh lays out again only when it is told to
       var height = Math.round(0.8 * figure.inner_height);
-      if (bar.height === height) return;
-      bar.height = height;
+      if (bars.every(function (bar) { return bar.height === height; })) return;
+      bars.forEach(function (bar) { bar.height = height; });
       requestAnimationFrame(function () { if (map === made) made[0].invalidate_layout(); });
     }
+    // a pan or a zoom changes both ranges, many times a second: what is in the area is counted once a frame
+    var counting = false;
+    function moved() {
+      if (counting) return;
+      counting = true;
+      requestAnimationFrame(function () { counting = false; if (map === made) recount(); });
+    }
+    x.change.connect(moved);
+    y.change.connect(moved);
     figure.properties.inner_width.change.connect(resized);
     figure.properties.inner_height.change.connect(resized);
     resized();
+    if (choose && data.scales) colours(choose(data.scales));
     drawMonth();
     busy(null);
   }
@@ -281,16 +457,15 @@ window.OceanValMap = (function () {
     if (best >= 0) select(best);
   }
 
-  // the rows of a location, in the month looked at
+  // the rows of a location, in the ticked months
   function rowsOf(id, location) {
-    var data = indexes[id], file = files[id + "_" + data.file[location]], month = Number(months[id]);
+    var data = indexes[id], file = files[id + "_" + data.file[location]], ticked = months[id];
     var out = { time: [], depth: [], model: [], observation: [], measures: (file.measures || {})[location] || {} };
     for (var i = data.start[location]; i < data.start[location] + data.count[location]; i++) {
-      if (month && data.times.month[file.time[i]] !== month) continue;
+      if (ticked && ticked.indexOf(data.times.month[file.time[i]]) < 0) continue;
       out.time.push(file.time[i]);
       out.depth.push(file.depth ? file.depth[i] : NaN);
-      out.model.push(file.model[i]);
-      out.observation.push(file.observation[i]);
+      values(data).forEach(function (key) { out[key].push(file[key][i]); });
     }
     return out;
   }
@@ -324,6 +499,15 @@ window.OceanValMap = (function () {
     return node;
   }
 
+  // what is selected on the map, for the OceanVal window to save: the ticked months (null for all of them), the
+  // longitudes and latitudes the map shows, and how many locations of those months are in them. Null while the map is
+  // being read or drawn
+  function selection() {
+    if (!map || !$("ov-map-busy").hidden) return null;
+    var x = map[0].model.x_range, y = map[0].model.y_range;
+    return { months: months[shown], lon: [x.start, x.end], lat: [y.start, y.end], locations: inView().length };
+  }
+
   // ---- the pop-out ----
 
   function span(values, least) {
@@ -342,10 +526,18 @@ window.OceanValMap = (function () {
     range.reset_end = end;
   }
 
-  async function popOut(id, data, seen, i, values) {
+  // the rows a plot of the pop-out has, of along (its other axis: name)
+  function drawnRows(data, name, along, from) {
+    var out = { depth: from.depth };
+    out[name] = along;
+    values(data).forEach(function (key) { out[key] = from[key]; });
+    return out;
+  }
+
+  async function popOut(id, data, seen, i, found) {
     var profile = seen.kind[i] === PROFILE;
-    var times = Array.from(new Set(values.time)), dialog = $("ov-map-dialog");
-    var mine = open = { id: id, data: data, values: values, times: times, profile: profile, at: 0, drawn: values };
+    var times = Array.from(new Set(found.time)), dialog = $("ov-map-dialog");
+    var mine = open = { id: id, data: data, values: found, times: times, profile: profile, at: 0, drawn: found };
     $("ov-map-dialog-title").textContent = data.name + ", " + place(data, seen.location[i]);
     var several = profile && times.length > 1;
     dialog.classList.toggle("ov-dialog--single", !several);
@@ -373,23 +565,23 @@ window.OceanValMap = (function () {
       plot = { kind: kind, views: views };
     }
     // the values' axis is one for every time, so that they can be compared
-    var reach = span([values.model, values.observation]);
+    var reach = span([found.model, found.observation]);
     if (profile) {
       setRange("mm-x", reach[0], reach[1]);
-      setRange("mm-y", Math.max.apply(null, values.depth) * 1.04 || 1, 0);
+      setRange("mm-y", Math.max.apply(null, found.depth) * 1.04 || 1, 0);
       show(0);
       return;
     }
     setRange("mm-y", reach[0], reach[1]);
-    var along = values.time.map(function (time) { return data.times.x[time]; }), month = Number(months[id]);
+    var along = found.time.map(function (time) { return data.times.x[time]; }), some = months[id];
     if (data.axis !== "months") {
       var ends = span([along], 864e5);
       setRange("mm-x", ends[0], ends[1]);
       // times that are months, whose axis has no days
       if (model(plot.views, "mm-ticks")) model(plot.views, "mm-ticks").ticks = monthStarts(ends[0], ends[1]);
-    } else if (month) setRange("mm-x", month - 0.1, month + 1.1);
+    } else if (some) setRange("mm-x", some[0] - 0.1, some[some.length - 1] + 1.1);
     else setRange("mm-x", 0.5, 12.5);
-    model(plot.views, "mm-rows").data = { x: along, depth: values.depth, model: values.model, observation: values.observation };
+    model(plot.views, "mm-rows").data = drawnRows(data, "x", along, found);
     $("ov-map-dialog-when").textContent = data.times.label[times[0]] + " to " + data.times.label[times[times.length - 1]];
   }
 
@@ -398,11 +590,11 @@ window.OceanValMap = (function () {
     var time = open.times[at], from = open.values, drawn = { time: [], depth: [], model: [], observation: [] };
     from.time.forEach(function (one, i) {
       if (one !== time) return;
-      ["time", "depth", "model", "observation"].forEach(function (key) { drawn[key].push(from[key][i]); });
+      ["time", "depth"].concat(values(open.data)).forEach(function (key) { drawn[key].push(from[key][i]); });
     });
     open.at = at;
     open.drawn = drawn;
-    model(plot.views, "mm-rows").data = { depth: drawn.depth, model: drawn.model, observation: drawn.observation };
+    model(plot.views, "mm-rows").data = drawnRows(open.data, "depth", drawn.depth, drawn);
     $("ov-map-dialog-when").textContent = open.data.times.label[time];
     $("ov-map-times").value = String(at);
     $("ov-map-count").textContent = (at + 1) + " of " + open.times.length;
@@ -446,6 +638,7 @@ window.OceanValMap = (function () {
   function leave() {
     asked += 1;
     shut();
+    openMonths(false);
     release(map);
     if (plot) release(plot.views);
     map = plot = shown = null;
@@ -460,11 +653,19 @@ window.OceanValMap = (function () {
       button.addEventListener("click", function () { if (button.dataset.id !== shown || !map) pick(button.dataset.id); });
     });
     window.addEventListener("resize", function () { if (map) size(indexes[shown]); });
-    $("ov-map-months").addEventListener("change", function () {
-      if (!map) return;
-      months[shown] = this.value;
-      drawMonth();
+    $("ov-map-months").addEventListener("click", function () { openMonths($("ov-map-month-list").hidden); });
+    $("ov-map-month-list").addEventListener("change", function (event) { ticked(event.target); });
+    // the list closes at a click or a move of the keys anywhere else, and at Escape, which then does nothing more
+    ["pointerdown", "focusin"].forEach(function (type) {
+      document.addEventListener(type, function (event) { if (!$("ov-map-month").contains(event.target)) openMonths(false); }, true);
     });
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape" || $("ov-map-month-list").hidden) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openMonths(false);
+      $("ov-map-months").focus();
+    }, true);
     $("ov-map-times").addEventListener("change", function () { if (open && plot) show(Number(this.value)); });
     $("ov-map-close").addEventListener("click", shut);
     $("ov-map-prev").addEventListener("click", function () { step(-1); });
@@ -489,8 +690,8 @@ window.OceanValMap = (function () {
 
   return {
     index: index, rows: rows, about: about, row: row, tick: tick, monthOf: monthOf, tapped: tapped, number: number,
-    setup: setup, pick: pick, leave: leave,
-    // for the tests: where a location of the month looked at is on the screen, and what is drawn in the pop-out
+    setup: setup, pick: pick, leave: leave, selection: selection, area: area, colours: colours,
+    // for the tests: where a location of the months looked at is on the screen, and what is drawn in the pop-out
     where: function (i) {
       var figure = map[0].model, source = model(map, "mm-locations").data, box = $("ov-map-figure").getBoundingClientRect();
       var frame = map[0].frame.bbox;
@@ -499,8 +700,13 @@ window.OceanValMap = (function () {
     },
     state: function () {
       return {
-        shown: shown, month: shown && months[shown], ready: Boolean(map) && $("ov-map-busy").hidden,
+        shown: shown, months: shown && (months[shown] || monthsOf(indexes[shown])),
+        ready: Boolean(map) && $("ov-map-busy").hidden,
         locations: map ? model(map, "mm-locations").data.lon.length : 0,
+        colours: map ? barsOf(map).filter(function (bar) { return bar.visible; }).map(function (bar) {
+          var used = model(map, "mm-points").glyph.fill_color.transform;
+          return { log: bar.name === "mm-bar-log", low: used.low, high: used.high, same: used === bar.color_mapper };
+        }) : [],
         kinds: map ? Array.from(view().kind) : [],
         drawn: open && plot ? Object.fromEntries(["depth", "model", "observation", "time"].map(function (key) {
           return [key, open.drawn[key].slice()];

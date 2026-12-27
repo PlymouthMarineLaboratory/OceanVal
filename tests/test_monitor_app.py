@@ -511,31 +511,27 @@ def to_variables_page(page, simdir="sim"):
     page.wait_for_function("() => document.querySelectorAll('#mv-rows tr select option').length > 0")
 
 
-def test_the_landing_page_has_five_tiles_in_a_browser(browser, app):
+def test_the_landing_page_has_six_tiles_in_a_browser(browser, app):
     page, errors = open_page(browser, app)
     # away from the tiles, as one under the pointer grows
     page.mouse.move(0, 0)
     page.wait_for_timeout(400)
-    assert page.locator("#view-home .choice").evaluate_all("tiles => tiles.map((tile) => tile.id)")[3:] == ["home-monitor", "home-help"]
+    assert page.locator("#view-home .choice").evaluate_all("tiles => tiles.map((tile) => tile.id)") == [
+        "home-viewer", "home-analyze", "home-validate", "home-datastore", "home-monitor", "home-help"]
     tiles = boxes_of(page, "#view-home .choice")
-    assert len(tiles) == 5
-    # View simulation output alone on the left, as tall as both rows; the other four two by two on its right
-    # (2026-12-17), all as wide
-    viewer, analyze, validate, watch, help_ = (
-        {name: round(tile[name]) for name in ("x", "y", "width", "height")} for tile in tiles
-    )
-    assert viewer["x"] + viewer["width"] < analyze["x"]
-    assert viewer["y"] == analyze["y"] == validate["y"] < watch["y"] == help_["y"]
-    assert analyze["x"] == watch["x"] < validate["x"] == help_["x"]
-    assert abs(viewer["y"] + viewer["height"] - (watch["y"] + watch["height"])) <= 1
-    assert len({(tile["width"], tile["height"]) for tile in (analyze, validate, watch, help_)}) == 1
-    assert abs(viewer["width"] - analyze["width"]) <= 1
+    # three by two, all of one size, with the data store at the bottom left (2026-12-27)
+    places = [(round(tile["x"]), round(tile["y"])) for tile in tiles]
+    assert [x for x, _ in places[:3]] == [x for x, _ in places[3:]] == sorted({x for x, _ in places})
+    assert len({y for _, y in places[:3]}) == len({y for _, y in places[3:]}) == 1 and places[0][1] < places[3][1]
+    assert max(tile["width"] for tile in tiles) - min(tile["width"] for tile in tiles) <= 1
+    assert len({round(tile["height"]) for tile in tiles}) == 1
+    assert page.inner_text("#home-datastore .choice__title") == "View the observational datastore"
     assert page.inner_text("#home-monitor .choice__title") == "Simulation monitor"
     # a tile grows 3.2% and lifts under the pointer, as every tile does
     page.hover("#home-monitor")
     page.wait_for_timeout(500)
     grown = page.locator("#home-monitor").bounding_box()
-    assert abs(grown["width"] / tiles[3]["width"] - 1.032) < 0.002
+    assert abs(grown["width"] / tiles[4]["width"] - 1.032) < 0.002
     assert errors == []
 
 

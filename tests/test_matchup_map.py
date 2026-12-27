@@ -161,8 +161,15 @@ def test_the_data_written_are_those_of_the_csv(tmp_path):
     function, (key, index) = script(folder, "m01")
     assert (function, key) == ("index", "m01")
     assert index["units"] == "°C" and index["hasDepth"] and index["profile"] and index["series"]
-    assert index["views"]["0"]["about"] == "4 locations, 14 matchups, 2001 to 2002"
-    assert index["views"]["7"]["about"] == "3 locations, 6 matchups, 2001 to 2002"
+    assert index["where"] == ""
+    # each location's first and last year
+    assert numbers(index["views"]["0"]["first"], "<i4").tolist() == [2001, 2001, 2001, 2002]
+    assert numbers(index["views"]["0"]["last"], "<i4").tolist() == [2002, 2001, 2001, 2002]
+    assert numbers(index["views"]["7"]["first"], "<i4").tolist() == [2002, 2001, 2001]
+    assert numbers(index["views"]["7"]["rows"], "<i4").tolist() == [3, 2, 1]
+    assert numbers(index["views"]["7"]["n"], "<i4").tolist() == [3, 2, 1]
+    # which depths, by location: the three of the first station, the two of the second, and one
+    assert len(numbers(index["views"]["7"]["levels"], "<i4")) == numbers(index["views"]["7"]["depths"], "<i4").sum() == 6
     lon, lat = numbers(index["lon"], "<f8"), numbers(index["lat"], "<f8")
     file, start, count = (numbers(index[x], "<i4") for x in ("file", "start", "count"))
     # more rows than a file has room for, but every location in one
@@ -202,7 +209,84 @@ def test_a_unit_that_is_none_is_not_written(tmp_path):
     matchup_map.write_matchup(str(folder), 1, matchup)
     _, (_, index) = script(folder, "m01")
     assert index["units"] == "" and not index["hasDepth"] and index["profile"] is None
-    assert index["views"]["0"]["about"] == "2 locations, 3 matchups at the surface, 2001"
+    # a bias has one scale of colours
+    assert "scales" not in index and json.dumps(index["map"]).count('"ColorBar"') == 1
+    assert index["where"] == " at the surface" and "levels" not in index["views"]["0"]
+
+
+@pytest.mark.parametrize("depths, where", [
+    ((10.0, 20.0), " from 10 to 20 m"), ((None, 5.0), " down to 5 m"), ((5.0, None), " from 5 m down"),
+    ((50.0, 50.0), " at 50 m"), ((None, None), ""),
+])
+def test_a_map_between_two_depths_is_of_the_mean_bias_there(tmp_path, depths, where):
+    df = profiles()
+    df.loc[0, "model"] = np.nan
+    matchup, folder = saved(tmp_path, df), tmp_path / "data"
+    folder.mkdir()
+    matchup_map.write_matchup(str(folder), 1, matchup, depths=depths)
+    _, (_, index) = script(folder, "m01")
+    low, high = (-np.inf if depths[0] is None else depths[0]), (np.inf if depths[1] is None else depths[1])
+    valued = df.dropna()
+    inside = valued[(valued.depth >= low) & (valued.depth <= high)]
+    expected = inside.assign(bias=inside.model - inside.observation).groupby(["lon", "lat"]).bias.agg(["mean", "size"])
+    view = index["views"]["0"]
+    at = numbers(view["location"], "<i4")
+    places = list(zip(numbers(index["lon"], "<f8")[at], numbers(index["lat"], "<f8")[at]))
+    assert places == list(expected.index) and index["where"] == where
+    np.testing.assert_allclose(numbers(view["bias"], "<f4"), expected["mean"], rtol=1e-5)
+    assert numbers(view["rows"], "<i4").tolist() == expected["size"].tolist()
+    # a click has every depth of the casts that have a value there
+    keys = ["lon", "lat", "year", "month", "day"]
+    assert numbers(index["count"], "<i4").sum() == len(valued.merge(inside[keys].drop_duplicates(), on=keys))
+    # and the rows saved are those of the colours
+    pd.testing.assert_frame_equal(matchup_map.selected(matchup["path"], depths=depths), inside, check_dtype=False)
+
+
+def test_the_map_is_as_wide_whatever_the_depths(tmp_path):
+    matchup, folder = saved(tmp_path, profiles()), tmp_path / "data"
+    folder.mkdir()
+    shown = []
+    for number, depths in enumerate((None, (50.0, 50.0)), 1):
+        matchup_map.write_matchup(str(folder), number, matchup, depths=depths)
+        _, (_, index) = script(folder, f"m{number:02d}")
+        shown.append(index["aspect"])
+    assert shown[0] == shown[1]
+    assert matchup_map.write_matchup(str(folder), 3, matchup, depths=(60.0, 70.0)) is None
+
+
+# ---- the rows selected on a map ----
+
+
+def test_the_rows_selected_are_those_of_the_months_and_the_area(tmp_path):
+    df = profiles()
+    df.loc[0, "model"] = np.nan  # not on the map, so not saved
+    path = str(tmp_path / "matchup.csv")
+    df.to_csv(path, index=False)
+    pd.testing.assert_frame_equal(matchup_map.selected(path), df.iloc[1:], check_dtype=False)
+    some = matchup_map.selected(path, months=[7], lon_lim=[-4.2, -3.0], lat_lim=[50.0, 50.25])
+    pd.testing.assert_frame_equal(some, df.iloc[1:].query("month == 7 and lon <= -3"), check_dtype=False)
+    assert len(some) == 5 and matchup_map.selected(path, months=[]).empty
+    assert matchup_map.selected(path, lon_lim=[100, 120]).empty
+
+
+def test_the_area_is_compared_with_the_places_the_map_draws(tmp_path):
+    path = str(tmp_path / "matchup.csv")
+    pd.DataFrame({"lon": [-4.20000001], "lat": [50.25000002], "model": [1.0], "observation": [1.0]}).to_csv(path, index=False)
+    assert len(matchup_map.selected(path, lon_lim=[-4.2, -4.2], lat_lim=[50.25, 50.25])) == 1
+    # a matchup with no months has none to leave out
+    assert len(matchup_map.selected(path, months=[1])) == 1
+
+
+def test_the_measures_of_stratification_are_selected_as_they_are(tmp_path):
+    path = str(tmp_path / "stratification.csv")
+    measures = pd.DataFrame(
+        [(-4.0, 50.0, 2001, 3, 1, "dt", 1.0, 2.0), (-4.0, 50.0, 2001, 3, 1, "mld", 20.0, 30.0),
+         (-4.0, 50.0, 2001, 7, 1, "dt", 3.0, 4.0), (2.0, 55.0, 2001, 3, 1, "dt", 5.0, 6.0)],
+        columns=["lon", "lat", "year", "month", "day", "measure", "model", "observation"],
+    )
+    measures.to_csv(path, index=False)
+    some = matchup_map.selected(path, months=[3], lon_lim=[-5, 0], lat_lim=[49, 51])
+    pd.testing.assert_frame_equal(some, measures.iloc[:2], check_dtype=False)
 
 
 # ---- the page in a report ----
@@ -422,33 +506,109 @@ def test_a_double_click_leaves_the_pop_out_open(opened):
     assert page.is_visible("#ov-map-dialog")
 
 
-def test_the_month_is_chosen_for_each_matchup(opened):
+def tick(page, *names):
+    """Tick these months only, in the list."""
+    if page.is_hidden("#ov-map-month-list"):
+        page.click("#ov-map-months")
+    everything = page.get_by_label("All months")
+    everything.check()
+    everything.uncheck()
+    for name in names:
+        page.get_by_label(name, exact=True).check()
+
+
+def labels(page):
+    return page.locator("#ov-map-month-list label").all_inner_texts()
+
+
+def test_the_months_are_ticked_for_each_matchup(opened):
     page = opened
     ready(page, "m01")
-    assert page.locator("#ov-map-months option").all_inner_texts() == ["All months", "February", "August"]
-    page.select_option("#ov-map-months", "8")
+    assert page.inner_text("#ov-map-months") == "All months" and page.is_hidden("#ov-map-month-list")
+    page.click("#ov-map-months")
+    assert labels(page) == ["All months", "February", "August"]
+    tick(page, "August")
+    # it stays open, to tick more
+    assert page.is_visible("#ov-map-month-list") and page.inner_text("#ov-map-months") == "August"
     # August alone: the place of two months now has one value
     assert state(page)["kinds"] == [VALUE, VALUE]
     assert page.inner_text("#ov-map-about") == "2 locations, 2 matchups at the surface, 2001"
+    page.keyboard.press("Escape")
+    assert page.is_hidden("#ov-map-month-list")
     click(page, 0)
     page.wait_for_timeout(400)
     assert page.is_hidden("#ov-map-dialog")
     # another matchup starts at all of its own months
     page.get_by_role("button", name="Temperature (ICES, all depths)").click()
     ready(page, "m02")
-    assert page.locator("#ov-map-months option").all_inner_texts() == ["All months", "March", "July"]
-    assert page.input_value("#ov-map-months") == "0"
-    page.select_option("#ov-map-months", "3")
+    assert page.inner_text("#ov-map-months") == "All months"
+    tick(page, "March")
+    assert labels(page) == ["All months", "March", "July"]
     assert state(page)["locations"] == 3
+    # a click elsewhere closes the list
+    page.click("h1")
+    assert page.is_hidden("#ov-map-month-list")
     click(page, 0)
     pop_out(page)
     # only March's times, of both years
     assert page.locator("#ov-map-times option").all_inner_texts() == ["4 March 2001", "9 March 2002"]
     page.keyboard.press("Escape")
-    # and the first keeps the month it had
+    # and the first keeps the months it had
     page.get_by_role("button", name="Nitrate (GLODAPv3)").click()
     ready(page, "m01")
-    assert page.input_value("#ov-map-months") == "8" and state(page)["month"] == "8"
+    assert page.inner_text("#ov-map-months") == "August" and state(page)["months"] == [8]
+    page.click("#ov-map-months")
+    assert page.get_by_label("August").is_checked() and not page.get_by_label("February").is_checked()
+
+
+def test_no_month_ticked_is_an_empty_map(opened):
+    page = opened
+    ready(page, "m01")
+    tick(page)
+    assert page.inner_text("#ov-map-months") == "No months"
+    assert state(page)["locations"] == 0 and state(page)["months"] == []
+    assert page.inner_text("#ov-map-about") == "Tick a month to see its matchups"
+    page.get_by_label("All months").check()
+    assert state(page)["locations"] == 2 and state(page)["months"] == [2, 8]
+
+
+def several_months():
+    """A station with profiles in three months (the depths of which partly differ), one sampled once in each of two, and
+    one only in the month left out."""
+    rows = []
+    for year, month, depths, warm in ((2001, 3, (1.0, 10.0), 0.0), (2002, 5, (10.0, 50.0, 90.0), 1.0), (2003, 7, (5.0,), 4.0)):
+        rows += [(-4.0, 50.0, year, month, 1, depth, 10 + warm - depth / 100, 9.0) for depth in depths]
+    rows += [(-2.0, 49.0, 2001, 3, 2, 3.0, 8.0, 8.5), (-2.0, 49.0, 2004, 5, 2, 3.0, 14.0, 12.0)]
+    rows.append((-1.0, 51.0, 2001, 7, 3, 2.0, 7.0, 6.0))
+    return pd.DataFrame(rows, columns=["lon", "lat", "year", "month", "day", "depth", "model", "observation"])
+
+
+def test_several_months_are_put_together(browser, build, book, tmp_path):
+    matchup_map.save_config(str(book), [saved(tmp_path / "several", several_months())])
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    page.set_default_timeout(10000)
+    page.goto(f"file://{build()}/matchup_map.html")
+    ready(page, "m01")
+    tick(page, "March", "May")
+    assert page.inner_text("#ov-map-months") == "Mar, May" and state(page)["months"] == [3, 5]
+    df = several_months().query("month in [3, 5]")
+    at = df.groupby("lon")
+    assert state(page)["locations"] == at.ngroups == 2
+    assert state(page)["kinds"] == [PROFILE, SERIES]
+    assert page.inner_text("#ov-map-about") == f"2 locations, {len(df)} matchups, 2001 to 2004"
+    bias = (df.model - df.observation).groupby(df.lon).mean()
+    for i, lon in enumerate(bias.index):
+        mine = at.get_group(lon)
+        assert page.evaluate("i => OceanValMap.about(i, 'bias')", i) == page.evaluate(
+            "x => OceanValMap.number(x)", float(bias[lon])) + " °C"
+        depths, times = mine.depth.nunique(), len(mine[["year", "month", "day"]].drop_duplicates())
+        assert page.evaluate("i => OceanValMap.about(i, 'counts')", i) == (
+            f"{depths} depth{'' if depths == 1 else 's'}, {times} time{'' if times == 1 else 's'}")
+    page.click("h1")
+    click(page, 0)
+    pop_out(page)
+    assert page.locator("#ov-map-times option").all_inner_texts() == ["1 March 2001", "1 May 2002"]
+    page.close()
 
 
 # whether the colour bar is 80% as tall as the map, and a kilometre as long up it as across it
@@ -556,3 +716,113 @@ def test_a_page_whose_data_did_not_come_along_says_so(browser, build, tmp_path):
     page.wait_for_selector("#ov-map-busy.is-problem")
     assert "The folder matchup_map_data must be beside this page" in page.inner_text("#ov-map-busy")
     page.close()
+
+
+# ---- the area shown, and the tools ----
+
+
+def map_ranges(page):
+    """The longitudes and latitudes the map shows: [west, east, south, north]."""
+    return page.evaluate("""() => {
+        const figure = [...Bokeh.index].find((view) => view.frame && view.model.x_range.name === "mm-x").model;
+        return [figure.x_range.start, figure.x_range.end, figure.y_range.start, figure.y_range.end]; }""")
+
+
+def show_area(page, west, east, south, north):
+    page.evaluate("""([west, east, south, north]) => {
+        const figure = [...Bokeh.index].find((view) => view.frame && view.model.x_range.name === "mm-x").model;
+        figure.x_range.setv({start: west, end: east});
+        figure.y_range.setv({start: south, end: north});
+    }""", [west, east, south, north])
+
+
+def line_of(df, area):
+    """What the line above the map says of the rows of df (a matchup through the water column) in an area."""
+    west, east, south, north = area
+    inside = df[df.lon.between(west, east) & df.lat.between(south, north)]
+    if inside.empty:
+        return "No matchups in the area shown"
+    places, rows = len(inside[["lon", "lat"]].drop_duplicates()), len(inside)
+    first, last = inside.year.min(), inside.year.max()
+    return (f"{places} location{'' if places == 1 else 's'}, {rows} matchup{'' if rows == 1 else 's'}, {first}"
+            + ("" if first == last else f" to {last}"))
+
+
+def says_what_is_shown(page, df):
+    """Waits for the line above the map to be that of the area shown now, and returns it."""
+    text = line_of(df, map_ranges(page))
+    page.wait_for_function("text => document.getElementById('ov-map-about').textContent === text", arg=text)
+    return text
+
+
+def profiles_page(page):
+    ready(page, "m01")
+    page.get_by_role("button", name="Temperature (ICES, all depths)").click()
+    ready(page, "m02")
+    page.wait_for_function(RIGHT)
+    assert says_what_is_shown(page, profiles()) == "4 locations, 14 matchups, 2001 to 2002"
+
+
+def test_the_line_counts_only_what_is_in_the_area_shown(opened):
+    page = opened
+    profiles_page(page)
+    show_area(page, -3.5, -1.5, 49.3, 50.2)
+    assert says_what_is_shown(page, profiles()) == "2 locations, 4 matchups, 2001"
+    # between the locations (an area beyond the map's limits, which its tools cannot reach, Bokeh makes one of no width)
+    show_area(page, -3.8, -3.4, 49.6, 49.8)
+    assert says_what_is_shown(page, profiles()) == "No matchups in the area shown"
+    show_area(page, -5.0, 0.0, 49.0, 51.0)
+    assert says_what_is_shown(page, profiles()) == "4 locations, 14 matchups, 2001 to 2002"
+    # with months ticked too
+    show_area(page, -3.5, -0.5, 49.3, 50.8)
+    tick(page, "March")
+    says_what_is_shown(page, profiles().query("month == 3"))
+    assert page.inner_text("#ov-map-about") == "2 locations, 2 matchups, 2001 to 2002"
+    tick(page, "March", "July")
+    says_what_is_shown(page, profiles())
+
+
+def test_the_line_follows_the_maps_own_tools(opened):
+    page = opened
+    profiles_page(page)
+    # a box drawn round the two locations in the middle
+    page.locator('.ov-map-figure [title="Box Zoom"]').click()
+    one, two = (page.evaluate("i => OceanValMap.where(i)", i) for i in (1, 2))
+    page.mouse.move(min(one[0], two[0]) - 12, min(one[1], two[1]) - 12)
+    page.mouse.down()
+    page.mouse.move(max(one[0], two[0]) + 12, max(one[1], two[1]) + 12, steps=8)
+    page.mouse.up()
+    page.wait_for_function("() => !document.getElementById('ov-map-about').textContent.startsWith('4 locations')")
+    assert says_what_is_shown(page, profiles()).startswith("2 locations, 4 matchups")
+    page.locator('.ov-map-figure [title="Reset"]').click()
+    page.wait_for_function("() => document.getElementById('ov-map-about').textContent.startsWith('4 locations')")
+    says_what_is_shown(page, profiles())
+
+
+def test_the_tools_are_under_the_map_at_its_left(opened):
+    page = opened
+    ready(page, "m01")
+    page.wait_for_function(RIGHT)
+    page.wait_for_timeout(300)
+    found = page.evaluate("""() => {
+        const buttons = [];
+        const walk = (root) => root.querySelectorAll("*").forEach((node) => {
+            if (node.classList.contains("bk-tool-icon")) {
+                const box = node.getRootNode().host.getBoundingClientRect();
+                buttons.push({left: box.left, top: box.top, width: box.width, height: box.height, bottom: box.bottom});
+            }
+            if (node.shadowRoot) walk(node.shadowRoot);
+        });
+        walk(document.getElementById("ov-map-figure"));
+        const view = [...Bokeh.index].find((view) => view.frame && view.model.x_range.name === "mm-x");
+        const box = view.el.getBoundingClientRect();
+        return {buttons, left: box.left + view.frame.bbox.left, under: box.top + view.frame.bbox.bottom,
+                bottom: document.getElementById("ov-map-figure").getBoundingClientRect().bottom};
+    }""")
+    buttons = found["buttons"]
+    assert len(buttons) == 6
+    assert {(round(x["width"]), round(x["height"])) for x in buttons} == {(48, 48)}
+    # from the left of the map, clear of the longitudes under it, and inside the figure
+    assert min(x["left"] for x in buttons) == pytest.approx(found["left"], abs=2)
+    assert min(x["top"] for x in buttons) >= found["under"] + 30
+    assert max(x["bottom"] for x in buttons) <= found["bottom"] + 1

@@ -1,6 +1,6 @@
 # Simulation monitor
 
-The landing page's fifth tile, and `oceanval.monitor()`: it follows a simulation **while it runs**. For each variable
+The landing page's fifth tile of six, and `oceanval.monitor()`: it follows a simulation **while it runs**. For each variable
 chosen (every preset the simulation holds, to start with) it keeps, per time step, the **mean of the surface, every cell
 counting the same** (no cell areas: the user wanted a quick number, 2026-12-11) and the **minimum and maximum over every
 level and cell**; plots them through time in a report; and keeps going, reading each output file once the simulation has

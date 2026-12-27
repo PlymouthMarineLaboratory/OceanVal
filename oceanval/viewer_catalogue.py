@@ -955,8 +955,15 @@ class Catalogue:
             data = data.where(~mask)
             n_missing += int(mask.sum())
             total = data if total is None else total + data
+        total = self.put_right(stream, total)
         total.attrs = {"n_missing": n_missing}
         return total, (when if about["timed"] else None)
+
+    def put_right(self, stream, values, cell=None):
+        """What is shown for values as they are in the files: those of a slice (a DataArray, see field) or, if a cell is
+        given ({dimension: index}), an array of that cell's. They are shown as they are, but by a catalogue that says
+        otherwise (store_viewer's)."""
+        return values
 
     def position(self, stream, names, cell):
         """The longitude and latitude the file has for one cell of the grid ({dimension: index}) of the variables

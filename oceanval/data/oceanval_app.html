@@ -503,6 +503,15 @@
   .picker__info.is-error { color: var(--ink); }
   .picker__file { margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--line-soft); font: 400 13px/1.4 var(--font-mono); overflow-wrap: anywhere; }
   .picker__file:last-child { border-bottom: 0; }
+  /* the folder browser saving a file: its name, with the extension it gets written beside it */
+  .picker__save { display: grid; gap: 10px; margin: 10px 22px 0; }
+  .picker__save[hidden], .picker__save .tick-label[hidden] { display: none; }
+  .picker__save-name { display: flex; align-items: center; gap: 8px; }
+  .picker__save-name .s-input { flex: 1; min-width: 0; }
+  .picker__save-name span { color: var(--muted); font: 500 13px/1.4 var(--font-mono); }
+  .picker__save .picker__info { min-height: 0; margin: 0; }
+  .picker__save .picker__info:empty { display: none; }
+  .picker__save .identify__spinner { width: 14px; height: 14px; border-width: 2px; }
 
   /* ---- the run ---- */
   .result { display: flex; gap: 16px; align-items: flex-start; margin: 0 0 18px; padding: 18px 20px; }
@@ -837,6 +846,7 @@
   /* what OceanVal filled in is red and bold, so that none of it is missed */
   .lede .oceanval-change, .units .s-input.is-oceanval, .units .group__line.is-oceanval,
   .form .s-input.is-oceanval, .form .s-select.is-oceanval, .setup-form .s-input.is-oceanval,
+  .sx__form .s-input.is-oceanval, .sx__form .ptr-mode.is-oceanval,
   .setup-form .s-select.is-oceanval,
   .ptr-mode .oceanval-change, .ag-controls .s-select.is-oceanval, .ag-controls .group__line.is-oceanval { color: var(--ink); font-weight: 700; }
   /* a box ticked for the user, which has no text of its own to colour: its label's */
@@ -914,27 +924,27 @@
   #view-analyze-menu .choice__icon svg { width: 24px; height: 24px; }
 
   /* ---- what View simulation output views: two tiles, as large as the Analyze menu's ---- */
-  #view-viewer-menu:not([hidden]), #view-matchups-menu:not([hidden]) { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: calc(100vh - 340px); }
-  #view-viewer-menu .choices, #view-matchups-menu .choices { width: 100%; max-width: 1100px; gap: 54px; }
-  #view-viewer-menu .choice, #view-matchups-menu .choice { align-items: flex-start; justify-content: flex-start; text-align: left; aspect-ratio: auto; min-height: 260px; gap: 18px; }
-  #view-viewer-menu .choice__title, #view-matchups-menu .choice__title { font-size: 30px; }
-  #view-viewer-menu .choice__icon, #view-matchups-menu .choice__icon { margin-bottom: -7px; }
-  #view-viewer-menu .choice__icon svg, #view-matchups-menu .choice__icon svg { width: 24px; height: 24px; }
-  #view-viewer-menu .choice__text, #view-matchups-menu .choice__text { font-size: 16px; }
+  #view-viewer-menu:not([hidden]), #view-matchups-menu:not([hidden]), #view-datastore:not([hidden]) { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: calc(100vh - 340px); }
+  #view-viewer-menu .choices, #view-matchups-menu .choices, #view-datastore .choices { width: 100%; max-width: 1100px; gap: 54px; }
+  #view-viewer-menu .choice, #view-matchups-menu .choice, #view-datastore .choice { align-items: flex-start; justify-content: flex-start; text-align: left; aspect-ratio: auto; min-height: 260px; gap: 18px; }
+  #view-viewer-menu .choice__title, #view-matchups-menu .choice__title, #view-datastore .choice__title { font-size: 30px; }
+  #view-viewer-menu .choice__icon, #view-matchups-menu .choice__icon, #view-datastore .choice__icon { margin-bottom: -7px; }
+  #view-viewer-menu .choice__icon svg, #view-matchups-menu .choice__icon svg, #view-datastore .choice__icon svg { width: 24px; height: 24px; }
+  #view-viewer-menu .choice__text, #view-matchups-menu .choice__text, #view-datastore .choice__text { font-size: 16px; }
   /* a kind there are no matchups of cannot be pressed, so it does not move */
-  #view-matchups-menu .choice:disabled { border-color: var(--line); box-shadow: none; transform: none; cursor: default; }
-  #view-matchups-menu .choice:disabled :is(.choice__icon, .choice__title) { opacity: 0.35; }
+  #view-matchups-menu .choice:disabled, #view-datastore .choice:disabled { border-color: var(--line); box-shadow: none; transform: none; cursor: default; }
+  :is(#view-matchups-menu, #view-datastore) .choice:disabled :is(.choice__icon, .choice__title) { opacity: 0.35; }
   .choice__icon[data-icon="file"] { color: var(--icon-cyan); }
   .choice__icon[data-icon="place"] { color: var(--icon-pink); }
   /* where the validation is, over its tiles */
   .mu-where { width: 100%; max-width: 1100px; margin-bottom: 36px; }
   .mu-where .g-help { min-height: 22px; }
 
-  /* ---- the landing page and Tools & checks have four tiles, two by two ---- */
+  /* ---- the landing page and Tools & info: tiles in columns ---- */
   #view-home .choices.is-four, #view-help .choices.is-four { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); justify-content: center; width: 100%; max-width: 1032px; gap: 36px; }
   /* the landing page's tiles are 20% smaller than the last size (every tile size and gap x 0.8; the grid's width is unchanged); the gap between tiles is 33% less than that (43.2px x 0.67), then 30% less again (28.944px x 0.7) */
   #view-home .choices.is-four { max-width: 1238.4px; gap: 20.2608px; }
-  #view-help .choices.is-four { gap: 18px; }
+  #view-help .choices.is-four { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 1600px; gap: 20.2608px; }
   #view-help .choices.is-four .choice, #view-home .choices.is-four .choice { max-width: none; min-height: 330px; padding: 46px 46px; gap: 22px; }
   #view-home .choices.is-four .choice { min-height: 316.8px; padding: 44.16px 44.16px; gap: 21.12px; }
   /* Tools & checks has only a symbol and a title in each tile: centred up and down, still left-aligned */
@@ -949,9 +959,8 @@
   #view-help .choices.is-four .choice__text { font-size: calc(22px - 1pt); }
   #view-home .choices.is-four .choice__text { font-size: calc(18.72px - 1pt); }
 
-  /* the landing page: View simulation output is a single tile on the left, the other four two by two on its right (three columns; the single tile spans both rows) */
+  /* the landing page has six, three by two */
   #view-home .choices.is-side { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 1600px; }
-  #view-home .choices.is-side .choice:first-child { grid-row: 1 / span 2; justify-content: center; }
   /* Simulation monitor: the Files list of each variable fills its column; the files OceanVal chose are bold */
   .monitor-table .s-select { width: 100%; text-overflow: ellipsis; }
   .monitor-table .s-select.is-oceanval { color: var(--ink); font-weight: 700; }
@@ -1099,6 +1108,8 @@
   .vw-seg button[aria-pressed="true"] { background: var(--btn-grey); color: var(--ink); font-weight: 600; }
   .vw-minmax { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .vw-minmax[hidden] { display: none; }
+  #mp-c-colours .vw-ticks { margin-top: 8px; }
+  .is-points .s-input.is-oceanval { color: var(--ink); font-weight: 700; }
   .vw-ticks { display: flex; flex-wrap: wrap; gap: 6px 16px; }
   .vw-ticks .tick-label input { accent-color: var(--teal-600); }
   .vw-ticks .tick-label.is-off { color: var(--muted-light); cursor: not-allowed; }
@@ -1194,15 +1205,34 @@
   .is-matchups__about { margin: 0; color: var(--muted); font-size: 13px; }
   .is-matchups__about:empty { display: none; }
   .is-matchups .vw-panel[hidden] { display: none; }
+  /* the data store's (see oceanval.store_viewer): one map, and how much of the dataset is held */
+  .vw-shared.is-linked .vw-panels[data-maps="1"] { grid-template-columns: minmax(0, 1fr); }
+  .store__held { display: grid; justify-items: start; gap: 6px; margin: 2px 0 0; font-size: 13.5px; }
+  .store__held p { margin: 0; color: var(--muted); font-size: 13px; }
+  .store__held .btn { margin-top: 6px; }
+  .store__held .group__line.is-ok { color: var(--ink); font-weight: 600; }
+  .store__held .is-state { font-weight: 600; }
+  .store__held ul { display: grid; gap: 3px; max-height: 150px; margin: 0; padding: 0; overflow-y: auto; list-style: none; color: var(--muted); font-size: 12.5px; }
+  .store__menu { display: grid; justify-items: start; gap: 28px; width: 100%; max-width: 1100px; margin-top: 36px; }
+  .store__menu .store__wrap { width: 100%; }
   /* the report's map of point matchups, whose script draws it (data/matchup_map.js): its ids are that script's */
   .is-points .vw-stage { min-height: var(--vw-room); }
   .is-points .ov-map-box { position: relative; min-height: 300px; outline: none; }
   .is-points .ov-map-figure { width: 100%; height: 480px; }
   .is-points__busy { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 12px; border-radius: var(--radius-sm); background: var(--overlay); color: var(--muted); font-weight: 600; text-align: center; }
-  .is-points__busy[hidden], .is-points__month[hidden] { display: none; }
+  .is-points__busy[hidden], .is-points__month[hidden], .is-points__list[hidden] { display: none; }
+  /* the month's button looks as the lists above it do, and opens its tick boxes under it, in the column */
+  .is-points__months { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left; cursor: pointer; }
+  .is-points__months::after { content: ""; flex: none; width: 7px; height: 7px; margin-top: -4px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+  .is-points__list { margin-top: 4px; padding: 6px 0; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg); }
+  .is-points__list .tick-label { padding: 3px 12px; }
+  .is-points__list .tick-label:first-child { margin-bottom: 4px; padding-bottom: 7px; border-bottom: 1px solid var(--line); }
+  .is-points__list .tick-label:hover { background: var(--row-grey); }
+  .is-points__list input.tick:indeterminate { border-color: var(--teal-600); background: linear-gradient(var(--teal-600), var(--teal-600)) center / 8px 2px no-repeat var(--bg); }
   .is-points__busy .identify__spinner { width: 22px; height: 22px; border-width: 3px; }
   .is-points__busy.is-problem .identify__spinner { display: none; }
   .is-points__lede { margin: 0 0 10px; color: var(--ink); font-size: 14px; }
+  #mp-save { justify-self: start; margin-top: 8px; }
   #ov-map-dialog { grid-template-columns: auto minmax(0, 1000px) auto; justify-content: center; align-items: center; column-gap: 14px; }
   #ov-map-dialog .picker__card { grid-column: 2; grid-row: 1; max-width: 1000px; max-height: calc(100vh - 48px); overflow-y: auto; padding-bottom: 18px; }
   #ov-map-dialog.ov-dialog--single .spot__nav, #ov-map-dialog.ov-dialog--single .spot__count { display: none; }
@@ -1314,8 +1344,6 @@
   .bank td.bank__add { text-align: left; }
   .bank td.bank__regenerate { width: 1%; white-space: nowrap; text-align: right; }
   /* the pop-out that asks for what to read a bank simulation's info from */
-  .store__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
-  .store__bar .prefs__where { margin: 0; }
   .store__expand { display: inline-flex; align-items: center; gap: 12px; }
   .store__expand .identify__spinner { width: 22px; height: 22px; border-width: 3px; }
   .store__jobs { display: grid; gap: 10px; margin-bottom: 18px; }
@@ -1798,6 +1826,11 @@
         <span class="choice__title">Validate simulations</span>
         <span class="choice__text">Matchup and compare simulations with observations. Bias&nbsp;| Correlation&nbsp;| RMSD</span>
       </button>
+      <button type="button" class="choice" data-action="datastore" id="home-datastore">
+        <span class="choice__icon" data-icon="datastore"></span>
+        <span class="choice__title">View the observational datastore</span>
+        <span class="choice__text">Map the observations OceanVal has downloaded, and add to them</span>
+      </button>
       <button type="button" class="choice" data-action="monitor" id="home-monitor">
         <span class="choice__icon" data-icon="monitor"></span>
         <span class="choice__title">Simulation monitor</span>
@@ -1806,7 +1839,7 @@
       <button type="button" class="choice" data-action="help" id="home-help">
         <span class="choice__icon" data-icon="help"></span>
         <span class="choice__title">Tools &amp; info</span>
-        <span class="choice__text">Simulation bank&nbsp;| Data store&nbsp;| Preferences&nbsp;| About</span>
+        <span class="choice__text">Simulation bank&nbsp;| Preferences&nbsp;| About</span>
       </button>
     </div>
   </section>
@@ -1852,29 +1885,33 @@
     </div>
   </section>
 
+  <!-- the data store: a tile for each kind of dataset (their pages are the existing validation's, see MAPS_OF), and adding to it -->
   <section id="view-datastore" hidden>
-    <div class="card prefs__card">
-      <div class="prefs__head store__bar">
-        <p class="prefs__where" id="store-where"></p>
-        <span class="store__expand">
-          <span class="identify__spinner" id="store-expand-spin" role="status" aria-label="Adding to the data store" title="Adding to the data store" hidden></span>
-          <button type="button" class="btn btn--primary" id="store-expand-open" aria-haspopup="dialog" disabled>Expand multiple variables</button>
-        </span>
-      </div>
-      <div class="prefs__body">
-        <div id="store-jobs-wrap" hidden>
-          <h3 class="info__subtitle">Adding to the data store</h3>
-          <p class="prefs__hint">These go on in the background, one at a time: you can leave this page, or ask for more.</p>
-          <div class="store__jobs" id="store-jobs"></div>
-        </div>
-        <p class="prefs__hint" id="store-note" hidden></p>
-        <p class="check__foot" id="store-busy" hidden>Reading the data store...</p>
-        <p class="check__summary check__summary--problem" id="store-error" hidden></p>
-        <h3 class="info__subtitle" id="store-in-title" hidden>In the data store</h3>
-        <div class="info__table-wrap is-wide" id="store-table-in" hidden></div>
-        <h3 class="info__subtitle" id="store-out-title" hidden>Not in the data store</h3>
-        <p class="prefs__hint" id="store-out-hint" hidden>Built-in datasets that have not been downloaded into the data store. The years are those the dataset covers.</p>
-        <div class="info__table-wrap is-wide" id="store-table-out" hidden></div>
+    <div class="mu-where">
+      <p class="g-help" id="store-where" role="status"></p>
+      <button type="button" class="btn btn--primary" id="store-preferences" hidden>Preferences</button>
+    </div>
+    <div class="choices">
+      <button type="button" class="choice" data-kind="gridded" id="store-gridded" disabled>
+        <span class="choice__icon" data-icon="spot-section"></span>
+        <span class="choice__title">Gridded data</span>
+        <span class="choice__text"></span>
+      </button>
+      <button type="button" class="choice" data-kind="point" id="store-point" disabled>
+        <span class="choice__icon" data-icon="place"></span>
+        <span class="choice__title">Point data</span>
+        <span class="choice__text"></span>
+      </button>
+    </div>
+    <div class="store__menu">
+      <span class="store__expand">
+        <button type="button" class="btn btn--ghost" id="store-expand-open" aria-haspopup="dialog" disabled>Add to the datastore</button>
+        <span class="identify__spinner" id="store-expand-spin" role="status" aria-label="Adding to the data store" title="Adding to the data store" hidden></span>
+      </span>
+      <div class="store__wrap" id="store-jobs-wrap" hidden>
+        <h3 class="info__subtitle">Adding to the data store</h3>
+        <p class="prefs__hint">These go on in the background, one at a time: you can leave this page, or ask for more.</p>
+        <div class="store__jobs" id="store-jobs"></div>
       </div>
     </div>
   </section>
@@ -1981,10 +2018,6 @@
       <button type="button" class="choice" data-action="bank" id="help-bank">
         <span class="choice__icon" data-icon="bank"></span>
         <span class="choice__title">View the simulation bank</span>
-      </button>
-      <button type="button" class="choice" data-action="datastore" id="help-datastore">
-        <span class="choice__icon" data-icon="datastore"></span>
-        <span class="choice__title">View the data store</span>
       </button>
       <button type="button" class="choice" data-action="preferences" id="help-preferences">
         <span class="choice__icon" data-icon="preferences"></span>
@@ -2114,8 +2147,10 @@
         <aside class="vw-side card" aria-label="What to map">
           <div class="vw-control">
             <label><span class="g-label">Variable</span><select class="s-select" id="mg-variable"></select></label>
-            <label><span class="g-label">Observations</span><select class="s-select" id="mg-source"></select></label>
+            <label><span class="g-label" id="mg-source-label">Observations</span><select class="s-select" id="mg-source"></select></label>
+            <label id="mg-c-decade" hidden><span class="g-label">Decade</span><select class="s-select" id="mg-decade"></select></label>
             <p class="is-matchups__about" id="mg-about"></p>
+            <div class="store__held" id="mg-held" role="status" hidden></div>
           </div>
           <div class="vw-teal">
             <div class="vw-control" id="mg-c-time" hidden>
@@ -2131,7 +2166,7 @@
               <label><span class="g-label">Depth</span><select class="s-select" id="mg-level"></select></label>
             </div>
           </div>
-          <div class="vw-teal">
+          <div class="vw-teal" id="mg-options">
             <div class="vw-control">
               <label><span class="g-label">Colours</span><select class="s-select" id="mg-cmap"></select></label>
             </div>
@@ -2184,15 +2219,31 @@
         <aside class="vw-side card" aria-label="What to map">
           <div class="vw-control">
             <label><span class="g-label">Variable</span><select class="s-select" id="mp-variable"></select></label>
-            <label><span class="g-label">Observations</span><select class="s-select" id="mp-source"></select></label>
-            <label id="mp-c-layer" hidden><span class="g-label">Depths</span><select class="s-select" id="mp-layer"></select></label>
-            <label class="is-points__month" id="ov-map-month" hidden><span class="g-label">Month</span><select class="s-select" id="ov-map-months"></select></label>
+            <label><span class="g-label" id="mp-source-label">Observations</span><select class="s-select" id="mp-source"></select></label>
+            <label id="mp-c-layer" hidden><span class="g-label">Depth</span><select class="s-select" id="mp-layer"></select></label>
+            <div id="mp-c-depths" hidden>
+              <div class="vw-minmax">
+                <label><span class="g-label">Depth from (m)</span><input class="s-input is-num" id="mp-from" inputmode="decimal" placeholder="No limit" spellcheck="false" autocomplete="oceanval-none"></label>
+                <label><span class="g-label">Depth to (m)</span><input class="s-input is-num" id="mp-to" inputmode="decimal" placeholder="No limit" spellcheck="false" autocomplete="oceanval-none"></label>
+              </div>
+              <p class="vw-years-note is-error" id="mp-depths-note" role="status" hidden></p></div>
+            <div class="is-points__month" id="ov-map-month" hidden><span class="g-label">Month</span><button type="button" class="s-input is-points__months" id="ov-map-months" aria-expanded="false" aria-controls="ov-map-month-list"></button>
+              <div class="is-points__list" id="ov-map-month-list" role="group" aria-label="Months" hidden></div></div>
+            <div id="mp-c-colours" hidden>
+              <div class="vw-minmax">
+                <label><span class="g-label">Minimum</span><input class="s-input is-num" id="mp-vmin" inputmode="decimal" spellcheck="false" autocomplete="oceanval-none"></label>
+                <label><span class="g-label">Maximum</span><input class="s-input is-num" id="mp-vmax" inputmode="decimal" spellcheck="false" autocomplete="oceanval-none"></label>
+              </div>
+              <p class="vw-years-note is-error" id="mp-colours-note" role="status" hidden></p>
+              <div class="vw-ticks"><label class="tick-label"><input type="checkbox" id="mp-log"> Logarithmic</label></div></div>
             <p class="is-matchups__about" id="ov-map-about" aria-live="polite"></p>
+            <div class="store__held" id="mp-held" role="status" hidden></div>
+            <button type="button" class="btn btn--ghost" id="mp-save">Save matchups</button>
           </div>
         </aside>
       </div>
       <section class="vw-stage card is-matchups__maps" aria-label="Map">
-        <p class="is-points__lede">Each point is coloured by the mean model bias (model minus observation). Click one for its values.</p>
+        <p class="is-points__lede" id="mp-lede"></p>
         <div class="ov-map-box" id="ov-map-box" tabindex="-1">
           <div class="ov-map-figure" id="ov-map-figure"></div>
           <div class="is-points__busy" id="ov-map-busy" role="status"><span class="identify__spinner" aria-hidden="true"></span><span id="ov-map-busy-text">Reading the matchups</span></div>
@@ -3394,6 +3445,12 @@
     <input class="s-input picker__filter" id="picker-filter" placeholder="Filter these folders" aria-label="Filter these folders" spellcheck="false" autocomplete="oceanval-none" autocapitalize="off">
     <div class="picker__list" id="picker-list" tabindex="-1" aria-label="Folders"></div>
     <p class="picker__info" id="picker-info"></p>
+    <!-- only when a file is saved, not a directory chosen -->
+    <div class="picker__save" id="picker-save" hidden>
+      <div class="picker__save-name"><input class="s-input is-mono" id="picker-name" placeholder="File name" aria-label="File name" spellcheck="false" autocapitalize="off" autocomplete="oceanval-none" data-check-needed><span>.csv</span></div>
+      <label class="tick-label" id="picker-replace-row" hidden><input type="checkbox" class="tick" id="picker-replace" data-check-needed><span id="picker-replace-text"></span></label>
+      <p class="picker__info" id="picker-saving" role="status"></p>
+    </div>
     <div class="picker__foot">
       <button type="button" class="btn btn--ghost" id="picker-cancel">Cancel</button>
       <button type="button" class="btn btn--primary" id="picker-choose">Choose this directory</button>
@@ -4082,7 +4139,9 @@
       case "model_type": return "";  // the question is the page's heading
       case "help": return "";  // the tiles speak for themselves
       case "bank": return "Simulation bank";
-      case "datastore": return "View the data store";
+      case "datastore": return "";  // the tiles speak for themselves
+      case "store_maps": return "";
+      case "store_points": return "";
       case "preferences": return "Preferences";
       case "about": return "About OceanVal";
       case "setup": return "";
@@ -4183,11 +4242,11 @@
     const actions = [];
     backAction = null;
     let asked = null;
-    if (["start", "analyze_menu", "model_type", "viewer_menu", "matchups_menu", "matchup_maps", "matchup_points"].includes(view)) {
+    if (["start", "analyze_menu", "model_type", "viewer_menu", "matchups_menu", "matchup_maps", "matchup_points", "datastore", "store_maps", "store_points"].includes(view)) {
       // to the landing page, or the step before
       actions.push(backTo(() => post("api/back")));
-    } else if (view === "help" || view === "bank" || view === "preferences" || view === "about" || view === "datastore") {
-      // to the landing page, or back to Tools & checks
+    } else if (view === "help" || view === "bank" || view === "preferences" || view === "about") {
+      // to the landing page, or back to Tools & info
       actions.push(backTo(() => post("api/back")));
     } else if (view === "setup") {
       // an analysis keeps its boxes, for when it is reached again
@@ -7041,7 +7100,75 @@
     return mine.filter((one) => one.source === pick.source);
   }
 
+  // ---- a dataset of the data store (see oceanval.store_viewer) ----
+  // a list of the side column in two parts: what the data store has, first, and what has not been downloaded.
+  // options: [{value, text, held}]
+  function fillHeldFirst(id, options, chosen) {
+    $(id).replaceChildren(...[["In the data store", true], ["Not downloaded", false]].map(([label, held]) => [label, options.filter((one) => one.held === held)])
+      .filter(([, some]) => some.length)
+      .map(([label, some]) => el("optgroup", { label }, ...some.map(({ value, text }) => el("option", { value, text })))));
+    $(id).value = chosen;
+  }
+
+  // The lists of variables, and of the datasets of the one picked, of a kind ("gridded" or "point"), as matchupLists has
+  // them. Returns the row of the dataset picked (api/data_store_view)
+  function storeLists(prefix, kind, pick) {
+    const rows = storeView.reply.rows.filter((row) => row.point === (kind === "point")), variables = new Map();
+    for (const row of rows) {
+      const one = variables.get(row.name) || { value: row.name, text: row.variable, held: false };
+      one.held = one.held || row.downloaded;
+      variables.set(row.name, one);
+    }
+    const options = [...variables.values()], first = (some) => (some.find((one) => one.held) || some[0]).value;
+    if (!variables.has(pick.variable)) pick.variable = first(options);
+    const sources = rows.filter((row) => row.name === pick.variable).map((row) => ({ value: row.recipe, text: row.source, held: row.downloaded, row }));
+    if (!sources.some((one) => one.value === pick.source)) pick.source = first(sources);
+    fillHeldFirst(`${prefix}-variable`, options, pick.variable);
+    fillHeldFirst(`${prefix}-source`, sources, pick.source);
+    return sources.find((one) => one.value === pick.source).row;
+  }
+
+  // what is held of a dataset: its years (decades, months), area (unless each has its own, which are listed) and depths
+  function heldWords(row) {
+    const inside = (text) => text[0].toLowerCase() + text.slice(1);
+    return [row.years_complete ? inside(row.years_complete) : row.periods, row.areas.length ? "" : row.extent, row.water_column_stored ? inside(row.water_column) : ""]
+      .filter((text) => text && text !== "—").join("; ");
+  }
+
+  // how much of the dataset picked is in the data store, what is not, and the button that adds to it
+  function showHeld(id, row) {
+    const note = (text) => el("span", { class: "group__line is-state" }, icon("info"), el("span", { text }));
+    const lines = row.state === "empty" ? [note("Not downloaded"), row.covers && el("p", { text: `Covers ${row.covers}.` })]
+      : [row.state === "complete" ? line("Complete", "ok") : note("Partial"), el("p", { text: `Held: ${heldWords(row)}.` }),
+        ...row.missing.map((text) => el("p", { text })),
+        row.areas.length ? el("ul", { "aria-label": "The area held of each time" }, ...row.areas.map(({ when, area }) => el("li", { text: `${when}: ${area}` }))) : null];
+    if (row.state !== "complete") {
+      lines.push(el("button", { type: "button", class: "btn btn--primary", text: "Expand", "aria-haspopup": "dialog", onclick: (event) => openStoreExpand(event.currentTarget, row) }));
+    }
+    $(id).replaceChildren(...lines.filter(Boolean), el("span", { class: "group__line is-finding", "data-adding": "", hidden: true }, el("span", { class: "identify__spinner", "aria-hidden": "true" }), el("span", {})));
+    showAdding();
+  }
+
+  // what is being added to the data store, on the pages of its datasets
+  function showAdding() {
+    const jobs = ((state.store_expand && state.store_expand.jobs) || []).filter((job) => job.status === "queued" || job.status === "working");
+    const now = jobs.find((job) => job.status === "working"), { total, done } = now ? sxCounts(now) : { total: 0, done: 0 };
+    for (const said of document.querySelectorAll("[data-adding]")) {
+      said.hidden = !jobs.length;
+      said.lastElementChild.textContent = total ? `Adding to the data store: ${done} of ${total}` : "Adding to the data store";
+    }
+  }
+  const NOT_HELD = "Nothing of this dataset is in the data store.";
+
   // ---- a gridded matchup: its model and observations, side by side, and their difference ----
+  // What the maps (MatchupMaps) and the point map (matchupPoints) are of: an existing validation, or the data store, which
+  // has observations alone. api: where they are asked for; maps: those there are
+  const MAPS_OF = {
+    matchup: { api: "api/matchup", maps: ["model", "observation", "difference"], reading: "Reading the matchups",
+      lede: (where) => `Each point is coloured by the mean model bias${where} (model minus observation). Click one for its values.` },
+    store: { api: "api/store", maps: ["observation"], reading: "Reading the observations",
+      lede: (where) => `Each point is coloured by the mean of its values${where}. Click one with more than one depth or time to plot them.` },
+  };
   // one of the maps, of which all are at one place (see MovingMaps). A click on any of them is a click on the matchup
   class MatchupMap extends MapFigures {
     constructor(maps, name) {
@@ -7071,6 +7198,7 @@
   class MatchupMaps extends MovingMaps {
     constructor() {
       super({ values: "mg-values" });
+      this.of = "matchup";
       // the directory the matchups are of, what is picked, and each variable's colours, which are kept while others are looked at
       this.folder = null;
       // (with the limits of the pop-out's colours, of which no plot of a matchup has any)
@@ -7098,8 +7226,9 @@
     wire() {
       fillChoice("mg-cmap", COLOUR_MAPS.map((name) => [name, name || "Automatic"]), "");
       for (const key of ["variable", "source"]) {
-        $(`mg-${key}`).addEventListener("change", () => { this.pick[key] = $(`mg-${key}`).value; this.open(); });
+        $(`mg-${key}`).addEventListener("change", () => { this.pick[key] = $(`mg-${key}`).value; this.pick.decade = ""; this.open(); });
       }
+      $("mg-decade").addEventListener("change", () => { this.pick.decade = $("mg-decade").value; this.open(); });
       $("mg-prev").addEventListener("click", () => this.setStep(this.step - 1));
       $("mg-next").addEventListener("click", () => this.setStep(this.step + 1));
       $("mg-step").addEventListener("input", () => this.setStep(Number($("mg-step").value), 120));
@@ -7112,19 +7241,49 @@
     }
 
     // ---- the page ----
-    enter() {
+    // of: "matchup" or "store" (see MAPS_OF)
+    enter(of) {
+      this.of = of;
+      const { maps } = MAPS_OF[of], store = of === "store";
       // its boxes are on the page from the first time it is opened
       if (!$("mg-maps").childElementCount) $("mg-maps").append(...Object.values(this.boxOf).map((box) => box.root));
-      const { data_dir: folder, gridded } = state.matchup_viewer;
+      for (const box of Object.values(this.boxOf)) box.root.hidden = !maps.includes(box.name);
+      $("mg-maps").dataset.maps = String(maps.length);
+      $("mg").dataset.view = store ? "side" : "difference";
+      $("mg-c-limit").hidden = store;
+      $("mg-held").hidden = !store;
+      $("mg-source-label").textContent = store ? "Dataset" : "Observations";
+      const { data_dir, gridded } = state.matchup_viewer, folder = `${of} ${store ? "" : data_dir}`;
       if (this.folder !== folder) {
         this.folder = folder;
-        Object.assign(this.pick, { variable: "", source: "", when: "", depth: "" });
+        Object.assign(this.pick, { variable: "", source: "", when: "", depth: "", decade: "" });
         this.colours.clear();
       }
       this.matchups = gridded;
       this.on = true;
-      this.open();
+      if (!store) { this.open(); return; }
+      this.busy(true);
+      fillDataStoreView();
     }
+
+    // what the data store holds has been read, or read again as something was added to it (see fillDataStoreView): the
+    // dataset shown is opened again if there is more of it. error: it could not be read
+    stored(error) {
+      if (!this.on || this.of !== "store") return;
+      if (error) { this.busy(false); this.tell(error); return; }
+      const before = this.row && JSON.stringify(this.row), row = storeLists("mg", "gridded", this.pick);
+      if (before !== JSON.stringify(row)) this.open();
+    }
+
+    // the key of what is picked, or null if there is nothing of it to map
+    chosen() {
+      if (this.of === "matchup") return matchupLists("mg", this.matchups, this.pick)[0].key;
+      const row = this.row = storeLists("mg", "gridded", this.pick);
+      showHeld("mg-held", row);
+      return row.mappable ? this.pick.decade || sxKey(row) : null;
+    }
+
+    get api() { return MAPS_OF[this.of].api; }
 
     leave() {
       if (spot.panel === this) closeSpot();
@@ -7132,7 +7291,7 @@
       this.openNumber += 1;
       this.clear();
       this.extent = this.aspect = this.range = null;
-      this.found = null;
+      this.found = this.row = null;
     }
 
     // nothing is on the maps, and nothing on its way to them is wanted
@@ -7149,13 +7308,15 @@
 
     // the matchup picked: at the time and depth of the one before it, if it has them
     async open() {
-      const number = ++this.openNumber, [matchup] = matchupLists("mg", this.matchups, this.pick);
+      const number = ++this.openNumber, key = this.chosen();
       this.found = null;
       this.clear();
       this.render();
-      this.busy(true);
-      this.coming(true);
-      const found = await askServer("api/matchup/open", { key: matchup.key });
+      this.busy(key !== null);
+      this.coming(key !== null);
+      $("mg-values").hidden = key === null;
+      if (key === null) { for (const box of this.boxes()) box.say(NOT_HELD); return; }
+      const found = await askServer(`${this.api}/open`, { key });
       if (number !== this.openNumber) return;
       this.busy(false);
       if (!found.ok) { this.tell(found.error); this.coming(false); return; }
@@ -7214,18 +7375,25 @@
       this.setStep(this.step + by);
     }
 
+    storeTitle() { return this.row ? `${this.found ? this.found.name : this.row.variable} (${this.row.source})` : ""; }
+
     depthText() { return this.found.levels.find(({ level }) => level === this.level).text; }
 
     render() {
       const found = this.found;
       $("mg-coast").checked = this.pick.coast;
-      for (const [name, text] of [["model", "Model"], ["observation", `Observations (${this.pick.source})`], ["difference", "Model minus observations"]]) this.boxOf[name].$("title").textContent = text;
+      for (const [name, text] of [["model", "Model"], ["observation", this.of === "store" ? this.storeTitle() : `Observations (${this.pick.source})`], ["difference", "Model minus observations"]]) this.boxOf[name].$("title").textContent = text;
       // (with the time and depth, where there is only one, and so no choice of them that says it)
       const only = found ? [found.times.length < 2 && found.times[0], found.levels.length < 2 && found.levels[0].text !== "Surface" && found.levels[0].text] : [];
       $("mg-about").textContent = found ? [found.about, ...only.filter(Boolean).map((text) => `${text}.`)].filter(Boolean).join(" ") : "";
       $("mg-c-time").hidden = !found || found.times.length < 2;
       $("mg-c-level").hidden = !found || found.levels.length < 2;
+      // (nothing to map, and so nothing to choose of the map)
+      $("mg-options").hidden = this.of === "store" && Boolean(this.row) && !this.row.mappable;
+      const decades = (found && found.decades) || [];
+      $("mg-c-decade").hidden = decades.length < 2;
       if (!found) return;
+      if (decades.length) fillChoice("mg-decade", decades.map(({ key, text }) => [key, text]), found.key);
       Object.assign($("mg-step"), { max: String(found.times.length - 1), value: String(this.step) });
       $("mg-when").textContent = this.pick.when = found.times[this.step];
       $("mg-prev").disabled = this.step === 0;
@@ -7248,9 +7416,9 @@
     }
 
     // ---- the maps ----
-    boxes() { return Object.values(this.boxOf); }
+    boxes() { return MAPS_OF[this.of].maps.map((name) => this.boxOf[name]); }
 
-    busy(on) { for (const box of Object.values(this.boxOf)) box.$("plot-busy").hidden = !on; }
+    busy(on) { for (const box of this.boxes()) box.$("plot-busy").hidden = !on; }
 
     // whether maps are on their way, for a screen reader
     coming(on) { $("mg-maps").setAttribute("aria-busy", String(on)); }
@@ -7302,14 +7470,14 @@
       if (scale !== "each") {
         const kept = JSON.stringify([key, level, log]);
         if (!this.scales.has(kept)) {
-          const got = await askServer("api/matchup/limits", { key, level, log: log ? "1" : "" });
+          const got = await askServer(`${this.api}/limits`, { key, level, log: log ? "1" : "" });
           if (!got.ok) return got;
           this.scales.set(kept, got);
         }
         limits = this.scales.get(kept);
       }
       const [vmin, vmax] = this.fixed().map((text, end) => (text !== "" ? text : [limits.vmin, limits.vmax][end] ?? "")), top = limit || limits.dmax;
-      const reply = await askServer("api/matchup/maps", {
+      const reply = await askServer(`${this.api}/maps`, {
         key, step, level, cmap, log: log ? "1" : "", coast: this.pick.coast ? "1" : "", vmin, vmax,
         difference: "1", dmin: top ? String(-top) : "", dmax: top || "",
       });
@@ -7342,9 +7510,9 @@
 
     get crossed() { return false; }
     get which() { return { key: this.reply.key }; }
-    get paths() { return { values: "api/matchup/values" }; }
+    get paths() { return { values: `${this.api}/values` }; }
     named(values) {
-      return [["model", "model"], ["observation", "observations"], ["difference", "difference"]].filter(([name]) => name in values).map(([name, text]) => [text, values[name]]);
+      return [["model", "model"], ["observation", this.of === "store" ? "value" : "observations"], ["difference", "difference"]].filter(([name]) => name in values).map(([name, text]) => [text, values[name]]);
     }
 
     // ---- a click ----
@@ -7364,7 +7532,7 @@
       const reply = this.reply;
       if (!reply || spot.panel || !inside(x, model.x_range) || !inside(y, model.y_range)) return;
       const number = ++this.clickNumber, asked = {
-        ...reply.asked, when: this.found.times[reply.step], x, y, drawn: reply.drawn.model ?? "", log: this.colour.log ? "1" : "", of,
+        ...reply.asked, when: this.found.times[reply.step], x, y, drawn: reply.drawn.model ?? reply.drawn.observation ?? "", log: this.colour.log ? "1" : "", of,
       };
       const late = setTimeout(() => this.busy(true), 200);
       const found = await askServer(this.pointPath, asked);
@@ -7377,14 +7545,15 @@
     }
 
     // what the pop-out asks of the maps clicked (see openSpot): the times there are to move to are all of the matchup's
-    get pointPath() { return "api/matchup/point"; }
+    get pointPath() { return `${this.api}/point`; }
     streamOf() { return { times: this.found.times, steps: this.found.times.length, has_times: false, pending: 0 }; }
     windowOf() { return { lo: 0, hi: this.found.times.length - 1 }; }
   }
   const matchupMaps = new MatchupMaps();
 
   // ---- the point matchups, on the report's map of them ----
-  // The report's script (data/matchup_map.js) draws the map and its pop-out, from data the server writes as one is picked
+  // The report's script (data/matchup_map.js) draws the map and its pop-out, from data the server writes as one is picked.
+  // The data store's point datasets are on it too, with no model
   let pointMapLoading = null;
   async function ensurePointMap() {
     const script = (name) => new Promise((resolve, reject) => {
@@ -7408,17 +7577,50 @@
   }
 
   const matchupPoints = {
-    folder: null, matchups: [], pick: { variable: "", source: "", layer: "" }, month: undefined, number: 0,
+    of: "matchup",  // what they are of (see MAPS_OF)
+    on: false, row: null,
+    folder: null, matchups: [], pick: { variable: "", source: "", layer: "" }, months: undefined, number: 0,
+    key: null,  // the matchup on the map
+    asked: {},  // the depths typed ([from, to], null where there is no limit), of the store and of each validation: see folder
+    depths: null,  // those the map is of, or null if it has none to choose
+    // the colours chosen, of a variable of the store: log null until it is ticked or unticked, a limit null for its own
+    colour: { variable: "", log: null, low: null, high: null },
+    scales: null,  // the scales of the map drawn, with their own limits (matchup_map.write_observations)
+    area: null,  // the area to show when the map is drawn again for other depths
+    selected: null,  // what is being saved of it (see saveSelection)
 
-    enter() {
-      const { data_dir: folder, point } = state.matchup_viewer;
-      if (this.folder !== folder) Object.assign(this, { folder, month: undefined, pick: { variable: "", source: "", layer: "" } });
+    get api() { return MAPS_OF[this.of].api; },
+
+    enter(of) {
+      this.of = of;
+      this.on = true;
+      const { data_dir, point } = state.matchup_viewer, store = of === "store", folder = `${of} ${store ? "" : data_dir}`;
+      if (this.folder !== folder) Object.assign(this, { folder, months: undefined, pick: { variable: "", source: "", layer: "" } });
       this.matchups = point;
-      this.show();
+      this.showDepths(null);
+      $("mp-c-colours").hidden = true;
+      $("mp-save").textContent = store ? "Save observations" : "Save matchups";
+      $("mp-held").hidden = !store;
+      $("mp-source-label").textContent = store ? "Dataset" : "Observations";
+      if (!store) { this.show(); return; }
+      this.say(MAPS_OF[of].reading);
+      fillDataStoreView();
+    },
+
+    // as MatchupMaps has it
+    stored(error) {
+      if (!this.on || this.of !== "store") return;
+      if (error) { this.say(error, true); return; }
+      const before = this.row && JSON.stringify(this.row), row = storeLists("mp", "point", this.pick);
+      if (before !== JSON.stringify(row)) this.show();
     },
 
     leave() {
       this.number += 1;
+      this.on = false;
+      this.row = this.key = this.area = null;
+      // the folder browser saving from the map goes with it
+      if (!$("picker").hidden && picker.input && picker.input.id === "save-matchups") closePicker();
       if (window.OceanValMap) window.OceanValMap.leave();
     },
 
@@ -7428,24 +7630,146 @@
       $("ov-map-busy-text").textContent = text || "";
     },
 
-    async show() {
-      const number = ++this.number, there = matchupLists("mp", this.matchups, this.pick);
+    // what is picked: its key, or null if there is nothing of it to map
+    chosen() {
+      if (this.of === "store") {
+        const row = this.row = storeLists("mp", "point", this.pick);
+        showHeld("mp-held", row);
+        return row.mappable ? sxKey(row) : null;
+      }
+      const there = matchupLists("mp", this.matchups, this.pick);
       if (!there.some((one) => one.layer === this.pick.layer)) this.pick.layer = there[0].layer;
-      fillChoice("mp-layer", there.map(({ layer }) => [layer, LAYERS[layer] ? LAYERS[layer][0].toUpperCase() + LAYERS[layer].slice(1) : layer]), this.pick.layer);
-      $("mp-c-layer").hidden = there.length < 2;
-      this.say("Reading the matchups");
-      const [ready, reply] = await Promise.all([
-        ensurePointMap(), askServer("api/matchup/points", { key: there.find((one) => one.layer === this.pick.layer).key }),
-      ]);
+      this.layers(there.map(({ layer }) => [layer, LAYERS[layer] ? LAYERS[layer][0].toUpperCase() + LAYERS[layer].slice(1) : layer]));
+      return there.find((one) => one.layer === this.pick.layer).key;
+    },
+
+    // the parts of the water column there are to choose from
+    layers(options) {
+      fillChoice("mp-layer", options, this.pick.layer);
+      $("mp-c-layer").hidden = options.length < 2;
+    },
+
+    // the boxes of the depths the map is of. What is typed since is left as it is
+    showDepths(depths) {
+      this.depths = depths;
+      $("mp-lede").textContent = MAPS_OF[this.of].lede(depths ? " in the depth range" : "");
+      $("mp-c-depths").hidden = !depths;
+      $("mp-depths-note").hidden = true;
+      if (!depths) return;
+      const own = this.asked[this.folder];
+      ["mp-from", "mp-to"].forEach((id, i) => {
+        if (own && document.activeElement === $(id)) return;
+        $(id).value = depths[i] === null ? "" : String(depths[i]);
+        $(id).classList.toggle("is-oceanval", !own && depths[i] !== null);
+      });
+    },
+
+    // what a choice of colours is on the map drawn: {log, low, high}, or {wrong: what is wrong with it}
+    colouring({ log, low, high }) {
+      const { scales } = this, own = (log === null ? scales.log : log) && Boolean(scales.logarithmic);
+      const [from, to] = own ? scales.logarithmic : scales.regular, ends = [low, high].filter((end) => end !== null);
+      if (!ends.every(Number.isFinite)) return { wrong: "The minimum and maximum must be numbers." };
+      if (own && ends.some((end) => end <= 0)) return { wrong: "On a logarithmic scale, they must be above 0." };
+      const found = { log: own, low: low === null ? from : low, high: high === null ? to : high };
+      return found.low < found.high ? found : { wrong: "The minimum must be below the maximum." };
+    },
+
+    sayColours(wrong) {
+      $("mp-colours-note").textContent = wrong || "";
+      $("mp-colours-note").hidden = !wrong;
+    },
+
+    limitHints(log) {
+      const auto = log ? this.scales.logarithmic : this.scales.regular;
+      ["mp-vmin", "mp-vmax"].forEach((id, i) => { $(id).placeholder = `${+auto[i].toPrecision(3)}`; });
+    },
+
+    // the colours of a map that is about to be drawn: those chosen, or its own if they cannot be used on it, which is said
+    coloursOf(scales) {
+      this.scales = scales;
+      const { log, low, high } = this.colour;
+      let found = this.colouring(this.colour);
+      this.sayColours(found.wrong);
+      if (found.wrong) found = this.colouring({ log, low: null, high: null });
+      $("mp-c-colours").hidden = false;
+      $("mp-log").checked = found.log;
+      $("mp-log").disabled = !scales.logarithmic;
+      $("mp-log").closest("label").classList.toggle("is-off", !scales.logarithmic);
+      $("mp-vmin").value = low === null ? "" : String(low);
+      $("mp-vmax").value = high === null ? "" : String(high);
+      this.limitHints(found.log);
+      return found;
+    },
+
+    // a colour choice was made: the map with it, or what is wrong with it
+    choseColours(ticked) {
+      const [low, high] = ["mp-vmin", "mp-vmax"].map((id) => $(id).value.trim()).map((text) => text === "" ? null : Number(text));
+      const chosen = { ...this.colour, log: ticked ? $("mp-log").checked : this.colour.log, low, high };
+      // (a tick that could not be used yet, for a limit that has since been changed)
+      if (!ticked && !$("mp-log").disabled && $("mp-log").checked !== this.colouring({ ...chosen, low: null, high: null }).log) chosen.log = $("mp-log").checked;
+      const found = this.colouring(chosen);
+      this.sayColours(found.wrong);
+      if (found.wrong) return;
+      this.colour = chosen;
+      this.limitHints(found.log);
+      window.OceanValMap.colours(found);
+    },
+
+    // depths were typed: the map of them, or what is wrong with them
+    typedDepths() {
+      const typed = ["mp-from", "mp-to"].map((id) => $(id).value.trim()), [low, high] = typed.map((text) => text === "" ? null : Number(text));
+      const wrong = [low, high].some((end) => end !== null && !(Number.isFinite(end) && end >= 0)) ? "Give depths of 0 or more, in metres."
+        : low !== null && high !== null && low > high ? "From must not be deeper than To." : "";
+      $("mp-depths-note").textContent = wrong;
+      $("mp-depths-note").hidden = !wrong;
+      if (wrong) return;
+      this.asked[this.folder] = [low, high];
+      if (JSON.stringify(this.depths) !== JSON.stringify([low, high])) this.show();
+    },
+
+    async show() {
+      const number = ++this.number, before = this.key, key = this.chosen();
+      this.key = key;
+      this.area = before === key ? (window.OceanValMap && window.OceanValMap.area()) || this.area : null;
+      if (this.of === "store" && this.colour.variable !== this.pick.variable) {
+        this.colour = { variable: this.pick.variable, log: null, low: null, high: null };
+      }
+      $("mp-save").hidden = key === null;
+      if (key === null) {
+        if (window.OceanValMap) window.OceanValMap.leave();
+        $("ov-map-month").hidden = true;
+        this.layers([]);
+        this.showDepths(null);
+        $("mp-c-colours").hidden = true;
+        this.say(NOT_HELD, true);
+        return;
+      }
+      const { reading } = MAPS_OF[this.of], own = this.asked[this.folder];
+      this.say(reading);
+      const [ready, reply] = await Promise.all([ensurePointMap(), askServer(`${this.api}/points`, { key, ...(own ? { depths: JSON.stringify(own) } : {}) })]);
       if (number !== this.number) return;
+      if (reply.depths !== undefined) this.showDepths(reply.depths);
+      if (!reply.ok && reply.depths) {
+        // nothing at those depths, which can be changed
+        if (window.OceanValMap) window.OceanValMap.leave();
+        $("ov-map-month").hidden = $("mp-save").hidden = $("mp-c-colours").hidden = true;
+      }
       if (!ready || !reply.ok) { this.say(ready ? reply.error : "Bokeh could not be loaded, so nothing can be drawn.", true); return; }
-      window.OceanValMap.pick(reply.id, this.month);
+      if (this.of === "store") this.layers([]);
+      window.OceanValMap.setup({ reading });
+      await window.OceanValMap.pick(reply.id, this.months, this.area, (scales) => this.coloursOf(scales));
+      if (number === this.number) this.area = null;
     },
   };
   for (const key of ["variable", "source", "layer"]) {
     $(`mp-${key}`).addEventListener("change", () => { matchupPoints.pick[key] = $(`mp-${key}`).value; matchupPoints.show(); });
   }
-  $("ov-map-months").addEventListener("change", () => { matchupPoints.month = $("ov-map-months").value; });
+  for (const id of ["mp-from", "mp-to"]) {
+    $(id).addEventListener("input", () => $(id).classList.remove("is-oceanval"));
+    $(id).addEventListener("change", () => matchupPoints.typedDepths());
+  }
+  for (const id of ["mp-vmin", "mp-vmax", "mp-log"]) $(id).addEventListener("change", () => matchupPoints.choseColours(id === "mp-log"));
+  $("ov-map-month").addEventListener("ov-months", (event) => { matchupPoints.months = event.detail; });
 
   // the arrow keys go to the panel last used
   document.addEventListener("keydown", (event) => {
@@ -7516,13 +7840,14 @@
     preparing: "view-run", running: "view-run", finished: "view-run",
     viewer: "view-viewer", viewer_menu: "view-viewer-menu", matchups_menu: "view-matchups-menu",
     matchup_maps: "view-matchup-maps", matchup_points: "view-matchup-points",
+    store_maps: "view-matchup-maps", store_points: "view-matchup-points",
     script_saved: "view-script-saved" };
   let shownView = null;
 
   function enterView(view) {
     if (shownView === "viewer" && view !== "viewer") disposePanels();
-    if (shownView === "matchup_maps") matchupMaps.leave();
-    if (shownView === "matchup_points") matchupPoints.leave();
+    if (shownView === "matchup_maps" || shownView === "store_maps") matchupMaps.leave();
+    if (shownView === "matchup_points" || shownView === "store_points") matchupPoints.leave();
     for (const id of new Set(Object.values(VIEWS))) $(id).hidden = id !== VIEWS[view];
     for (const question of domainMasks) if (view !== question.view) question.release();
     if (view !== "simcompare_grids") releaseScMaps();
@@ -7550,10 +7875,10 @@
       $("menu-viewer").focus();
     } else if (view === "matchups_menu") {
       existing.enter();
-    } else if (view === "matchup_maps") {
-      matchupMaps.enter();
-    } else if (view === "matchup_points") {
-      matchupPoints.enter();
+    } else if (view === "matchup_maps" || view === "store_maps") {
+      matchupMaps.enter(view === "store_maps" ? "store" : "matchup");
+    } else if (view === "matchup_points" || view === "store_points") {
+      matchupPoints.enter(view === "store_points" ? "store" : "matchup");
     } else if (view === "model_type") {
       // the answer given before, as it is reached again
       for (const id of ["model-physics", "model-bgc"]) {
@@ -7647,7 +7972,7 @@
     }
     shownView = view;
     // the viewer has the whole width of the window
-    document.body.classList.toggle("is-viewer", ["viewer", "matchup_maps", "matchup_points"].includes(view));
+    document.body.classList.toggle("is-viewer", ["viewer", "matchup_maps", "matchup_points", "store_maps", "store_points"].includes(view));
     if (view !== "viewer") stopAllPlay();
     $("toast").hidden = true;
     // what was said as the step was left, for the step it led to
@@ -13972,8 +14297,9 @@
   // ---- directories: a folder browser, and folders suggested as a path is typed ----
   // Both list the machine oceanval runs on, which this browser need not be on,
   // so it cannot use a folder picker of its own.
-  function browse(path, files) {
-    return fetch(`api/browse?${query(files ? { path, files: 1 } : { path })}`, { cache: "no-store" }).then((response) => response.json());
+  function browse(path, files, csv) {
+    const asked = { path, ...(files ? { files: 1 } : {}), ...(csv ? { csv: 1 } : {}) };
+    return fetch(`api/browse?${query(asked)}`, { cache: "no-store" }).then((response) => response.json());
   }
 
   // what the folder browser says about the directory shown, for each box
@@ -14064,17 +14390,34 @@
       ? [`${listing.nc_files} netCDF file${listing.nc_files === 1 ? "" : "s"} directly in here, e.g. ${listing.example}.`, "ok"]
       : ["No netCDF files directly in here, which is fine if they are in folders below it.", ""],
   };
-  const picker = { listing: null, input: null, opener: null, number: 0 };
+  // the point matchups selected on the map, saved as a file (save: the folder browser then asks its name)
+  const inMatchups = (listing) => listing.path.split("/").includes("oceanval_matchups");
+  const inStore = (listing) => listing.path.split("/").includes("oceanval_datastore");
+  DESCRIBE["save-matchups"] = {
+    get title() { return matchupPoints.of === "store" ? "Save the observations" : "Save the matchups"; },
+    save: true,
+    describe: (listing) => inMatchups(listing)
+      ? ["Choose a directory outside oceanval_matchups, which holds the matchups themselves.", "warn"]
+      : inStore(listing) ? ["Choose a directory outside the data store, which OceanVal looks after.", "warn"] : [matchupPoints.selected.words, ""],
+  };
+  const picker = { listing: null, input: null, opener: null, number: 0, saving: false };
   // what is behind the folder browser, which cannot be used while it is open
   const BEHIND = [document.querySelector(".masthead"), document.querySelector("main"), $("bar")];
 
   function openPicker(input, opener) {
-    Object.assign(picker, { input, opener, listing: null });
-    $("picker-title").textContent = DESCRIBE[input.id].title;
-    const things = DESCRIBE[input.id].files ? "folders and files" : "folders";
+    Object.assign(picker, { input, opener, listing: null, saving: false });
+    const { title, files, save } = DESCRIBE[input.id];
+    $("picker-title").textContent = title;
+    const things = files || save ? "folders and files" : "folders";
     $("picker-filter").placeholder = `Filter these ${things}`;
     $("picker-filter").setAttribute("aria-label", `Filter these ${things}`);
-    $("picker-choose").hidden = Boolean(DESCRIBE[input.id].files);
+    $("picker-choose").hidden = Boolean(files);
+    $("picker-choose").textContent = save ? "Save" : "Choose this directory";
+    $("picker-save").hidden = !save;
+    // no name until one is typed
+    $("picker-name").value = "";
+    forgetReplace();
+    $("picker-saving").replaceChildren();
     $("picker-list").replaceChildren(el("p", { class: "picker__empty", text: "Opening…" }));
     $("picker-info").replaceChildren();
     $("picker").hidden = false;
@@ -14096,18 +14439,22 @@
   async function showFolder(path) {
     const number = ++picker.number;
     let listing;
+    const { files, save } = DESCRIBE[picker.input.id];
     try {
-      listing = await browse(path, DESCRIBE[picker.input.id].files);
+      listing = await browse(path, files, save);
     } catch (error) {
       return;
     }
     // closed, or another folder asked for since
     if (number !== picker.number || $("picker").hidden) return;
+    const first = !picker.listing;
     picker.listing = listing;
+    // a file there was to replace is not the one in another directory
+    forgetReplace();
     $("picker-filter").value = "";
     renderPicker();
     $("picker-list").scrollTop = 0;
-    $("picker-list").focus({ preventScroll: true });
+    $(save && first ? "picker-name" : "picker-list").focus({ preventScroll: true });
   }
 
   function renderPicker() {
@@ -14138,7 +14485,18 @@
       const pictures = { ok: "check", warn: "warn" };
       info.replaceChildren(pictures[kind] ? icon(pictures[kind]) : "", el("span", { text }));
     }
-    $("picker-choose").disabled = Boolean(listing.error);
+    syncChoose();
+  }
+
+  // whether the button that chooses the directory shown, or saves the file named in it, can be pressed
+  function syncChoose() {
+    const { listing } = picker;
+    let can = Boolean(listing) && !listing.error;
+    if (can && DESCRIBE[picker.input.id].save) {
+      can = !picker.saving && !inMatchups(listing) && !inStore(listing) && Boolean($("picker-name").value.trim())
+        && ($("picker-replace-row").hidden || $("picker-replace").checked);
+    }
+    $("picker-choose").disabled = !can;
   }
 
   function chooseValue(value) {
@@ -14163,18 +14521,25 @@
     }
     const folders = listing.folders.filter((folder) => !words || folder.name.toLowerCase().includes(words));
     rows.push(...folders.map((folder) => folderRow("folder", folder.name, () => showFolder(folder.path))));
-    const files = DESCRIBE[picker.input.id].files
-      ? (listing.nc_list || []).filter((file) => !words || file.name.toLowerCase().includes(words)) : [];
-    rows.push(...files.map((file) => folderRow("file", file.name, () => chooseValue(file.shown))));
+    const { files: chooses, save } = DESCRIBE[picker.input.id];
+    // the files to choose from, or, when one is saved, those there are: a click takes its name
+    const listed = save ? listing.csv_list : chooses ? listing.nc_list : [];
+    const files = (listed || []).filter((file) => !words || file.name.toLowerCase().includes(words));
+    rows.push(...files.map((file) => folderRow("file", file.name,
+      () => (save ? nameFile(file.name) : chooseValue(file.shown)))));
     if (!folders.length && !files.length && !listing.error) {
-      const things = DESCRIBE[picker.input.id].files ? "folders or files" : "folders";
+      const things = chooses || save ? "folders or files" : "folders";
       rows.push(el("p", { class: "picker__empty", text: words ? `No ${things} here match.` : `No ${things} in here.` }));
     }
     if (listing.nc_more) {
       rows.push(el("p", { class: "picker__empty", text: `…and ${listing.nc_more} more files, not listed. Type the path in the box instead.` }));
     }
+    if (listing.csv_more) {
+      rows.push(el("p", { class: "picker__empty", text: `…and ${listing.csv_more} more files, not listed.` }));
+    }
     if (listing.more) {
-      rows.push(el("p", { class: "picker__empty", text: `…and ${listing.more} more folders, not listed. Type the path in the box instead.` }));
+      // (saving has no box to type a path in)
+      rows.push(el("p", { class: "picker__empty", text: `…and ${listing.more} more folders, not listed.${save ? "" : " Type the path in the box instead."}` }));
     }
     $("picker-list").replaceChildren(...rows);
   }
@@ -14184,7 +14549,76 @@
   $("picker-choose").addEventListener("click", () => {
     const { listing } = picker;
     if (!listing || listing.error) return;
-    chooseValue(listing.shown);
+    if (DESCRIBE[picker.input.id].save) saveSelection();
+    else chooseValue(listing.shown);
+  });
+
+  // ---- the folder browser saving a file ----
+  function forgetReplace() {
+    $("picker-replace-row").hidden = true;
+    $("picker-replace").checked = false;
+  }
+
+  function nameFile(name) {
+    $("picker-name").value = name;
+    $("picker-name").dispatchEvent(new Event("input", { bubbles: true }));
+    $("picker-name").focus();
+  }
+
+  $("picker-name").addEventListener("input", () => { forgetReplace(); $("picker-saving").replaceChildren(); syncChoose(); });
+  $("picker-name").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !$("picker-choose").disabled) { event.preventDefault(); saveSelection(); }
+  });
+  $("picker-replace").addEventListener("change", syncChoose);
+
+  async function saveSelection() {
+    const { input, listing } = picker;
+    const { form, one } = matchupPoints.selected;
+    picker.saving = true;
+    syncChoose();
+    const saying = $("picker-saving");
+    saying.className = "picker__info";
+    saying.replaceChildren(el("span", { class: "identify__spinner", "aria-hidden": "true" }), el("span", { text: "Saving…" }));
+    const reply = await post(`${matchupPoints.api}/points/save`,
+      { ...form, directory: listing.path, name: $("picker-name").value, replace: $("picker-replace").checked });
+    const said = reply.ok ? `Saved ${reply.rows.toLocaleString("en-GB")} ${one}${reply.rows === 1 ? "" : "s"} to ${reply.path}` : "";
+    // closed, or opened again, while it was saved
+    if ($("picker").hidden || picker.input !== input) {
+      if (reply.ok) toast(said);
+      return;
+    }
+    picker.saving = false;
+    saying.replaceChildren();
+    if (reply.ok) {
+      closePicker();
+      toast(said);
+      return;
+    }
+    if (reply.exists) {
+      $("picker-replace-text").textContent = `Required: tick to replace ${reply.exists}, or you cannot continue`;
+      $("picker-replace-row").hidden = false;
+    } else {
+      saying.className = "picker__info is-error";
+      saying.replaceChildren(icon("error"), el("span", { text: reply.error || "The file could not be saved." }));
+    }
+    syncChoose();
+  }
+
+  $("mp-save").addEventListener("click", () => {
+    const selection = window.OceanValMap && window.OceanValMap.selection();
+    if (!selection) { toast("The map is not drawn yet."); return; }
+    const { months, lon, lat, locations } = selection, store = matchupPoints.of === "store", things = store ? "observations" : "matchups";
+    if (months && !months.length) { toast(`No months are ticked, so there are no ${things} to save.`); return; }
+    if (!locations) { toast(`There are no ${things} in the area shown.`); return; }
+    const when = !months ? "all months" : months.map((month) => MONTHS_IN_FULL[month - 1]).join(", ");
+    matchupPoints.selected = {
+      form: { key: matchupPoints.key, depths: matchupPoints.depths, months, lon, lat },
+      // (a stratification matchup's rows are of measures)
+      one: store ? "observation" : matchupPoints.pick.variable === "stratification" ? "row" : "matchup",
+      words: `${plural(locations, "location")} in the area on the map: ${when}.`,
+    };
+    // it opens in the directory oceanval was run from
+    openPicker({ id: "save-matchups", value: "" }, $("mp-save"));
   });
   // outside the card
   $("picker").addEventListener("click", (event) => { if (event.target === $("picker")) closePicker(); });
@@ -14194,6 +14628,8 @@
       closePicker();
       return;
     }
+    // the file name and its tick have the other keys to themselves
+    if (event.target === $("picker-name") || event.target === $("picker-replace")) return;
     const rows = [...$("picker-list").querySelectorAll(".picker__row")];
     const at = rows.indexOf(document.activeElement);
     if ((event.key === "ArrowDown" || event.key === "ArrowUp") && rows.length) {
@@ -15938,121 +16374,57 @@
       })));
   }
 
-  // View the data store: every built-in dataset, with what the store holds of it (asked for when the page is
-  // entered; the server only looks). The token guards a page that was left before the answer came.
-  let storeView = { token: 0 };
-  function storeHost(url) {
-    try { return new URL(url).host; } catch (error) { return url; }
-  }
-  function storeLink(row) {
-    return el("td", {}, row.url
-      ? el("a", { href: row.url, target: "_blank", rel: "noopener", title: row.url, text: storeHost(row.url) })
-      : "—");
-  }
-  // the Expand of one dataset: the same form, with that dataset and nothing else; Complete, not a button,
-  // when the store holds all of it (every year, the whole area and water column)
-  function storeAct(row) {
-    if (row.complete) {
-      return el("td", { class: "store__act" }, el("span", {
-        class: "store__complete", text: "✓ Complete",
-        title: "The data store holds all of this dataset: every year, the whole area and the water column",
-      }));
-    }
-    return el("td", { class: "store__act" }, el("button", {
-      type: "button", class: "btn btn--primary btn--field", text: "Expand", disabled: !storeExpand.enabled,
-      title: storeExpand.enabled ? null : "Set a data store folder in Tools & checks, Preferences, first",
-      "aria-label": `Expand ${row.variable}, ${row.source}`,
-      onclick: (event) => openStoreExpand(event.currentTarget, row),
-    }));
-  }
-  function storeHead(names) {
-    return el("thead", {}, el("tr", {}, ...names.map((name) => el("th", { scope: "col", text: name }))));
-  }
-  // the datasets with something in the store: what is held of each
-  function storeTableIn(rows) {
-    return el("table", { class: "info__table store__table" },
-      storeHead(["Environmental variable", "Data source", "Web link", "Year", "Water-column", "lon-lat extent", ""]),
-      el("tbody", {}, ...rows.map((row) => el("tr", {},
-        el("td", { text: row.variable }),
-        el("td", { text: row.source }),
-        storeLink(row),
-        el("td", {}, row.year,
-          row.years_complete
-            ? el("span", { class: "store__years-done", text: `✓ ${row.years_complete}`,
-              title: "The data store holds every year this dataset has" })
-            : row.year_covered ? el("span", { class: "store__covered", text: `Covers ${row.year_covered}` }) : null),
-        el("td", { text: row.water_column }),
-        el("td", { text: row.extent }),
-        storeAct(row)))));
-  }
-  // the ones with nothing in it: what the dataset offers
-  function storeTableOut(rows) {
-    return el("table", { class: "info__table store__table" },
-      storeHead(["Environmental variable", "Data source", "Web link", "Year", "Water-column", ""]),
-      el("tbody", {}, ...rows.map((row) => el("tr", {},
-        el("td", { text: row.variable }),
-        el("td", { text: row.source }),
-        storeLink(row),
-        el("td", { class: row.year_covered ? null : "is-no", text: row.year_covered || "—" }),
-        el("td", { class: row.water_column === "No" ? "is-no" : null, text: row.water_column }),
-        storeAct(row)))));
-  }
+  // What the data store holds of each built-in dataset, asked for as one of its three pages is entered (the server only
+  // looks) and as something has been added to it. The token guards a page that was left before the answer came.
+  const STORE_VIEWS = ["datastore", "store_maps", "store_points"];
+  const storeView = { token: 0, reply: null };
   // quiet: what is shown stays until the answer comes (a job has ended, and the page is not left)
   async function fillDataStoreView(quiet = false) {
     const token = ++storeView.token;
-    if (!quiet) {
-      $("store-busy").hidden = false;
-      $("store-error").hidden = true;
-      $("store-note").hidden = true;
-      for (const id of ["store-in-title", "store-table-in", "store-out-title", "store-out-hint", "store-table-out"]) $(id).hidden = true;
-      $("store-where").textContent = "";
-      $("store-expand-open").disabled = true;
-    }
+    if (!quiet) { storeView.reply = null; renderStoreMenu(); }
     const reply = await post("api/data_store_view", {});
-    if (token !== storeView.token || state.view !== "datastore") return;
-    $("store-busy").hidden = true;
-    if (!reply.ok) {
-      $("store-error").textContent = reply.error || "The data store could not be read.";
-      $("store-error").hidden = false;
-      return;
+    if (token !== storeView.token || !STORE_VIEWS.includes(state.view)) return;
+    const error = reply.ok ? "" : reply.error || "The data store could not be read.";
+    if (reply.ok) {
+      storeView.reply = reply;
+      storeExpand.rows = Object.fromEntries(reply.rows.map((row) => [sxKey(row), row]));
+      // what the Expand form offers, and which of it the store has something of already
+      storeExpand.datasets = reply.datasets || [];
+      const those = (key) => new Set(reply.rows.filter((row) => row[key]).map(sxKey));
+      storeExpand.held = those("downloaded");
+      storeExpand.complete = those("complete");
+      // a dataset that is complete now cannot stay picked: there is nothing to add to it
+      for (const key of storeExpand.complete) storeExpand.picked.delete(key);
+      if (!$("sx-list-wrap").closest(".picker").hidden) renderSxList();
     }
-    $("store-where").textContent = reply.root ? `Kept in ${reply.root}` : "";
-    // what the Expand form offers, and which of it the store has something of already
-    storeExpand.datasets = reply.datasets || [];
-    storeExpand.held = new Set(storeExpand.datasets.filter((d, i) => reply.rows[i] && reply.rows[i].downloaded).map(sxKey));
-    storeExpand.complete = new Set(storeExpand.datasets.filter((d, i) => reply.rows[i] && reply.rows[i].complete).map(sxKey));
-    // a dataset that is complete now cannot stay picked: there is nothing to add to it
-    for (const key of storeExpand.complete) storeExpand.picked.delete(key);
-    storeExpand.rows = Object.fromEntries(reply.rows.map((row) => [`${row.name}/${row.recipe}`, row]));
-    storeExpand.enabled = reply.has_store;
-    $("store-expand-open").disabled = !reply.has_store;
-    $("store-expand-open").title = reply.has_store ? "" : "Set a data store folder in Tools & checks, Preferences, first";
-    if (!$("sx-list-wrap").closest(".picker").hidden) renderSxList();
-    $("store-note").textContent = reply.note || "";
-    $("store-note").hidden = !reply.note;
-    const held = reply.rows.filter((row) => row.downloaded);
-    const rest = reply.rows.filter((row) => !row.downloaded);
-    $("store-in-title").textContent = `In the data store (${held.length})`;
-    $("store-in-title").hidden = false;
-    if (held.length) {
-      $("store-table-in").replaceChildren(storeTableIn(held));
-    } else {
-      $("store-table-in").replaceChildren(el("p", { class: "store__none", text: "None of the built-in datasets is in the data store." }));
-    }
-    $("store-table-in").hidden = false;
-    $("store-out-title").textContent = `Not in the data store (${rest.length})`;
-    $("store-out-title").hidden = !rest.length;
-    $("store-out-hint").hidden = !rest.length;
-    $("store-table-out").hidden = !rest.length;
-    if (rest.length) $("store-table-out").replaceChildren(storeTableOut(rest));
+    renderStoreMenu(error);
+    matchupMaps.stored(error);
+    matchupPoints.stored(error);
   }
 
+  // the page with the two tiles
+  function renderStoreMenu(error = "") {
+    const { reply } = storeView, there = Boolean(reply && reply.has_store);
+    $("store-where").replaceChildren(error ? line(error, "warn")
+      : !reply ? el("span", { class: "group__line is-finding" }, el("span", { class: "identify__spinner", "aria-hidden": "true" }), "Reading the data store")
+      : reply.note ? line(reply.note, there ? null : "warn") : "");
+    $("store-preferences").hidden = !reply || there;
+    $("store-expand-open").disabled = !there;
+    for (const kind of ["gridded", "point"]) {
+      const tile = $(`store-${kind}`), counts = reply ? reply.counts[kind] : {};
+      tile.disabled = !there;
+      tile.querySelector(".choice__text").textContent = there
+        ? [["complete", "complete"], ["partial", "partial"], ["empty", "not downloaded"]].filter(([state]) => counts[state]).map(([state, words]) => `${counts[state]} ${words}`).join(", ") : "";
+    }
+  }
+  $("store-preferences").addEventListener("click", () => post("api/choose", { action: "preferences" }));
+  document.querySelectorAll("#view-datastore .choice").forEach((tile) => tile.addEventListener("click", () => post("api/store/view", { kind: tile.dataset.kind })));
 
   // ---- Expand: adding to the data store on purpose (see oceanval.store_expand) ----
   // The jobs go on in the background, one at a time (state.store_expand.jobs), so the form only asks
   // for one: a click on Add to the data store closes it, and another can be asked for at once.
   const storeExpand = { datasets: [], held: new Set(), complete: new Set(), picked: new Set(), opener: null, busy: false,
-    enabled: false, fixed: null, stash: null, target: "", rows: {} };
+    fixed: null, stash: null, target: "", rows: {} };
   const sxKey = (d) => `${d.name}/${d.recipe}`;
   const SX_BOXES = ["start", "end", "lon_min", "lon_max", "lat_min", "lat_max"];
   const sxPicked = () => storeExpand.datasets.filter((d) => storeExpand.picked.has(sxKey(d)));
@@ -16103,7 +16475,9 @@
     $("sx-count").textContent = chosen.length ? `${chosen.length} chosen` : "";
     const decades = chosen.some((d) => d.years && d.recipe === "woa23");
     const whole = chosen.some((d) => !d.area);
+    const lacking = storeExpand.fixed && storeExpand.rows[sxKey(storeExpand.fixed)].missing_periods;
     $("sx-years-note").textContent = [
+      lacking ? `Not in the data store: ${lacking}.` : "",
       decades ? "World Ocean Atlas 2023 temperature and salinity are for decades: every decade the years touch is fetched." : "",
       chosen.some((d) => !d.years) ? "The others are one climatology each, so the years make no difference to them." : "",
     ].filter(Boolean).join(" ");
@@ -16113,6 +16487,22 @@
     $("sx-req-water").hidden = !!document.querySelector('input[name="sx-water"]:checked');
     $("sx-start-job").disabled = chosen.length === 0 || storeExpand.busy;
     if (whole && area) $("sx-msg").textContent = "";
+  }
+
+  // the area and the water column start as they are held, for a dataset that is held in part
+  function fillFromHeld(row) {
+    sxTyped();
+    const { box = null, levels = null } = (row && row.filled) || {};
+    if (box) ["lon_min", "lon_max", "lat_min", "lat_max"].forEach((name, at) => { $(`sx-${name}`).value = String(box[at]); $(`sx-${name}`).classList.add("is-oceanval"); });
+    if (levels) {
+      const radio = $(levels === "all" ? "sx-water-yes" : "sx-water-no");
+      radio.checked = true;
+      radio.closest(".ptr-mode").classList.add("is-oceanval");
+    }
+  }
+  // the form's answers are the user's own, or this one is
+  function sxTyped(...nodes) {
+    for (const node of nodes.length ? nodes : document.querySelectorAll("#store-expand .is-oceanval")) node.classList.remove("is-oceanval");
   }
 
   // row: a dataset's own Expand, which asks about that dataset alone (no list to pick from)
@@ -16128,12 +16518,13 @@
       // another dataset: what was typed for the last is not for this
       for (const name of SX_BOXES) $(`sx-${name}`).value = "";
       for (const radio of document.querySelectorAll('input[name="sx-water"]')) radio.checked = false;
+      fillFromHeld(fixed && storeExpand.rows[target]);
       storeExpand.target = target;
     }
     $("store-expand-title").textContent = fixed ? `Add to the data store: ${fixed.variable} (${fixed.source})` : "Add to the data store";
     $("sx-block-datasets").hidden = !!fixed;
     const now = fixed && storeExpand.rows[sxKey(fixed)];
-    const held = now && now.downloaded ? `In the data store now: ${now.year}; ${now.water_column}; ${now.extent}. What you ask for is added to it.` : "";
+    const held = now && now.downloaded ? `In the data store now: ${heldWords(now)}. What you ask for is added to it.` : "";
     $("sx-held").textContent = held || (fixed ? "Nothing of this dataset is in the data store yet." : "");
     $("sx-held").hidden = !fixed;
     sxClearErrors();
@@ -16185,6 +16576,7 @@
     $("sx-search").value = "";
     for (const name of SX_BOXES) $(`sx-${name}`).value = "";
     for (const radio of document.querySelectorAll('input[name="sx-water"]')) radio.checked = false;
+    storeExpand.target = null;
     closeStoreExpand();
     toast("Added to the queue. It goes on in the background.");
   }
@@ -16195,8 +16587,10 @@
   $("sx-search").addEventListener("input", renderSxList);
   // a message about a box is out of date once it is edited
   const sxEdited = () => { sxClearErrors(); refreshSx(); };
-  for (const name of SX_BOXES) $(`sx-${name}`).addEventListener("input", sxEdited);
-  for (const radio of document.querySelectorAll('input[name="sx-water"]')) radio.addEventListener("change", sxEdited);
+  for (const name of SX_BOXES) $(`sx-${name}`).addEventListener("input", () => { sxTyped($(`sx-${name}`)); sxEdited(); });
+  for (const radio of document.querySelectorAll('input[name="sx-water"]')) {
+    radio.addEventListener("change", () => { sxTyped(...document.querySelectorAll("#sx-row-water .ptr-mode")); sxEdited(); });
+  }
   [$("sx-start"), $("sx-end")].forEach((box) => {
     const year = new Date().getFullYear();
     withChoices(box, Array.from({ length: year - 1949 }, (_, i) => String(1950 + i)));
@@ -16258,11 +16652,12 @@
     $("store-expand-spin").hidden = !working;
     $("store-jobs-wrap").hidden = jobs.length === 0;
     $("store-jobs").replaceChildren(...jobs.map(sxJobRow));
-    // a job has ended while the table is on show: what it added is in it now
+    showAdding();
+    // a job has ended while a page of the data store is on show: what it added is in it now
     const ended = jobs.some((job) => storeJobs.status[job.id] && ["queued", "working"].includes(storeJobs.status[job.id])
       && !["queued", "working"].includes(job.status));
     storeJobs.status = Object.fromEntries(jobs.map((job) => [job.id, job.status]));
-    if (ended && state.view === "datastore") fillDataStoreView(true);
+    if (ended && STORE_VIEWS.includes(state.view)) fillDataStoreView(true);
   }
 
   function fillAbout() {

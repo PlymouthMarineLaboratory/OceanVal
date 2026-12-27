@@ -9267,21 +9267,21 @@ class TestSettings:
         finally:
             app.close()
 
-    def test_tools_and_info_has_four_tiles_two_by_two(self, browser, tmp_path):
+    def test_tools_and_info_has_three_tiles_in_a_row(self, browser, tmp_path):
         app = App(cwd=str(tmp_path))
         url = _tools_page(app)
         try:
-            page = browser.new_page()
+            page = browser.new_page(viewport={"width": 1400, "height": 900})
             page.goto(url)
             page.wait_for_selector("#view-help:not([hidden])")
-            assert page.locator("#view-help .choice").evaluate_all("nodes => nodes.map(n => n.id)") == [
-                "help-bank", "help-datastore", "help-preferences", "help-about"]
-            # two rows of two, the tiles all the same size
+            # (the data store has a tile of its own on the landing page, 2026-12-27)
+            assert page.locator("#view-help .choice").evaluate_all("nodes => nodes.map(n => n.id)") == ["help-bank", "help-preferences", "help-about"]
+            page.mouse.move(0, 0)
+            page.wait_for_timeout(400)
             boxes = page.locator("#view-help .choice").evaluate_all(
                 "nodes => nodes.map(n => { const b = n.getBoundingClientRect(); return [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)]; })")
-            assert boxes[0][1] == boxes[1][1] < boxes[2][1] == boxes[3][1]
-            assert boxes[0][0] == boxes[2][0] < boxes[1][0] == boxes[3][0]
-            assert len({(b[2], b[3]) for b in boxes}) == 1
+            assert boxes[0][0] < boxes[1][0] < boxes[2][0] and len({b[1] for b in boxes}) == 1
+            assert max(b[2] for b in boxes) - min(b[2] for b in boxes) <= 1 and len({b[3] for b in boxes}) == 1
         finally:
             app.close()
 
@@ -9302,7 +9302,8 @@ class TestSettings:
     def test_the_preferences_and_about_pages_go_back_to_tools_and_checks(self, tmp_path):
         app = App(cwd=str(tmp_path))
         assert app.choose("help")
-        for tile in ("preferences", "about", "datastore"):
+        assert not app.choose("datastore")
+        for tile in ("preferences", "about"):
             assert app.choose(tile)
             assert app.view == tile
             assert app.back()
@@ -9509,11 +9510,17 @@ class TestSettings:
                          None, None, lambda old: False)
         return root
 
+    @staticmethod
+    def _listed():
+        """What the store keeps, but for stratification, which is worked out from temperature and salinity."""
+        return {(x["name"], x["recipe"]) for x in app_module.BUILTIN_DATASETS if x["recipe"] != "en4" and x["name"] != "stratification"}
+
     def test_the_data_store_view_lists_every_built_in_dataset(self, app, oceanvalrc, tmp_path):
         status, reply = post(app, "/api/data_store_view")
         assert status == 200 and reply["ok"] and not reply["has_store"]
         assert "No data store is set" in reply["note"]
-        assert len(reply["rows"]) == len(app_module.BUILTIN_DATASETS)
+        assert {(x["name"], x["recipe"]) for x in reply["rows"]} == self._listed()
+        assert len(reply["rows"]) == len(self._listed())
         assert {x["year"] for x in reply["rows"]} == {"Not downloaded"}
         assert {x["extent"] for x in reply["rows"]} == {"—"}
         assert not any(x["downloaded"] or x["water_column_stored"] or x["complete"] or x["years_complete"]
@@ -9570,69 +9577,12 @@ class TestSettings:
         (root / "oceanval_data_store.json").write_text("{ not json")
         status, reply = post(app, "/api/data_store_view")
         assert status == 200 and "could not be read" in reply["note"]
-        assert len(reply["rows"]) == len(app_module.BUILTIN_DATASETS)
+        assert {(x["name"], x["recipe"]) for x in reply["rows"]} == self._listed()
+        assert len(reply["rows"]) == len(self._listed())
 
     def test_the_data_store_view_needs_the_token(self, app):
         status, _ = post(app, "/api/data_store_view", token="wrong")
         assert status == 403
-
-    def test_the_data_store_view_in_a_browser(self, browser, oceanvalrc, tmp_path):
-        self._stored(tmp_path / "store")
-        oceanvalrc.write_text(json.dumps({"settings": {"data_store": str(tmp_path / "store")}}))
-        app = App(cwd=str(tmp_path))
-        url = _tools_page(app)
-        try:
-            page = browser.new_page(viewport={"width": 1400, "height": 1000})
-            page.goto(url)
-            page.wait_for_selector("#view-help:not([hidden])")
-            page.click("#help-datastore")
-            page.wait_for_selector("#view-datastore:not([hidden])")
-            assert page.text_content("#title") == "View the data store"
-            page.wait_for_selector("#store-table-in tbody tr")
-            heads = ["Environmental variable", "Data source", "Web link", "Year", "Water-column", "lon-lat extent"]
-            assert page.locator("#store-table-in th").all_text_contents() == heads + [""]
-            assert page.locator("#store-table-out th").all_text_contents() == heads[:5] + [""]
-            held = page.locator("#store-table-in tbody tr").count()
-            # ICES salinity is held too: it is in the same CTD export as ICES temperature, and so is
-            # ICES stratification, whose casts are the temperature and salinity of that export
-            assert held == 5 and page.text_content("#store-in-title") == "In the data store (5)"
-            assert page.locator("#store-table-out tbody tr").count() == len(app_module.BUILTIN_DATASETS) - held
-            assert page.text_content("#store-out-title") == f"Not in the data store ({len(app_module.BUILTIN_DATASETS) - held})"
-            link = page.locator("#store-table-out tbody a").first
-            assert link.get_attribute("target") == "_blank" and link.get_attribute("href").startswith("http")
-            row = page.locator("#store-table-in tbody tr", has_text="COBE-SST 2")
-            text = row.inner_text()
-            assert "2000–2001" in text and "Surface only" in text and "Covers 1850 to the present" in text
-            assert "lon -10 to 5, lat 45 to 60" in text
-            # the area of the file, not the globe the index says was asked for
-            assert "lon -179.5 to 175.5" in page.locator("#store-table-in tbody tr", has_text="World Ocean Atlas").inner_text()
-            # a dataset that is out of the store shows what it covers, and has its own Expand
-            assert "Not downloaded" not in page.inner_text("#store-table-out")
-            assert page.locator("#store-table-in .store__act .btn").count() == held
-            assert page.locator("#store-table-out .store__act .btn").count() == len(app_module.BUILTIN_DATASETS) - held
-            assert page.is_hidden("#store-note") and page.is_hidden("#store-busy")
-            page.click("#back-open")
-            page.wait_for_selector("#view-help:not([hidden])")
-            assert app.view == "help"
-        finally:
-            app.close()
-
-    def test_the_data_store_view_without_a_store_in_a_browser(self, browser, oceanvalrc, tmp_path):
-        app = App(cwd=str(tmp_path))
-        url = _tools_page(app)
-        try:
-            page = browser.new_page(viewport={"width": 1400, "height": 1000})
-            page.goto(url)
-            page.click("#help-datastore")
-            page.wait_for_selector("#store-table-out tbody tr")
-            assert "No data store is set" in page.inner_text("#store-note")
-            assert page.locator("#store-table-out tbody tr").count() == len(app_module.BUILTIN_DATASETS)
-            assert "None of the built-in datasets is in the data store" in page.inner_text("#store-table-in")
-            # nothing can be added with no store to add it to
-            assert page.is_disabled("#store-expand-open")
-            assert page.locator("#store-table-out .store__act .btn:not([disabled])").count() == 0
-        finally:
-            app.close()
 
     def test_a_settings_problem_is_shown_in_the_panel(self, browser, oceanvalrc, tmp_path):
         app = App(cwd=str(tmp_path))

@@ -140,19 +140,18 @@ including those run from Python; ``matchup(..., data_store=False)`` leaves it ou
 size they were, and anything in the store that is not OceanVal's built-in data (files of yours,
 for one), and says what it finds. It only looks: nothing is changed, removed or fixed.
 
-**View the data store**, the second tile of Tools & info, lists every built-in dataset in two
-tables, those in the data store (the years held, surface only or the water column, and the
-longitude and latitude extent of the files kept, read from the files) and those not in it. It only
-looks. **Expand** on a row, or **Expand multiple variables** at the top, fills the store on
+**View the observational datastore**, at the bottom left of the first page, maps what the data store holds,
+gridded and point, and says of every built-in dataset whether it is complete, partial (and what is missing) or not
+downloaded: see *Viewing the observational datastore* in :doc:`how_to_use`. It only looks. **Expand** on a dataset, or
+**Add to the datastore**, fills the store on
 purpose: give the years (for the datasets kept by year, and the decades of World Ocean Atlas 2023
 temperature and salinity), the extent, and whether to keep the water column (World Ocean Atlas 2023
 only). It fetches as a matchup does (a wider area widens what is kept, what is kept is not
-downloaded again), in the background, one request at a time; a circle turns beside the button
+downloaded again), in the background, one request at a time; a circle turns
 while any is going, and you can ask for another straight away. A dataset the store holds all of
 (every year or file it has, its whole area and, for World Ocean Atlas 2023, the water column)
-shows **Complete** in place of Expand, and one whose years are all held says **All years** under
-them. A dataset that runs to the present needs every year up to last year. ICES and the World Ocean
-Database are never complete, as their past years keep gaining observations.
+is **Complete**, with nothing to expand. A dataset that runs to the present needs every year up to last year. ICES and
+the World Ocean Database are never complete, as their past years keep gaining observations.
 
 The script it runs is written first, to ``matchup.py`` (``matchup1.py``, ``matchup2.py`` and so on if that file exists already), so you can read it
 and run it again later. Every step is described on the website, in

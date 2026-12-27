@@ -1,5 +1,5 @@
 """Expand: filling the data store on purpose (oceanval.store_expand), from the
-View the data store page.
+View the observational datastore page.
 
 The servers are stood in for by the fakes of test_data_store.py, so nothing is
 downloaded. What is checked is that a request is fetched as a matchup would
@@ -535,7 +535,7 @@ class TestComplete:
 # --------------------------------------------------------------------------
 # the window: jobs in the background, one at a time
 
-from test_app import _tools_page, post, wait_for  # noqa: E402
+from test_app import post, wait_for  # noqa: E402
 from oceanval.app import App  # noqa: E402
 
 
@@ -734,13 +734,27 @@ class TestJobs:
 
 
 def _open_page(browser, app, width=1400):
-    url = _tools_page(app)
+    """The page of the data store, with its two tiles, once the store has been looked at."""
+    url = app.start()
     page = browser.new_page(viewport={"width": width, "height": 1100})
     page.goto(url)
-    page.wait_for_selector("#view-help:not([hidden])")
-    page.click("#help-datastore")
-    page.wait_for_selector("#store-table-out tbody tr")
+    page.click("#home-datastore")
+    page.wait_for_selector("#view-datastore:not([hidden])")
+    page.wait_for_function("() => !document.querySelector('#store-where .identify__spinner')")
     return page
+
+
+def _dataset(page, name, recipe, kind="gridded"):
+    """That dataset's own page, from the one with the tiles or from another dataset's: where what is held of it is said."""
+    if page.is_visible("#view-datastore"):
+        page.click(f"#store-{kind}")
+    prefix = {"gridded": "mg", "point": "mp"}[kind]
+    page.wait_for_function(f"() => document.getElementById('{prefix}-variable').options.length > 0")
+    page.select_option(f"#{prefix}-variable", name)
+    page.select_option(f"#{prefix}-source", recipe)
+    held = page.locator(f"#{prefix}-held")
+    held.locator("p").first.wait_for()
+    return held
 
 
 def _pick(page, text):
@@ -748,16 +762,14 @@ def _pick(page, text):
 
 
 class TestPage:
-    def test_the_top_button_is_a_primary_button_with_its_name(self, browser, window, started):
+    def test_the_button_for_several_and_each_datasets_own(self, browser, window, started):
         page = _open_page(browser, window)
-        assert page.text_content("#store-expand-open").strip() == "Expand multiple variables"
-        assert "btn--primary" in page.get_attribute("#store-expand-open", "class")
+        assert page.text_content("#store-expand-open").strip() == "Add to the datastore"
+        # (the tiles are what the page is for)
+        assert "btn--ghost" in page.get_attribute("#store-expand-open", "class")
         assert page.is_enabled("#store-expand-open") and page.is_hidden("#store-expand-spin")
-        # a button on every row, and the same look
-        rows = page.locator("#store-table-out tbody tr").count()
-        buttons = page.locator("#store-table-out .store__act .btn")
-        assert buttons.count() == rows and buttons.first.text_content().strip() == "Expand"
-        assert "btn--primary" in buttons.first.get_attribute("class")
+        button = _dataset(page, "nitrate", "woa23").locator(".btn")
+        assert button.text_content().strip() == "Expand" and "btn--primary" in button.get_attribute("class")
 
     def test_the_form_asks_only_what_the_datasets_chosen_need(self, browser, window, started):
         page = _open_page(browser, window)
@@ -825,8 +837,10 @@ class TestPage:
         assert [x.get_attribute("data-status") for x in page.locator("#store-jobs .store__job").all()] == ["working", "queued"]
         assert len(made) == 1
 
-    def test_the_page_follows_the_job_and_refreshes_the_table_when_it_ends(self, browser, window, started):
+    def test_the_page_follows_the_job_and_refreshes_when_it_ends(self, browser, window, started):
         page = _open_page(browser, window)
+        counted = lambda: page.inner_text("#store-gridded .choice__text")
+        assert "partial" not in counted()
         asked(window, NSBC)
         page.wait_for_selector("#store-jobs .store__job")
         job = window._store_jobs[0]
@@ -835,15 +849,14 @@ class TestPage:
                                         "done": 1, "saved": 1, "held": 0})
         page.wait_for_function("document.querySelector('#store-jobs').textContent.includes('1 of 4')")
         assert page.is_visible("#store-expand-spin")
-        # what it adds shows in the first table when it is done
+        # what it adds is counted when it is done
         TestStored.fill(window)
         window._store_expand_news(job, {"kind": "expand", "item": "nitrate/nsbc", "status": "done", "total": 4,
                                         "done": 4, "saved": 4, "held": 0})
         finish(window, job)
         page.wait_for_function("document.querySelector('#store-jobs').textContent.includes('Added')")
         page.wait_for_selector("#store-expand-spin", state="hidden")
-        page.wait_for_function("document.querySelector('#store-in-title').textContent.includes('(1)')")
-        assert "lon" in page.inner_text("#store-table-in")
+        page.wait_for_function("document.querySelector('#store-gridded .choice__text').textContent.includes('1 partial')")
         # Clear takes the line away
         page.click("#store-jobs .store__job .btn")
         page.wait_for_selector("#store-jobs-wrap", state="hidden")
@@ -859,11 +872,12 @@ class TestPage:
         assert stopped == [made[0]]
         page.wait_for_selector("#store-expand-spin", state="hidden")
 
-    def test_a_row_expands_that_dataset_alone(self, browser, window, started):
+    def test_a_datasets_page_expands_that_dataset_alone(self, browser, window, started):
         made, _ = started
         page = _open_page(browser, window)
-        row = page.locator("#store-table-out tbody tr", has_text="North Sea Biogeochemical").filter(has_text="Nitrate")
-        row.locator(".btn").click()
+        held = _dataset(page, "nitrate", "nsbc")
+        assert "Not downloaded" in held.inner_text() and "Covers" in held.inner_text()
+        held.locator(".btn").click()
         page.wait_for_selector("#store-expand:not([hidden])")
         assert "Nitrate concentration in sea water (North Sea Biogeochemical Climatology)" in page.text_content("#store-expand-title")
         # no list to pick from, and only the boxes this dataset makes a difference to
@@ -875,25 +889,27 @@ class TestPage:
             page.fill(f"#sx-{name}", value)
         page.click("#sx-start-job")
         page.wait_for_selector("#store-expand", state="hidden")
+        # the page says it is being added, and so does the one with the tiles
+        page.wait_for_selector("#mg-held [data-adding]:not([hidden])")
+        page.click("#back-open")
         page.wait_for_selector("#store-jobs .store__job")
         assert json.loads(made[0].args[1])["datasets"] == [NSBC]
 
     def test_a_dataset_of_woa23_asks_about_the_water_column_and_years_for_decades(self, browser, window, started):
         page = _open_page(browser, window)
-        page.locator("#store-table-out tbody tr", has_text="World Ocean Atlas").filter(has_text="Sea water temperature").locator(".btn").click()
+        _dataset(page, "temperature", "woa23").locator(".btn").click()
         page.wait_for_selector("#store-expand:not([hidden])")
         assert page.is_visible("#sx-row-years") and page.is_visible("#sx-row-water")
         assert "decades" in page.inner_text("#sx-years-note")
         # the other WOA23 ones are one climatology each
         page.click("#sx-close")
-        page.locator("#store-table-out tbody tr", has_text="World Ocean Atlas").filter(has_text="Nitrate").locator(".btn").click()
+        _dataset(page, "nitrate", "woa23").locator(".btn").click()
         assert page.is_hidden("#sx-row-years") and page.is_visible("#sx-row-water")
 
-    def test_a_row_of_the_store_shows_what_is_held_and_escape_closes_the_form(self, browser, window, started):
+    def test_the_form_says_what_is_held_and_escape_closes_it(self, browser, window, started):
         TestStored.fill(window)
         page = _open_page(browser, window)
-        page.wait_for_selector("#store-table-in tbody tr")
-        page.locator("#store-table-in tbody tr .btn").first.click()
+        _dataset(page, "nitrate", "nsbc").locator(".btn").click()
         page.wait_for_selector("#store-expand:not([hidden])")
         assert "In the data store now" in page.inner_text("#sx-held")
         page.keyboard.press("Escape")
@@ -904,15 +920,13 @@ class TestPage:
     def test_a_dataset_the_store_holds_all_of_shows_complete(self, browser, window, started):
         TestStored.fill_complete(window)
         page = _open_page(browser, window)
-        page.wait_for_selector("#store-table-in tbody tr")
-        row = page.locator("#store-table-in tbody tr", has_text="North Sea Biogeochemical")
-        # Complete in place of Expand: a tag, not a button
-        assert row.locator(".store__act .btn").count() == 0
-        assert row.locator(".store__complete").text_content() == "✓ Complete"
-        assert row.locator(".store__complete").evaluate("node => node.tagName") == "SPAN"
-        # and its years are all held, in place of what the dataset covers
-        assert row.locator(".store__years-done").text_content() == "✓ All years"
-        assert row.locator(".store__covered").count() == 0
+        held = _dataset(page, "nitrate", "nsbc")
+        # Complete, which is read and not pressed, with nothing to expand
+        assert held.locator(".group__line.is-ok").text_content().strip() == "Complete"
+        assert held.locator(".btn").count() == 0 and "all months" in held.inner_text().lower() or "all years" in held.inner_text().lower()
+        page.click("#back-open")
+        page.wait_for_selector("#view-datastore:not([hidden])")
+        page.wait_for_function("() => !document.getElementById('store-expand-open').disabled")
         # it cannot be picked to be expanded
         page.click("#store-expand-open")
         page.wait_for_selector("#store-expand:not([hidden])")
@@ -926,10 +940,9 @@ class TestPage:
     def test_a_dataset_held_in_part_still_has_expand(self, browser, window, started):
         TestStored.fill(window)
         page = _open_page(browser, window)
-        page.wait_for_selector("#store-table-in tbody tr")
-        row = page.locator("#store-table-in tbody tr", has_text="North Sea Biogeochemical")
-        assert row.locator(".store__act .btn").text_content() == "Expand"
-        assert row.locator(".store__complete").count() == 0 and row.locator(".store__years-done").count() == 0
+        held = _dataset(page, "nitrate", "nsbc")
+        assert held.locator(".btn").text_content() == "Expand" and "Partial" in held.inner_text()
+        assert held.locator(".group__line.is-ok").count() == 0
 
     def test_without_a_store_nothing_can_be_expanded(self, browser, tmp_path, oceanvalrc, started):
         oceanvalrc.write_text("{}")
@@ -937,7 +950,13 @@ class TestPage:
         try:
             page = _open_page(browser, app)
             assert page.is_disabled("#store-expand-open")
-            assert page.locator("#store-table-out .store__act .btn:not([disabled])").count() == 0
+            assert "No data store is set" in page.inner_text("#store-where")
+            assert page.is_disabled("#store-gridded") and page.is_disabled("#store-point")
+            # but the folder can be given, and Back comes here again
+            page.click("#store-preferences")
+            page.wait_for_selector("#view-preferences:not([hidden])")
+            page.click("#back-open")
+            page.wait_for_selector("#view-datastore:not([hidden])")
         finally:
             app.close()
 

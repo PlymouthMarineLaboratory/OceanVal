@@ -765,9 +765,10 @@ class ViewerSteps(LinkedSteps):
         data, when = found.field(stream, names, step, level, slot.missing)
         return self._viewer_map(slot, found, stream, step, about, data, when, query)
 
-    def _viewer_map(self, slot, found, stream, step, about, data, when, query, centre=None, keep=False):
+    def _viewer_map(self, slot, found, stream, step, about, data, when, query, centre=None, keep=False, frame=None):
         """The reply of viewer_plot for a slice read (see Catalogue.field) of a panel's simulation. centre: the longitude
-        the map's are moved to be about (viewer_plots.moved_to). keep: its values too, for Points.value_at."""
+        the map's are moved to be about (viewer_plots.moved_to). keep: its values too, for Points.value_at. frame: the area
+        it shows, if not its own (viewer_plots.draw_map)."""
         from oceanval import viewer_plots
 
         name = about["name"]
@@ -781,7 +782,7 @@ class ViewerSteps(LinkedSteps):
                 log=query.get("log") == "1",
                 coast=query.get("coast") == "1",
                 mesh=found.mesh(stream) if about.get("mesh") else None,
-                centre=centre,
+                centre=centre, frame=frame,
             )
         if about["units_differ"]:
             notes.append(

@@ -3,7 +3,10 @@ validation is, and the pages of its gridded matchups (MatchupMaps in oceanval_ap
 (MatchupPoints, with the report's data/matchup_map.js). Skipped where Chromium is not installed. tests/test_matchup_viewer.py
 checks the values."""
 
+import os
+
 import matchup_files as made
+import pandas as pd
 import pytest
 from test_app import leftover_dir  # noqa: F401 (autouse)
 from test_matchup_map import profiles, surface
@@ -318,14 +321,30 @@ def test_the_point_matchups(page):
     # two layers of it, so there is a choice of them, starting with the one that was looked at
     assert tab.locator("#mp-layer option").all_text_contents() == ["Through the water column", "At the surface"]
     shown = _points(tab)
-    assert tab.input_value("#mp-layer") == "surface" and shown["locations"] == 2
+    assert tab.input_value("#mp-layer") == "surface" and shown["locations"] == 2 and tab.is_hidden("#mp-c-depths")
+    assert tab.is_hidden("#mp-c-colours")
     tab.select_option("#mp-layer", "all")
     tab.wait_for_function("(id) => OceanValMap.state().ready && OceanValMap.state().shown !== id", arg=shown["shown"])
     assert _points(tab)["locations"] == 4
-    assert tab.locator("#ov-map-months option").all_text_contents() == ["All months", "March", "July"]
-    tab.select_option("#ov-map-months", "7")
+    # through the water column there are depths to choose, all of them to start with
+    assert tab.is_visible("#mp-c-depths") and tab.input_value("#mp-from") == tab.input_value("#mp-to") == ""
+    tab.fill("#mp-from", "10")
+    tab.press("#mp-from", "Enter")
+    tab.wait_for_function("() => OceanValMap.state().ready && OceanValMap.state().locations === 2")
+    assert "from 10 m down" in tab.inner_text("#ov-map-about")
+    tab.fill("#mp-from", "")
+    tab.press("#mp-from", "Enter")
+    tab.wait_for_function("() => OceanValMap.state().ready && OceanValMap.state().locations === 4")
+    tab.click("#ov-map-months")
+    boxes = tab.locator("#ov-map-month-list label")
+    assert boxes.all_inner_texts() == ["All months", "March", "July"]
+    tab.get_by_label("March").uncheck()
     assert _points(tab)["locations"] == 3 and tab.inner_text("#ov-map-about").startswith("3 locations, 6 matchups")
-    tab.select_option("#ov-map-months", "0")
+    tab.get_by_label("All months").check()
+    assert tab.inner_text("#ov-map-months") == "All months"
+    # Escape closes the list
+    tab.keyboard.press("Escape")
+    assert tab.is_hidden("#ov-map-month-list")
     # the station with three profiles
     at = _points(tab)["kinds"].index(2)
     tab.mouse.click(*tab.evaluate(f"OceanValMap.where({at})"))
@@ -345,6 +364,150 @@ def test_the_point_matchups(page):
     tab.wait_for_selector("#matchups-point:not([disabled])")
     tab.click("#matchups-point")
     assert _points(tab)["locations"] == 4 and tab.input_value("#mp-variable") == "temperature"
+
+
+def _temperature_profiles(tab):
+    """The map of the temperature matchup through the water column."""
+    _menu(tab)
+    tab.click("#matchups-point")
+    shown = _points(tab)
+    tab.select_option("#mp-variable", "temperature")
+    tab.wait_for_function("(id) => OceanValMap.state().ready && OceanValMap.state().shown !== id", arg=shown["shown"])
+    shown = _points(tab)
+    if tab.input_value("#mp-layer") != "all":
+        tab.select_option("#mp-layer", "all")
+        tab.wait_for_function("(id) => OceanValMap.state().ready && OceanValMap.state().shown !== id", arg=shown["shown"])
+        _points(tab)
+
+
+def _show_area(tab, west, east, south, north):
+    """Show that area of the point map, and return the longitudes and latitudes it then shows."""
+    found = """[...Bokeh.index].find((view) => view.frame && view.model.x_range.name === "mm-x").model"""
+    tab.evaluate(f"""([west, east, south, north]) => {{
+        const figure = {found};
+        figure.x_range.setv({{start: west, end: east}});
+        figure.y_range.setv({{start: south, end: north}});
+    }}""", [west, east, south, north])
+    tab.wait_for_timeout(300)
+    return tab.evaluate(f"""() => {{
+        const figure = {found};
+        return [figure.x_range.start, figure.x_range.end, figure.y_range.start, figure.y_range.end];
+    }}""")
+
+
+def _save_window(tab):
+    tab.click("#mp-save")
+    tab.wait_for_selector("#picker:not([hidden])")
+    tab.wait_for_selector("#picker-list .picker__row")
+
+
+def _toast(tab, text):
+    tab.wait_for_function("text => { const t = document.getElementById('toast'); return !t.hidden && t.textContent === text; }",
+                          arg=text)
+
+
+def test_the_matchups_selected_on_the_map_are_saved(page):
+    tab, app = page
+    _temperature_profiles(tab)
+    _save_window(tab)
+    # it opens where oceanval was run from, with no name, which it asks for
+    assert tab.inner_text("#picker-title") == "Save the matchups"
+    assert tab.inner_text("#picker-crumbs .crumb.is-current") == os.path.basename(app.cwd)
+    assert tab.inner_text("#picker-info") == "4 locations in the area on the map: all months."
+    assert tab.input_value("#picker-name") == "" and tab.is_disabled("#picker-choose")
+    assert tab.inner_text("#picker-choose") == "Save"
+    tab.wait_for_selector("#picker-name.is-needed")
+    assert tab.evaluate("document.activeElement.id") == "picker-name"
+    # Backspace in the name is the name's, and does not go up a directory
+    tab.keyboard.type("all_of_itt")
+    tab.keyboard.press("Backspace")
+    assert tab.input_value("#picker-name") == "all_of_it" and tab.is_enabled("#picker-choose")
+    assert tab.inner_text("#picker-crumbs .crumb.is-current") == os.path.basename(app.cwd)
+    tab.click("#picker-choose")
+    tab.wait_for_selector("#picker", state="hidden")
+    _toast(tab, "Saved 14 matchups to all_of_it.csv")
+    saved = os.path.join(app.cwd, "all_of_it.csv")
+    pd.testing.assert_frame_equal(pd.read_csv(saved), profiles(), check_dtype=False)
+    assert not tab.evaluate("document.querySelector('main').inert")
+
+    # July only, without the westernmost location
+    tab.click("#ov-map-months")
+    tab.get_by_label("All months").uncheck()
+    tab.get_by_label("July").check()
+    tab.keyboard.press("Escape")
+    west, east, south, north = _show_area(tab, -3.5, -0.5, 49.0, 51.0)
+    july = profiles().query("month == 7")
+    inside = july[july.lon.between(west, east) & july.lat.between(south, north)]
+    assert 0 < len(inside) < len(july)
+    places = len(inside[["lon", "lat"]].drop_duplicates())
+    assert tab.inner_text("#ov-map-about").startswith(f"{places} locations, {len(inside)} matchups")
+    _save_window(tab)
+    assert tab.inner_text("#picker-info") == f"{places} locations in the area on the map: July."
+    assert tab.input_value("#picker-name") == ""
+    # the file saved before is there, and its name is taken at a click: replacing it has to be ticked
+    tab.click("#picker-list .picker__row:has-text('all_of_it.csv')")
+    assert tab.input_value("#picker-name") == "all_of_it.csv"
+    tab.click("#picker-choose")
+    tab.wait_for_selector("#picker-replace-row:not([hidden])")
+    assert tab.inner_text("#picker-replace-text") == "Required: tick to replace all_of_it.csv, or you cannot continue"
+    assert tab.is_disabled("#picker-choose") and len(pd.read_csv(saved)) == 14
+    tab.wait_for_selector("#picker-replace.is-needed")
+    tab.check("#picker-replace")
+    tab.click("#picker-choose")
+    tab.wait_for_selector("#picker", state="hidden")
+    _toast(tab, f"Saved {len(inside)} matchups to all_of_it.csv")
+    pd.testing.assert_frame_equal(pd.read_csv(saved), inside.reset_index(drop=True), check_dtype=False)
+    os.remove(saved)
+
+    # Enter saves too, and a change of name takes the tick away
+    _save_window(tab)
+    tab.keyboard.type("by_enter")
+    tab.keyboard.press("Enter")
+    tab.wait_for_selector("#picker", state="hidden")
+    assert len(pd.read_csv(os.path.join(app.cwd, "by_enter.csv"))) == len(inside)
+    _save_window(tab)
+    tab.fill("#picker-name", "by_enter")
+    tab.click("#picker-choose")
+    tab.wait_for_selector("#picker-replace-row:not([hidden])")
+    tab.fill("#picker-name", "another")
+    assert tab.is_hidden("#picker-replace-row") and tab.is_enabled("#picker-choose")
+    tab.keyboard.press("Escape")
+    assert tab.is_hidden("#picker") and not os.path.exists(os.path.join(app.cwd, "another.csv"))
+    os.remove(os.path.join(app.cwd, "by_enter.csv"))
+
+
+def test_nothing_is_saved_in_the_matchups_folder_or_when_nothing_is_selected(page):
+    tab, app = page
+    _temperature_profiles(tab)
+    _save_window(tab)
+    tab.click("#picker-list .picker__row:has-text('oceanval_matchups')")
+    tab.wait_for_function("() => document.getElementById('picker-info').textContent.startsWith('Choose a directory outside')")
+    tab.fill("#picker-name", "x")
+    assert tab.is_disabled("#picker-choose")
+    tab.click("#picker-cancel")
+    # no month ticked, and then no location in the area shown
+    tab.click("#ov-map-months")
+    tab.get_by_label("All months").uncheck()
+    tab.keyboard.press("Escape")
+    tab.click("#mp-save")
+    _toast(tab, "No months are ticked, so there are no matchups to save.")
+    assert tab.is_hidden("#picker")
+    tab.click("#ov-map-months")
+    tab.get_by_label("All months").check()
+    tab.keyboard.press("Escape")
+    _show_area(tab, -3.8, -3.4, 49.6, 49.8)
+    assert tab.inner_text("#ov-map-about") == "No matchups in the area shown"
+    tab.click("#mp-save")
+    _toast(tab, "There are no matchups in the area shown.")
+    assert tab.is_hidden("#picker")
+    # the window that chooses a directory is as it was
+    tab.click("#back-open")
+    tab.wait_for_selector("#view-matchups-menu:not([hidden])")
+    tab.click('[data-browse="mu-data_dir"]')
+    tab.wait_for_selector("#picker-list .picker__row")
+    assert tab.is_hidden("#picker-save") and tab.inner_text("#picker-choose") == "Choose this directory"
+    assert tab.is_enabled("#picker-choose")
+    tab.click("#picker-cancel")
 
 
 @pytest.mark.parametrize("width", [1000, 1400])

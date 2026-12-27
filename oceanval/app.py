@@ -71,7 +71,8 @@ from oceanval.monitor_app import MONITOR, MonitorSteps
 from oceanval.sim_compare_app import SimCompareSteps
 from oceanval.viewer_app import VIEWER, ViewerSteps
 from oceanval.matchup_viewer import MATCHUPS, MATCHUPS_MENU, VIEWER_MENU, MatchupSteps
-from oceanval import matchup_map, matchup_viewer, viewer_app, viewer_catalogue
+from oceanval import matchup_map, matchup_viewer, store_viewer, viewer_app, viewer_catalogue
+from oceanval.store_viewer import StoreSteps
 from oceanval import sim_compare
 from oceanval import sim_monitor
 from oceanval import analysis
@@ -181,6 +182,17 @@ MATCHUP_REPLIES = {
     "/api/matchup/point/plot": "matchup_point_plot",
     "/api/matchup/points": "matchup_points",
 }
+# and what View the observational datastore's pages ask for, the same way
+STORE_REPLIES = {
+    "/api/store/open": "store_open",
+    "/api/store/maps": "store_map",
+    "/api/store/limits": "store_limits",
+    "/api/store/values": "store_values",
+    "/api/store/point": "store_point",
+    "/api/store/point/plot": "store_point_plot",
+    "/api/store/points": "store_points",
+}
+PLOT_REPLIES = {**MATCHUP_REPLIES, **STORE_REPLIES}
 
 # closing the browser quits the command: a page open in it has a request
 # waiting on the app (the state's, or a heartbeat held for HEARTBEAT_HOLD
@@ -1792,7 +1804,7 @@ class Run:
                 self.process.wait(timeout=timeout)
 
 
-class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps):
+class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps, StoreSteps):
     """What the oceanval window shows, and the server showing it.
 
     view is the step the page is on: "home", the landing page, whose View
@@ -1999,12 +2011,15 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
         self.leftovers_asked = False
         # the window's settings, from the home .oceanvalrc as it opens
         self.settings = user_settings.load()
+        # the page the preferences were opened from, for Back
+        self._preferences_from = "help"
         self._server = None
         self._init_analyze()
         self._init_simcompare()
         self._init_monitor()
         self._init_viewer()
         self._init_matchups()
+        self._init_store()
         # whose steps the state Analyze's options step keeps is
         self._analyze_owner = ANALYZE
         # how many times the window has been restarted (see reset), which the
@@ -2935,10 +2950,12 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
                 self.view = "help"
                 self._notify()
                 return True
-            if action in ("preferences", "about", "datastore"):
-                # Tools & checks' preferences, about and data store tiles
-                if self.view != "help":
+            if action in ("preferences", "about", store_viewer.MENU):
+                # Tools & checks' preferences and about tiles, and the landing page's View the observational datastore,
+                # whose page has a way to the preferences while there is no folder for the store
+                if self.view not in {store_viewer.MENU: ("home",), "preferences": ("help", store_viewer.MENU)}.get(action, ("help",)):
                     return False
+                self._preferences_from = self.view
                 self.view = action
                 self._notify()
                 return True
@@ -3001,6 +3018,14 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
             for catalogue in old:
                 catalogue.close()
             return went
+        if self.view in store_viewer.VIEWS.values():
+            with self._lock:
+                self.view = store_viewer.MENU
+                self._store_drop()
+                opened = self._matchups_drop()
+                self._notify()
+            self._matchups_close(opened)
+            return True
         if self.action == MATCHUPS and self.view in matchup_viewer.VIEWS.values():
             with self._lock:
                 self.view = MATCHUPS_MENU
@@ -3094,9 +3119,9 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
             "analyze_menu": "model_type",
             VIEWER_MENU: "home",
             MATCHUPS_MENU: VIEWER_MENU,
-            "preferences": "help",
+            "preferences": self._preferences_from,
             "about": "help",
-            "datastore": "help",
+            store_viewer.MENU: "home",
         }
         held = self._held_matchups()
         if self.view == "report_options" and held:
@@ -3224,7 +3249,7 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
             settings = dict(self.settings)
         if not (settings.get("data_store") or ""):
             return 200, {"ok": False, "errors": {
-                "general": "There is no data store to add to: set a folder in Tools & checks, Preferences, first."}}
+                "general": "There is no data store to add to: set a folder in Tools & info, Preferences, first."}}
         request, errors = expanding.check(form if isinstance(form, dict) else {}, BUILTIN_DATASETS)
         if errors:
             return 200, {"ok": False, "errors": errors}
@@ -3379,6 +3404,7 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
             self.viewer_kept = {}
             opened = self._matchups_drop()
             self._init_matchups()
+            self._store_drop()
             self._forget_steps()
             self._forget_register()
             self.view = "home"
@@ -5975,7 +6001,7 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
         found["more"] = max(0, len(files) - _MOST_FILES)
         return found
 
-    def browse(self, path, files=False):
+    def browse(self, path, files=False, csv=False):
         """What one directory holds, for the page's folder browser and the
         folders it suggests as a path is typed: its folders, how many netCDF
         files are directly in it, and whether it has matchups.
@@ -5986,7 +6012,8 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
         browser need not be on, so it cannot use a folder picker of its own.
 
         With files, the netCDF files are listed too (nc_list, each with the
-        path to put in a box as shown), for choosing one file.
+        path to put in a box as shown), for choosing one file. With csv, the
+        csv files are (csv_list), for naming one to save.
         """
         requested = _path(path.strip() or ".", self.cwd)
         directory = requested
@@ -6010,7 +6037,7 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
                 {"label": "Home", "path": os.path.expanduser("~")},
             ],
         }
-        folders, nc_names, csv_files = [], [], 0
+        folders, nc_names, csv_names = [], [], []
         try:
             with os.scandir(directory) as entries:
                 for entry in entries:
@@ -6021,7 +6048,7 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
                         elif entry.name.endswith(".nc"):
                             nc_names.append(entry.name)
                         elif entry.name.endswith(".csv"):
-                            csv_files += 1
+                            csv_names.append(entry.name)
                     except OSError:
                         # e.g. a link to something that has gone
                         continue
@@ -6040,7 +6067,11 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
         ]
         found["more"] = max(0, len(folders) - _MOST_FOLDERS)
         found["nc_files"] = len(nc_names)
-        found["csv_files"] = csv_files
+        found["csv_files"] = len(csv_names)
+        if csv:
+            ordered = sorted(csv_names, key=lambda name: (name.lower(), name))
+            found["csv_list"] = [{"name": name} for name in ordered[:_MOST_FILES]]
+            found["csv_more"] = max(0, len(ordered) - _MOST_FILES)
         found["example"] = min(nc_names) if nc_names else None
         if files:
             ordered = sorted(nc_names, key=lambda name: (name.lower(), name))
@@ -6341,6 +6372,7 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
             self._drop_store_expand()
             viewed = self._viewer_drop_all()
             opened = self._matchups_drop()
+            self._store_drop()
             # only once everything is let go of: whoever waits for it reads the app without the lock
             self.closed.set()
             self._notify()
@@ -6477,7 +6509,7 @@ class _Handler(recipes_gui._Handler):
             "/api/viewer/missing",
             "/api/viewer/point",
             "/api/viewer/point/plot",
-            *MATCHUP_REPLIES,
+            *PLOT_REPLIES,
             "/api/matchup/points/file",
             "/api/pattern_checks/plot",
             "/api/validate/example",
@@ -6533,8 +6565,8 @@ class _Handler(recipes_gui._Handler):
         elif url.path == "/matchup_map.js":
             # the script of the report's Map of point matchups page, which draws the window's too
             self._reply(200, matchup_map._data_file("matchup_map.js").encode("utf-8"), "text/javascript; charset=utf-8")
-        elif url.path in MATCHUP_REPLIES:
-            self._reply_json(200, getattr(self.app, MATCHUP_REPLIES[url.path])(query))
+        elif url.path in PLOT_REPLIES:
+            self._reply_json(200, getattr(self.app, PLOT_REPLIES[url.path])(query))
         elif url.path == "/api/matchup/points/file":
             path = self.app.matchup_points_file(query.get("name", ""))
             if path is None:
@@ -6571,7 +6603,7 @@ class _Handler(recipes_gui._Handler):
         elif url.path == "/api/viewer/point/plot":
             self._reply_json(200, self.app.viewer_point_plot(query))
         elif url.path == "/api/browse":
-            self._reply_json(200, self.app.browse(query.get("path", ""), query.get("files") == "1"))
+            self._reply_json(200, self.app.browse(query.get("path", ""), query.get("files") == "1", query.get("csv") == "1"))
         elif url.path == "/api/matchups":
             self._reply_json(200, self.app.matchups_found(query.get("data_dir", "")))
         elif url.path == "/api/files":
@@ -6729,6 +6761,12 @@ class _Handler(recipes_gui._Handler):
         if path == "/api/report":
             self._reply_json(*app.report(payload.get("form")))
             return
+        if path == "/api/matchup/points/save":
+            self._reply_json(200, app.matchup_points_save(payload))
+            return
+        if path == "/api/store/points/save":
+            self._reply_json(200, app.store_points_save(payload))
+            return
         if path == "/api/save_script":
             self._reply_json(*app.save_script(payload.get("form")))
             return
@@ -6824,6 +6862,8 @@ class _Handler(recipes_gui._Handler):
             "/api/viewer/point/close": lambda: app.viewer_point_close(payload.get("viewer"), payload.get("page")),
             "/api/matchup/view": lambda: app.open_matchups(payload.get("kind"), payload.get("data_dir")),
             "/api/matchup/point/close": lambda: app.matchup_point_close(payload.get("page")),
+            "/api/store/view": lambda: app.open_store(payload.get("kind")),
+            "/api/store/point/close": lambda: app.store_point_close(payload.get("page")),
             "/api/restart_all": app.reset,
             "/api/stop": app.stop,
             "/api/refilter": lambda: app.refilter(

@@ -1,5 +1,5 @@
-"""Filling the data store on purpose: the window's "Expand" on the View the data
-store page.
+"""Filling the data store on purpose: the window's "Expand" on the pages of View
+the observational datastore.
 
 What is asked for is a set of built-in datasets, a range of years, an area
 and whether to keep the water column. It is fetched by data_store.gridded,
@@ -45,13 +45,19 @@ def needs_area(recipe):
     return recipe not in WHOLE
 
 
+def kept(recipe):
+    """Whether the data store keeps a built-in recipe's data: it does not keep EN4's, whose files of profiles are read
+    for one matchup and let go."""
+    return recipe in data_store.GRIDDED + data_store.POINT_KINDS
+
+
 def check(form, builtin):
     """What the Expand form asks for, as (request, errors): request is the
     arguments of run(), None if errors, {box name: what is wrong}, is not
     empty. builtin is the built-in datasets (app.BUILTIN_DATASETS)."""
     errors = {}
     text = lambda name: str(form.get(name) if form.get(name) is not None else "").strip()  # noqa: E731
-    known = {(x["name"], x["recipe"]) for x in builtin}
+    known = {(x["name"], x["recipe"]) for x in builtin if kept(x["recipe"])}
     chosen, seen = [], set()
     for item in form.get("datasets") or []:
         key = (item.get("name"), item.get("recipe")) if isinstance(item, dict) else None
@@ -189,7 +195,7 @@ def run(datasets, years, lon_lim, lat_lim, levels, builtin=None, progress=None):
         builtin = app.BUILTIN_DATASETS
     store = data_store.config(None)
     if store is None:
-        raise ValueError("There is no data store: set a folder in Tools & checks, Preferences, first.")
+        raise ValueError("There is no data store: set a folder in Tools & info, Preferences, first.")
     # held data is not fetched again, whichever way the store is used for matchups
     data_store.start(dict(store, use="always"))
     if data_store.active() is None:

@@ -357,12 +357,15 @@ def cells_image(data, lon, lat):
     return image, note, viewer_cells.RasterCells(data.dims, raster, values)
 
 
-def _grid_coastline(data, x, y, kind):
+def _grid_coastline(data, x, y, kind, frame=None):
     """The coastline over a map of data on longitudes x and latitudes y (an
     image's 1-D axes, or a quadmesh's 1-D or 2-D coordinates), to the map's own
-    edges, at the scale of the extent of the cells with values (coastline_overlay)."""
+    edges, at the scale of the extent of the cells with values (coastline_overlay).
+    frame: what the map shows instead of its own edges (see draw_map)."""
     if not has_cartopy():
         return None, ["Coastlines need cartopy installed."]
+    if frame is not None:
+        return coastline_overlay(frame[:2], frame[2:], x, y, pad=False)
     lons = data[x].broadcast_like(data).transpose(*data.dims).values
     lats = data[y].broadcast_like(data).transpose(*data.dims).values
     valued = np.isfinite(data.values)
@@ -526,12 +529,14 @@ def map_plot(data, about, name, **options):
     return draw_map(data, about, name, **options)[:3]
 
 
-def draw_map(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coast=False, mesh=None, mark=False, centre=None):
+def draw_map(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coast=False, mesh=None, mark=False, centre=None,
+             frame=None):
     """The map of a 2-D slice (see viewer_catalogue.Catalogue.field), as (json_item, with
     its frame's "aspect" (see _render), notes, the colour scale's limits, which cell of the grid is where on it (see
     viewer_cells)). A slice of a variable on an FVCOM mesh is drawn as an image of the mesh (mesh_image), and needs its
     mesh. mark: with the layers the page marks a cell in (_marked). centre: the longitude its own are moved to be about
-    (moved_to)."""
+    (moved_to). frame: the longitudes and latitudes (west, east, south, north) it shows if not its own, as one of
+    several maps of different areas that are to stay in one place."""
     import hvplot.xarray  # noqa: F401 - registers .hvplot
 
     data, x, y, kind, cells, notes = moved_to(_lay_out(data, about, name, mesh), centre)
@@ -563,11 +568,14 @@ def draw_map(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coas
         if coast and about.get("mesh") and not isinstance(cells, viewer_cells.MovedCells):
             line, coast_notes = mesh_coastline(mesh, x, y)
         elif coast and cells.axes:
-            line, coast_notes = _grid_coastline(data, x, y, kind)
+            line, coast_notes = _grid_coastline(data, x, y, kind, frame)
         else:
             line, coast_notes = None, []
         if line is not None:
             plot = (plot * line).opts(responsive=True)
         notes += coast_notes
     # a strip one cell wide fills the space there is: in proportion, it would be a line
-    return _render(plot, None if 1 in data.shape else cells.axes, mark), notes, [float(low), float(high)], cells
+    item = _render(plot, None if 1 in data.shape else cells.axes, mark)
+    if frame is not None:
+        item.update(extent=[float(end) for end in frame], aspect=frame_aspect(frame[:2], frame[2:], "lonlat"))
+    return item, notes, [float(low), float(high)], cells
