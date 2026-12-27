@@ -972,6 +972,26 @@ class Catalogue:
                 found.append(float(variable.isel({dim: cell.get(dim, 0) for dim in variable.dims}).values))
         return tuple(found)
 
+    def nearest(self, stream, names, lon, lat, within):
+        """The cell of the grid ({dimension: index}) of the variables names that the file has nearest a longitude and
+        latitude, or None if it is more than so many degrees from it, or the file has no longitudes and latitudes."""
+        about = self.combined(stream, names)
+        if lon is None or lat is None:
+            return None
+        with LOCK:
+            variables = self._dataset(self.streams[int(stream)]["files"][0]).variables
+            if about["lon"] not in variables or about["lat"] not in variables:
+                return None
+            places = [variables[about[key]] for key in ("lon", "lat")]
+            # an array of every cell's, whether the grid's are along one dimension each or along both
+            sizes = {dim: variables[names[0]].sizes[dim] for dim in about["horizontal"]}
+            lons, lats = (np.asarray(place.set_dims(sizes).transpose(*sizes).values, dtype="float64") for place in places)
+        # (a longitude can be a turn away)
+        apart = np.maximum(np.abs((lons - lon + 180) % 360 - 180), np.abs(lats - lat))
+        if not np.isfinite(apart).any() or np.nanmin(apart) > within:
+            return None
+        return {dim: int(at) for dim, at in zip(sizes, np.unravel_index(int(np.nanargmin(apart)), apart.shape))}
+
     def limits(self, stream, names, level=0, missing=(), samples=12, first=0, last=None):
         """The range of the variable names (or their sum) over the run (or
         the steps first to last of it: the years chosen) at level, from up to

@@ -156,15 +156,16 @@ def _numbers():
 
 
 def _hovering(units, renderers, tooltips, **settings):
-    """A tooltip, of whose fields those with the format "value" are values: written as numbers with their units."""
+    """A tooltip, of whose fields those with the format "value" are values: written as numbers with their units, and with
+    a + if they are above 0 where it is "signed"."""
     from bokeh.models import CustomJSHover, HoverTool
 
     value = CustomJSHover(args={"units": units}, code=NUMBER + """
         if (!Number.isFinite(value)) return "no data";
         const size = Math.abs(value);
-        return number(value, size, Math.max(5, size > 0 ? Math.floor(Math.log10(size)) + 1 : 0)) + units;
+        return (format === "signed" && value > 0 ? "+" : "") + number(value, size, Math.max(5, size > 0 ? Math.floor(Math.log10(size)) + 1 : 0)) + units;
     """)
-    fields = re.findall(r"(@\w+){value}", " ".join(text for _, text in tooltips))
+    fields = re.findall(r"(@\w+){(?:value|signed)}", " ".join(text for _, text in tooltips))
     formatters = {**dict.fromkeys(fields, value), **settings.pop("formatters", {})}
     return HoverTool(renderers=renderers, tooltips=tooltips, formatters=formatters, **settings)
 
@@ -209,7 +210,7 @@ def _flat(values, count, log):
     return np.full(count, (shown.min() + shown.max()) / 2)
 
 
-def _band(along, mean, low, high, breaks, log):
+def _band(along, mean, low, high, breaks, log, name="pt-band", colour=LINE):
     """The ranges low to high at the points along an axis, shaded, in as many pieces as the breaks leave. On a
     logarithmic scale those from 0 or less start at the least there is above it."""
     if log:
@@ -217,11 +218,23 @@ def _band(along, mean, low, high, breaks, log):
         low, high = (np.maximum(values, shown[shown > 0].min()) for values in (low, high))
     ends = np.r_[0, np.flatnonzero(breaks) + 1, len(low)]
     pieces = [slice(start, stop) for start, stop in zip(ends[:-1], ends[1:]) if stop - start > 1]
-    source = _source("pt-band", {
+    source = _source(name, {
         "across": [np.r_[low[piece], high[piece][::-1]].tolist() for piece in pieces],
         "along": [np.r_[along[piece], along[piece][::-1]].tolist() for piece in pieces],
     })
-    return {"source": source, "fill_color": LINE, "fill_alpha": 0.14, "line_color": None}
+    return {"source": source, "fill_color": colour, "fill_alpha": 0.14, "line_color": None}
+
+
+def _legend(plot, items, place):
+    """The names of the lines, [(name, its line)], beside a figure ("right") or over it ("above")."""
+    from bokeh.models import Legend, LegendItem
+
+    legend = Legend(
+        items=[LegendItem(label=name, renderers=[line]) for name, line in items], border_line_color=None, glyph_width=18,
+        spacing=4 if place == "right" else 18, padding=4, orientation="vertical" if place == "right" else "horizontal",
+    )
+    legend.label_text_font, legend.label_text_font_size, legend.label_text_color = FONT, "12px", INK
+    plot.add_layout(legend, place)
 
 
 def _alone(values, breaks):
@@ -314,22 +327,33 @@ def _thin(values, most):
 
 def _over_time(state, about, values, style):
     """The values at each depth (times by depths) as lines over time."""
-    from bokeh.models import Legend, LegendItem
+    lines = [(level, _named(about)[0], LINE) for level in state.levels]
+    if state.want.plot.depths == "some":
+        order, given = from_surface(about, state.levels), style.get("colours") or {}
+        lines = [
+            (level, depth_text(about, level), DEPTH_COLOURS[given.get(level, order.index(level)) % len(DEPTH_COLOURS)])
+            for level in state.levels
+        ]
+        return _lines(state.steps.times, about, values, lines, style["log"], state.complete(), "right", order)
+    return _lines(state.steps.times, about, values, lines, style["log"], state.complete())
 
-    times, several = state.steps.times, state.want.plot.depths == "some"
-    name, units = _named(about)
+
+def _lines(times, about, values, lines, log, complete, legend=None, order=None, written="value"):
+    """The columns of values (times by lines) over time. lines: (its key, its name, its colour) of each; legend: where their
+    names are (None: nowhere); order: that of the keys in it; written: how the tooltip has the values (_hovering)."""
+    units = _named(about)[1]
     # as far as anything has been read
     stop = int(np.flatnonzero(np.isfinite(values).any(axis=1))[-1]) + 1
     values = values[:stop]
-    most = POINTS_MOST if state.complete() else POINTS_READING
+    most = POINTS_MOST if complete else POINTS_READING
     chosen = np.arange(stop)
     if stop > most:
         chosen = np.unique(np.concatenate([_thin(column, most // values.shape[1]) for column in values.T]))
     holes = _gaps(times)[0][:max(stop - 1, 0)]
     # (a hole between two of the times drawn, whatever is left out between them)
     breaks = np.diff(np.r_[0, np.cumsum(holes)][chosen]) > 0
-    log = _logarithmic(style["log"], values)
-    fields = [f"v{level}" for level in state.levels]
+    log = _logarithmic(log, values)
+    fields = [f"v{key}" for key, _, _ in lines]
     columns = {"x": times.at[chosen], **{field: column[chosen] for field, column in zip(fields, values.T)}}
     source = _source("pt-line", dict(
         columns, when=_called(times, chosen), flat=_flat(values, len(chosen), log),
@@ -338,33 +362,23 @@ def _over_time(state, about, values, style):
     plot = _figure(None, _titled(about), x_range=_span(times), when=times.dated, log="y" if log else None)
     _mark_steps(plot.xaxis[0], times)
     shown, items = [], {}
-    colours = [LINE]
-    order = from_surface(about, state.levels)
-    if several:
-        given = style.get("colours") or {}
-        colours = [DEPTH_COLOURS[given.get(level, order.index(level)) % len(DEPTH_COLOURS)] for level in state.levels]
-    for field, level, colour, column in zip(fields, state.levels, colours, values.T):
+    for field, (key, called, colour), column in zip(fields, lines, values.T):
         line = _line(plot, drawn, "x", field, colour)
         dotted = np.flatnonzero(np.isfinite(column) if len(times) <= DOTS_MOST else _alone(column, holes))
-        dots = _source(f"pt-dots-{level}", {"x": times.at[dotted], "y": column[dotted]})
+        dots = _source(f"pt-dots-{key}", {"x": times.at[dotted], "y": column[dotted]})
         shown += [line, _dots(plot, dots, "x", "y", colour)]
-        items[level] = line
+        items[key] = called, line
     _fit(plot, "y", values, log, *shown)
-    if several:
-        legend = Legend(
-            items=[LegendItem(label=depth_text(about, level), renderers=[items[level]]) for level in order],
-            border_line_color=None, glyph_width=18, spacing=4, padding=4,
-        )
-        legend.label_text_font, legend.label_text_font_size, legend.label_text_color = FONT, "12px", INK
-        plot.add_layout(legend, "right")
-        tooltips = [(depth_text(about, level), f"@v{level}{{value}}") for level in order]
-    else:
-        tooltips = [(name, f"@{fields[0]}{{value}}")]
-    _hover(plot, source, "" if several else units, [("", "@when"), *tooltips])
+    order = order or list(items)
+    if legend:
+        _legend(plot, [items[key] for key in order], legend)
+    # (beside the names of several depths there is no room for the units, which the axis has)
+    tooltips = [(items[key][0], f"@v{key}{{{written}}}") for key in order]
+    _hover(plot, source, "" if legend == "right" else units, [("", "@when"), *tooltips])
     notes = ()
-    if stop > POINTS_MOST and state.complete():
+    if stop > POINTS_MOST and complete:
         notes = ("There are too many times to draw each one, so the lowest and highest of every few are drawn.",)
-    return Made(plot, [colours], log, notes=notes)
+    return Made(plot, [[colour for _, _, colour in lines]], log, notes=notes)
 
 
 # ---- months ----
@@ -495,6 +509,16 @@ class _Depths:
         }
 
 
+def _keep_axis(plot, span, log):
+    """Has the axis of the values of a plot down the depths be of a span (CellData.span), not of what is drawn."""
+    if not span[1] > span[0]:
+        return
+    low, high = np.log10([span[2], span[1]]) if log else span[:2]
+    room = 0.06 * (high - low) or 0.1
+    ends = low - room, high + room
+    plot.x_range = _range("pt-values", *(np.power(10.0, ends) if log else ends))
+
+
 def _down(state, about, mean, style, tooltips, more=None, span=None):
     """A line through the values at each depth, and their ranges, if more ("low" and "high") has them. The axis of the
     values follows them, or is of a span (CellData.span)."""
@@ -512,11 +536,8 @@ def _down(state, about, mean, style, tooltips, more=None, span=None):
         shown.append(plot.patches("across", "along", **_band(at, mean, more["low"], more["high"], breaks, log)))
     shown += [_line(plot, drawn, "x", "y"), _dots(plot, source, "x", "y", small=len(state.levels) > DEPTH_DOTS_MOST)]
     _fit(plot, "x", mean, log, *shown)
-    if span is not None and span[1] > span[0]:
-        low, high = np.log10([span[2], span[1]]) if log else span[:2]
-        room = 0.06 * (high - low) or 0.1
-        ends = low - room, high + room
-        plot.x_range = _range("pt-values", *(np.power(10.0, ends) if log else ends))
+    if span is not None:
+        _keep_axis(plot, span, log)
     axis.mark(plot.yaxis[0])
     _hover(plot, source, _named(about)[1], [("", "@depth"), *tooltips], along="y")
     return Made(plot, [], log)
@@ -637,13 +658,170 @@ BUILDERS = {
 }
 
 
+# ---- the model and the observations of a matchup ----
+
+def _pair_names():
+    """The two lines of a matchup's plots, in the order they are drawn: {key: (its name, its colour)}, as in the report's
+    figures."""
+    from oceanval.plotnine_figures import LINES
+
+    return {"observation": ("Observations", LINES["Observations"]), "model": ("Model", LINES["Model"])}
+
+
+def _both(plot, at, index, found, log, along, small=False):
+    """Draw found, {key: (the values, their "low" and "high", if they have ranges)}, at places along an axis ("x" or "y")
+    which are next to each other if the numbers of index are. Returns the renderers and the lines, by key."""
+    shown, lines = [], {}
+    across = "y" if along == "x" else "x"
+    for key, (values, ends) in found.items():
+        colour = _pair_names()[key][1]
+        has = np.flatnonzero(np.isfinite(values))
+        places, values = np.asarray(at, dtype="float64")[has], values[has]
+        breaks = np.abs(np.diff(np.asarray(index)[has])) > 1
+        if ends is not None and len(has):
+            band = _band(places, values, ends[0][has], ends[1][has], breaks, log, f"pt-band-{key}", colour)
+            shown.append(plot.patches(*(("along", "across") if along == "x" else ("across", "along")), **band))
+        drawn = _source(f"pt-drawn-{key}", {along: _broken(places, breaks), across: _broken(values, breaks)})
+        dots = _source(f"pt-dots-{key}", {along: places, across: values})
+        lines[key] = _line(plot, drawn, "x", "y", colour)
+        shown += [lines[key], _dots(plot, dots, "x", "y", colour, small=small)]
+    return shown, lines
+
+
+def _pair_hover(plot, at, found, log, words, units, along):
+    """The tooltip of a plot of both: the words of the place, and each one's value there."""
+    values = np.concatenate([values for values, _ in found.values()])
+    source = _source("pt-line", {
+        along: np.asarray(at, dtype="float64"), "flat": _flat(values, len(at), log), "place": list(words),
+        **{key: values for key, (values, _) in found.items()},
+    })
+    tooltips = [(name, f"@{key}{{value}}") for key, (name, _) in _pair_names().items()]
+    _hover(plot, source, units, [("", "@place"), *tooltips], along=along)
+
+
+def _pair_seasonal(states, about, values, log):
+    """The mean of each month of the year over the years, and the range of the years' means if there are several."""
+    made = {key: monthly(states[key].steps.times, values[key][:, 0]) for key in values}
+    found = np.unique(np.concatenate([months for _, months, _ in made.values()]))
+    several = any(len(np.unique(months)) < len(months) for _, months, _ in made.values())
+    both = {}
+    for key, (_, months, means) in made.items():
+        these = [means[months == month] for month in found]
+        mean, low, high = (
+            np.array([pick(some) if len(some) else np.nan for some in these]) for pick in (np.mean, np.min, np.max)
+        )
+        both[key] = mean, (low, high) if several else None
+    log = _logarithmic(log, np.concatenate([mean for mean, _ in both.values()]))
+    plot = _figure(None, _titled(about), x_range=_range("pt-x", 0.6, 12.4), log="y" if log else None)
+    shown, lines = _both(plot, found, found, both, log, "x")
+    _fit(plot, "y", np.concatenate([mean for mean, _ in both.values()]), log, *shown)
+    _month_axis(plot.xaxis[0])
+    _pair_hover(plot, found, both, log, [MONTHS[month - 1] for month in found], _named(about)[1], "x")
+    return Made(plot, [], log), lines
+
+
+def _pair_down(states, about, values, log, spans):
+    """The values at each depth, at one time, or their mean over time with their range."""
+    # the depths of either, in the order the file has them
+    levels = sorted(set().union(*(state.levels for state in states.values())))
+    both = {}
+    for key, table in values.items():
+        wide = np.full((len(table), len(levels)), np.nan)
+        wide[:, [levels.index(level) for level in states[key].levels]] = table
+        has = np.isfinite(wide)
+        count = has.sum(axis=0)
+        mean = np.where(count, np.where(has, wide, 0).sum(axis=0) / np.where(count, count, 1), np.nan)
+        ends = np.where(has, wide, np.inf).min(axis=0), np.where(has, wide, -np.inf).max(axis=0)
+        both[key] = mean, ends if len(table) > 1 else None
+    axis = _Depths(about, levels)
+    log = _logarithmic(log, np.concatenate([mean for mean, _ in both.values()]))
+    plot = _figure(_titled(about), axis.label, y_range=axis.range(room=0.02), log="x" if log else None)
+    shown, lines = _both(plot, axis.at, levels, both, log, "y", small=len(levels) > DEPTH_DOTS_MOST)
+    _fit(plot, "x", np.concatenate([mean for mean, _ in both.values()]), log, *shown)
+    if spans:
+        above = [span[2] for span in spans if span[2] is not None]
+        _keep_axis(plot, [min(span[0] for span in spans), max(span[1] for span in spans), min(above) if above else None], log)
+    axis.mark(plot.yaxis[0])
+    _pair_hover(plot, axis.at, both, log, axis.text(), _named(about)[1], "y")
+    return Made(plot, [], log), lines
+
+
+def draw_pair(states, read, log):
+    """The figure of a plot of a matchup's model and observations together, as draw gives one: states, the viewer_point.State
+    of each, and read, its CellData, by "model" and "observation"."""
+    names = _pair_names()
+    states = {key: states[key] for key in names}
+    if any(state.levels is None or not len(state.steps.files) for state in states.values()):
+        return None
+    values = {key: state.drawn() for key, state in states.items()}
+    if not any(np.isfinite(table).any() for table in values.values()):
+        return None
+    first, about = states["model"], read["model"].about
+    if first.want.kind == "series":
+        lines = [(key, *names[key]) for key in names]
+        table = np.column_stack([values[key][:, 0] for key in names])
+        complete = all(state.complete() for state in states.values())
+        made = _lines(first.steps.times, about, table, lines, log, complete, "above")
+    else:
+        if first.want.kind == "seasonal":
+            made, lines = _pair_seasonal(states, about, values, log)
+        else:
+            spans = [read[key].span() for key in names] if first.want.plot.times == "one" else []
+            made, lines = _pair_down(states, about, values, log, [span for span in spans if span is not None])
+        _legend(made.plot, [(names[key][0], line) for key, line in lines.items()], "above")
+    return _finished(made, first.want.kind, [state.levels for state in states.values()], log)
+
+
+def draw_bias(states, read):
+    """The figure of the model less the observations of a matchup's cell over time, as draw gives one: states and read are
+    those of draw_pair, of a "series" or, for a climatology, of the months ("seasonal"). It is never logarithmic."""
+    from bokeh.models import Span
+
+    model, observed = states["model"], states["observation"]
+    if any(state.levels is None or not len(state.steps.files) for state in (model, observed)):
+        return None
+    # the times are those of one file; the reading of one of the two can be ahead of the other's
+    ours, theirs = model.drawn()[:, 0], observed.drawn()[:, 0]
+    count = min(len(ours), len(theirs))
+    bias = np.full(len(ours), np.nan)
+    bias[:count] = ours[:count].astype("float64") - theirs[:count]
+    if not np.isfinite(bias).any():
+        return None
+    about = read["model"].about
+    name = f"{about['long_name'] or about['name']} bias"
+    about = dict(about, name=name, long_name=name)
+    if model.want.kind == "series":
+        complete = model.complete() and observed.complete()
+        made = _lines(model.steps.times, about, bias[:, None], [("bias", "Bias", LINE)], False, complete, written="signed")
+        plot = made.plot
+    else:
+        _, months, means = monthly(model.steps.times, bias)
+        found = np.unique(months)
+        mean = np.array([means[months == month].mean() for month in found])
+        plot = _figure(None, _titled(about), x_range=_range("pt-x", 0.6, 12.4))
+        source = _source("pt-line", {
+            "x": found.astype("float64"), "vbias": mean, "flat": _flat(mean, len(mean), False),
+            "when": [MONTHS[month - 1] for month in found],
+        })
+        breaks = np.diff(found) > 1
+        drawn = _source("pt-drawn", {"x": _broken(found, breaks), "vbias": _broken(mean, breaks)})
+        shown = [_line(plot, drawn, "x", "vbias"), _dots(plot, source, "x", "vbias")]
+        _fit(plot, "y", mean, False, *shown)
+        _month_axis(plot.xaxis[0])
+        _hover(plot, source, _named(about)[1], [("", "@when"), ("Bias", "@vbias{signed}")])
+        made = Made(plot, [])
+    # 0 is marked, and always on the axis
+    plot.add_layout(Span(location=0, dimension="width", line_color=MUTED, line_dash="dashed", line_width=1.2))
+    zero = plot.line("x", "y", source=_source("pt-zero", {"x": [plot.x_range.start, plot.x_range.end], "y": [0.0, 0.0]}), line_alpha=0)
+    plot.y_range.renderers = [*plot.y_range.renderers, zero]
+    return _finished(made, model.want.kind, [state.levels for state in (model, observed)], False)
+
+
 def draw(state, data, style):
     """The figure of a plot from what has been read of it (viewer_point.State, CellData), as {"item": its json_item,
     "parts", "layout" (see above), "clim": the limits of its colours (None if it has none), "notes"}, or None while
     there is nothing to draw. style: the map's "cmap" (blank: automatic) and "log", "vmin" and "vmax" (None: automatic),
     and "colours", the number of each depth's colour ({depth: number}), for a plot of several."""
-    from bokeh.embed import json_item
-
     if state.levels is None or not len(state.steps.files):
         return None
     values = state.drawn()
@@ -652,12 +830,19 @@ def draw(state, data, style):
     # (a plot of one time is on an axis of all of them)
     span = data.span() if state.want.plot.times == "one" else None
     made = BUILDERS[state.want.kind](state, data.about, values, dict(style, span=span))
+    return _finished(made, state.want.kind, state.levels, style["log"])
+
+
+def _finished(made, kind, levels, log):
+    """A figure, Made of a kind of plot at these depths, as draw gives it: log, whether a logarithmic scale was asked for."""
+    from bokeh.embed import json_item
+
     parts = sorted(model.name for model in made.plot.references() if (model.name or "").startswith("pt-"))
     notes = list(made.notes)
-    if style["log"] and not made.log:
+    if log and not made.log:
         notes.append("There are no positive values, so the scale is not logarithmic.")
     return {
         "item": json_item(made.plot), "parts": parts, "clim": made.clim, "notes": notes,
         # (at another depth the values are others, and so is their axis)
-        "layout": json.dumps([state.want.kind, state.levels, made.log, parts, *made.fits]),
+        "layout": json.dumps([kind, levels, made.log, parts, *made.fits]),
     }

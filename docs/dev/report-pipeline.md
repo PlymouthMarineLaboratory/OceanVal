@@ -245,6 +245,9 @@ concise or detailed, with no option. It is **not a notebook**, so PDF and Word, 
   Safari ignores it and draws them at 10px). The map's axes write nothing past 180° or 90° (`OceanValMap.tick`), which a wide window
   shows. Bokeh takes two clicks in 0.3 s for a double one wherever they are, so the map listens for both `Tap` and `DoubleTap`.
   `OceanValMap.where` and `state` are for the tests (`tests/test_matchup_map.py`).
+- **The app runs the same script** (View simulation output's existing validation, [tools-and-viewer.md](tools-and-viewer.md)), with `write_matchup` for
+  the one matchup looked at. `OceanValMap.setup` says where its data are and what to do when the pop-out opens and closes, and that the location clicked has no ring (`ring`; the report has one), `pick` shows a matchup and
+  `leave` lets go; the report calls none of them. The ids of the page (`ov-map-*`) are in both, so a change to them goes in `oceanval_app.html` too.
 
 ## Figure code (2026-11-17)
 

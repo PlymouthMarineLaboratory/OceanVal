@@ -539,8 +539,9 @@ def draw_map(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coas
     if log and high <= 0:
         log = False
         notes.append("There are no positive values, so the scale is not logarithmic.")
-    if log:
-        low = max(low, np.nanmin(np.where(data.values > 0, data.values, np.nan)))
+    if log and low <= 0:
+        # (one above 0 is kept: maps on one scale have the same, whatever each has)
+        low = np.nanmin(np.where(data.values > 0, data.values, np.nan))
     colour = cmap or ("RdBu_r" if symmetric else "viridis")
     # no title (an empty one: holoviews would make one from the slice's time or level): what it said is on
     # the page (the variable, the time, the units), and nothing beside the colour bar (clabel "" : hvplot would

@@ -42,6 +42,7 @@ def page(browser, tmp_path):
     tab.on("pageerror", lambda error: errors.append(str(error)))
     tab.goto(url)
     tab.click("#home-viewer")
+    tab.click("#menu-viewer")
     tab.wait_for_selector("#vw-setup-pop:not([hidden])")
     yield tab, app
     assert errors == []
@@ -113,9 +114,9 @@ def _set_missing(tab, low, high=""):
 
 
 def _back_to_the_box(tab):
-    """Back leaves for the first page; the tile opens the viewer again, with panel 1 empty and its box open."""
+    """Back leaves for the page before; its tile opens the viewer again, with panel 1 empty and its box open."""
     tab.click("#back-open")
-    tab.click("#home-viewer")
+    tab.click("#menu-viewer")
     tab.wait_for_selector("#vw-setup-pop:not([hidden])")
 
 
@@ -396,7 +397,7 @@ def test_another_simulation_is_drawn_after_back(page, simulation, tmp_path):
     view(simulation)
     assert len(asked) == 1
     tab.click("#back-open")
-    tab.click("#home-viewer")
+    tab.click("#menu-viewer")
     tab.wait_for_selector("#vw-setup-pop:not([hidden])")
     view(other)
     assert len(asked) == 2

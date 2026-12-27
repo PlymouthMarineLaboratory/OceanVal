@@ -21,8 +21,8 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
 
 ### View simulation output (`oceanval/viewer_*.py`)
 
-- Ported from the standalone ncviewer (2026-10-28): the landing page's first tile (`#home-viewer`, `data-action="viewer"`,
-  `viewer_app.VIEWER`; Tools & checks is last); the landing page's four tiles are 2 x 2 (`.choices.is-four`). Mixin
+- Ported from the standalone ncviewer (2026-10-28): **netCDF files** (`#menu-viewer`, `data-action="viewer"`, `viewer_app.VIEWER`) on the page the
+  landing page's first tile opens (`#home-viewer`, `data-action="viewer_menu"`, since 2026-12-27; Tools & checks is last); the landing page's four tiles are 2 x 2 (`.choices.is-four`). Mixin
   `viewer_app.ViewerSteps` of `App`. **Up to four simulations are shown side by side (2026-11-10, the user's redesign).** The tile opens the
   viewer page at once (`App.view == "viewer"` for the whole action; there is no setup page and `viewer_scanning` is no longer a view):
   each simulation is a panel, a `viewer_app.ViewerSlot` kept in `App.viewers {1..VIEWERS_MOST: slot}` (`slot.view`
@@ -160,3 +160,25 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   - Tests: `tests/test_viewer_compare.py` (xarray and numpy check it), `test_viewer_linked_app.py` (HTTP), `test_viewer_linked.py` (browser).
 
 - `viewer_remove` (`/api/viewer/remove`): panel 1's × empties it (a fresh `ViewerSlot(1)`, its box reopens blank via `ViewerPanel.justEmptied` in `renderViewers`); panels 2–4 are removed. Panel 1's × shows only while it has a simulation.
+
+### View simulation output: an existing validation (`oceanval/matchup_viewer.py`, 2026-12-27)
+
+The user's design, in place of interactive gridded maps in the report, which would have been hundreds of MB: the app has a server, so it reads the matchups as they are looked at.
+Mixin `MatchupSteps` of `App`.
+
+- **Views**: `home` → `viewer_menu` → `matchups_menu` (where the matchups are, looked up by `api/matchups` as it is typed, and two tiles, disabled when there are none of the
+  kind) → `matchup_maps` (gridded) or `matchup_points`. Back is one step at a time and lets go of what was open; what was chosen is kept in the page. `App.matchups_dir` is the directory.
+- **Gridded** (`GriddedMatchup`): the matchup's surface file and its `_vertical.nc` file are two streams of one `viewer_catalogue` catalogue, and `model` and `observation` two variables of it.
+  The surface (`SURFACE`, level -1) comes from the surface file, so the maps agree with the report's; the depths from the other. The two files can be cut to different parts of the grid,
+  so a cell of one is found in the other by its place (`Catalogue.nearest`, `SAME_PLACE`). At most `KEPT` matchups are open; one whose files have changed is opened again.
+- **Units**: the values of a matchup are already in one unit, but the `units` attributes of its two variables can differ. Both are given the definitions' unit after the scan, so that
+  nothing is ever converted. A climatology's years are placeholders, so its times are named by month (`time_words`).
+- **Maps**: all three (model, observations, difference) are always shown (the user's choice, 2026-12-27: no side by side option). They are drawn by `LinkedSteps._linked_maps` and `_linked_difference`, which `viewer_linked` calls too. In the page, `MovingMaps` is the base of `LinkedMaps` (simulations) and `MatchupMaps`,
+  and has the linked zoom, the cross (simulations only: `crossed` is false for a matchup, the user's choice, 2026-12-27), the values and the statistics (simulations only too); `MatchupMap` is a map's box. Its boxes are put on the page when it is first opened, as the viewer's are found by the same `data-vw`.
+  A logarithmic scale keeps a lower limit above 0 as given (`viewer_plots.draw_map`), so that both maps have the same.
+- **One scale for all times** (`GriddedMatchup.scale`) is of every time, or of `SCALE_TIMES` evenly spaced ones when there are more.
+- **A click** is `viewer_point.Points`/`CellData` for each of the two, drawn on one figure by `viewer_point_plots.draw_pair` in the report's colours (`plotnine_figures.LINES`). The pop-out is the viewer's (`#spot-dialog`),
+  asked for at `spot.panel.pointPath`. A click on the difference map (`of=difference`) has one plot, the bias over time (`draw_bias`: `series`, or `seasonal` for a climatology), never logarithmic.
+- **Point**: `matchup_map.write_matchup` writes the matchup's scripts to a temporary folder, removed when the page is left, and `data/matchup_map.js`, the report's own script, draws them. A matchup is given
+  a new name each time (`m01`, `m02`...), as the page keeps the data it has loaded by name. Only the names written are served (`/api/matchup/points/file`).
+- Tests: `tests/test_matchup_viewer.py` (HTTP, checked with xarray and the values the files were made of: `tests/matchup_files.py`), `test_matchup_viewer_browser.py`.

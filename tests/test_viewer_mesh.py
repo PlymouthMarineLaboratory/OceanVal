@@ -131,7 +131,7 @@ def test_maps_are_drawn(output, tmp_path):
 
     app = App(cwd=str(tmp_path))
     try:
-        assert app.choose("viewer")
+        assert app.choose("viewer_menu") and app.choose("viewer")
         assert app.setup({"simdir": output, "ndown": "0", "exclude": ""}) == (200, {"ok": True})
         # app.view is "viewer" from the moment it is chosen: it is the panel
         # that is ready once the simulation has been read in the background

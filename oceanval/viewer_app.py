@@ -16,7 +16,9 @@ through these states (ViewerSlot.view):
                         background, in a process of their own
 
 Panel 1 is there from the start; "add" and "remove" (not 1) add and remove the
-others. Back goes from the viewer to the landing page, stopping every reading
+others. The landing page's tile asks first what to view (App.view "viewer_menu"):
+netCDF files, which is this, or an existing validation (oceanval.matchup_viewer).
+Back goes from the viewer to that question, stopping every reading
 and keeping each panel's form, for the viewer to start from as it was left.
 Nothing is written but the cache of the files' times (see oceanval.viewer_times).
 
@@ -44,7 +46,7 @@ import traceback
 from oceanval import user_cache, viewer_catalogue, viewer_cells, viewer_point
 from oceanval.viewer_linked import LinkedSteps
 
-# the action of these steps, which the landing page's tile chooses
+# the action of these steps, which the netCDF files tile of the page before them chooses
 VIEWER = "viewer"
 # the least time, in seconds, between telling the page how many files' times have been read
 TIMES_NEWS = 0.5
@@ -626,7 +628,7 @@ class ViewerSteps(LinkedSteps):
         return True
 
     def _viewer_back(self, sent):
-        """Back from the viewer to the landing page: every panel's reading is
+        """Back from the viewer to what is viewed: every panel's reading is
         stopped, and each panel's form is kept for the viewer to start from as
         it was left. The forms the page sent (its unapplied boxes, by panel
         number) are kept where given. Called with the lock held; returns the
@@ -643,7 +645,7 @@ class ViewerSteps(LinkedSteps):
             self.viewer_kept[number] = kept
         old = self._viewer_drop_all()
         self.viewers = {}
-        self.view = "home"
+        self.view = "viewer_menu"
         self._notify()
         return old, True
 

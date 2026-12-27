@@ -913,6 +913,23 @@
   #view-analyze-menu .choice__icon { margin-bottom: -7px; }
   #view-analyze-menu .choice__icon svg { width: 24px; height: 24px; }
 
+  /* ---- what View simulation output views: two tiles, as large as the Analyze menu's ---- */
+  #view-viewer-menu:not([hidden]), #view-matchups-menu:not([hidden]) { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: calc(100vh - 340px); }
+  #view-viewer-menu .choices, #view-matchups-menu .choices { width: 100%; max-width: 1100px; gap: 54px; }
+  #view-viewer-menu .choice, #view-matchups-menu .choice { align-items: flex-start; justify-content: flex-start; text-align: left; aspect-ratio: auto; min-height: 260px; gap: 18px; }
+  #view-viewer-menu .choice__title, #view-matchups-menu .choice__title { font-size: 30px; }
+  #view-viewer-menu .choice__icon, #view-matchups-menu .choice__icon { margin-bottom: -7px; }
+  #view-viewer-menu .choice__icon svg, #view-matchups-menu .choice__icon svg { width: 24px; height: 24px; }
+  #view-viewer-menu .choice__text, #view-matchups-menu .choice__text { font-size: 16px; }
+  /* a kind there are no matchups of cannot be pressed, so it does not move */
+  #view-matchups-menu .choice:disabled { border-color: var(--line); box-shadow: none; transform: none; cursor: default; }
+  #view-matchups-menu .choice:disabled :is(.choice__icon, .choice__title) { opacity: 0.35; }
+  .choice__icon[data-icon="file"] { color: var(--icon-cyan); }
+  .choice__icon[data-icon="place"] { color: var(--icon-pink); }
+  /* where the validation is, over its tiles */
+  .mu-where { width: 100%; max-width: 1100px; margin-bottom: 36px; }
+  .mu-where .g-help { min-height: 22px; }
+
   /* ---- the landing page and Tools & checks have four tiles, two by two ---- */
   #view-home .choices.is-four, #view-help .choices.is-four { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); justify-content: center; width: 100%; max-width: 1032px; gap: 36px; }
   /* the landing page's tiles are 20% smaller than the last size (every tile size and gap x 0.8; the grid's width is unchanged); the gap between tiles is 33% less than that (43.2px x 0.67), then 30% less again (28.944px x 0.7) */
@@ -1136,12 +1153,12 @@
   .vw-shared.is-linked .vw-panel { min-height: var(--vw-room); }
   .vw-shared.is-linked .vw-panels[data-maps="3"] .vw-panel, .vw-shared.is-linked .vw-panels[data-maps="4"] .vw-panel { min-height: max(270px, calc(var(--vw-room) / 2 - 8px)); }
   .vw-shared.is-linked .vw-add { grid-column: 1 / -1; grid-row: auto; min-height: 40px; }
-  .vw-shared.is-linked[data-view="difference"] #vw-diff { grid-column: 1 / -1; order: 1; }
+  .vw-shared.is-linked[data-view="difference"] .vw-panel.is-difference { grid-column: 1 / -1; order: 1; }
   .vw-shared.is-linked .vw-add { order: 2; }
   @media (min-width: 1500px) {
     .vw-shared.is-linked .vw-panels[data-maps="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .vw-shared.is-linked .vw-panels[data-maps="3"] .vw-panel { min-height: var(--vw-room); }
-    .vw-shared.is-linked[data-view="difference"] #vw-diff { grid-column: auto; }
+    .vw-shared.is-linked[data-view="difference"] .vw-panel.is-difference { grid-column: auto; }
   }
   .vw-shared.is-linked .vw-panel.is-aside { display: none; }
   .vw-shared.is-linked[data-view="swipe"] .vw-panels { grid-template-columns: minmax(0, 1fr); }
@@ -1161,10 +1178,43 @@
   .vw-diff__limit .s-input { width: 110px; }
   .vw-read { margin: 0 0 8px; color: var(--ink); font-size: 14px; }
   .vw-read p { margin: 0 0 4px; min-height: 1.4em; }
+  #mg-values:empty::before { content: "Click the map for plots of that location"; color: var(--muted); }
   .vw-read .identify__spinner { display: inline-block; width: 13px; height: 13px; border-width: 2px; vertical-align: -2px; margin-right: 7px; }
   #vw-read-stats { font-weight: 600; }
   #vw-read-notes { color: var(--muted); font-size: 13px; }
   .vw-hint { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; text-align: center; }
+
+  /* ---- an existing validation's matchups (see oceanval.matchup_viewer): the same column and maps as the linked ones ---- */
+  .vw-shared.is-linked.is-matchups { --vw-room: calc(100vh - var(--masthead-h, 80px) - 118px); }
+  .is-matchups .vw-side { max-height: none; }
+  .is-matchups .vw-side .vw-head { margin: 0; }
+  .is-matchups .vw-seg { width: 100%; }
+  .is-matchups .vw-seg button { flex: 1; padding: 5px 4px; white-space: nowrap; }
+  .is-matchups__maps { min-width: 0; }
+  .is-matchups__about { margin: 0; color: var(--muted); font-size: 13px; }
+  .is-matchups__about:empty { display: none; }
+  .is-matchups .vw-panel[hidden] { display: none; }
+  /* the report's map of point matchups, whose script draws it (data/matchup_map.js): its ids are that script's */
+  .is-points .vw-stage { min-height: var(--vw-room); }
+  .is-points .ov-map-box { position: relative; min-height: 300px; outline: none; }
+  .is-points .ov-map-figure { width: 100%; height: 480px; }
+  .is-points__busy { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 12px; border-radius: var(--radius-sm); background: var(--overlay); color: var(--muted); font-weight: 600; text-align: center; }
+  .is-points__busy[hidden], .is-points__month[hidden] { display: none; }
+  .is-points__busy .identify__spinner { width: 22px; height: 22px; border-width: 3px; }
+  .is-points__busy.is-problem .identify__spinner { display: none; }
+  .is-points__lede { margin: 0 0 10px; color: var(--ink); font-size: 14px; }
+  #ov-map-dialog { grid-template-columns: auto minmax(0, 1000px) auto; justify-content: center; align-items: center; column-gap: 14px; }
+  #ov-map-dialog .picker__card { grid-column: 2; grid-row: 1; max-width: 1000px; max-height: calc(100vh - 48px); overflow-y: auto; padding-bottom: 18px; }
+  #ov-map-dialog.ov-dialog--single .spot__nav, #ov-map-dialog.ov-dialog--single .spot__count { display: none; }
+  #ov-map-time { display: flex; align-items: center; gap: 8px; }
+  #ov-map-time[hidden] { display: none; }
+  #ov-map-time .g-label { margin: 0; }
+  #ov-map-time .s-select { width: auto; }
+  .ov-map-plot { height: min(64vh, 640px); padding: 0 22px; }
+  .ov-map-table { margin: 14px auto 4px; border-collapse: collapse; color: var(--ink); font-size: 14px; }
+  .ov-map-table th, .ov-map-table td { padding: 6px 14px; border-bottom: 1px solid var(--line); text-align: right; }
+  .ov-map-table th:first-child { text-align: left; }
+  .ov-map-table tbody th { font-weight: 400; }
 
   /* ---- the plots of one cell of a map, in a pop-out (see openSpot and oceanval.viewer_point) ---- */
   /* as wide as its tiles need, or, for a plot, as large as the window leaves room for */
@@ -1733,10 +1783,10 @@
 <main class="wrap">
   <section id="view-home" hidden>
     <div class="choices is-four is-side">
-      <button type="button" class="choice" data-action="viewer" id="home-viewer">
+      <button type="button" class="choice" data-action="viewer_menu" id="home-viewer">
         <span class="choice__icon" data-icon="viewer"></span>
         <span class="choice__title">View simulation output</span>
-        <span class="choice__text">Interactively view netCDF files</span>
+        <span class="choice__text">Interactively view netCDF files or an existing validation</span>
       </button>
       <button type="button" class="choice" data-action="analyze_menu" id="home-analyze">
         <span class="choice__icon" data-icon="analyze"></span>
@@ -1890,6 +1940,42 @@
     </div>
   </section>
 
+  <section id="view-viewer-menu" hidden>
+    <div class="choices">
+      <button type="button" class="choice" data-action="viewer" id="menu-viewer">
+        <span class="choice__icon" data-icon="file"></span>
+        <span class="choice__title">netCDF files</span>
+        <span class="choice__text">Maps and plots of a simulation's output</span>
+      </button>
+      <button type="button" class="choice" data-action="matchups_menu" id="menu-matchups">
+        <span class="choice__icon" data-icon="validateexisting"></span>
+        <span class="choice__title">Existing validation</span>
+        <span class="choice__text">The model and the observations it was matched up with</span>
+      </button>
+    </div>
+  </section>
+
+  <section id="view-matchups-menu" hidden>
+    <div class="mu-where">
+      <label class="g-label" for="mu-data_dir">Where are the matchups located?</label>
+      <div class="path-field"><input class="s-input is-mono" id="mu-data_dir" list="mu-data_dir-folders" spellcheck="false" autocapitalize="off" autocomplete="oceanval-none"><button type="button" class="btn btn--ghost btn--field" data-browse="mu-data_dir">Browse…</button></div>
+      <datalist id="mu-data_dir-folders"></datalist>
+      <p class="g-help" id="mu-found" role="status"></p>
+    </div>
+    <div class="choices">
+      <button type="button" class="choice" data-kind="gridded" id="matchups-gridded" disabled>
+        <span class="choice__icon" data-icon="spot-section"></span>
+        <span class="choice__title">Gridded matchups</span>
+        <span class="choice__text"></span>
+      </button>
+      <button type="button" class="choice" data-kind="point" id="matchups-point" disabled>
+        <span class="choice__icon" data-icon="place"></span>
+        <span class="choice__title">Point matchups</span>
+        <span class="choice__text"></span>
+      </button>
+    </div>
+  </section>
+
   <section id="view-help" hidden>
     <div class="choices is-four">
       <button type="button" class="choice" data-action="bank" id="help-bank">
@@ -2000,7 +2086,7 @@
     </div>
     <div class="vw-panels" id="vw-panels" data-count="0">
       <button type="button" class="vw-add" id="vw-add" aria-label="Add a simulation" title="Add a simulation"><span class="vw-add__plus" aria-hidden="true">+</span><span class="vw-add__text">Add a simulation</span></button>
-      <article class="vw-panel card" id="vw-diff" aria-label="The difference" hidden>
+      <article class="vw-panel card is-difference" id="vw-diff" aria-label="The difference" hidden>
         <header class="vw-panel__head"><div class="vw-panel__name"><h2 class="vw-panel__title" data-diff="title"></h2></div>
           <label class="vw-diff__limit"><input class="s-input is-num" id="vw-diff-limit" aria-label="Largest difference the colours show" placeholder="Largest" inputmode="decimal" spellcheck="false" autocomplete="oceanval-none"></label>
         </header>
@@ -2019,6 +2105,99 @@
     <div class="vw-setup-pop card" id="vw-setup-pop" role="dialog" aria-label="Provide simulation info" hidden>
       <div class="vw-setup-pop__body" id="vw-setup-body"></div>
       <div class="vw-setup-pop__foot"><button type="button" class="btn btn--primary" id="vw-apply">View</button></div>
+    </div>
+  </section>
+  <!-- a gridded matchup of an existing validation: the maps of the model and the observations (see MatchupMaps) -->
+  <section id="view-matchup-maps" hidden>
+    <div class="vw-shared is-linked is-matchups" id="mg" data-view="difference">
+      <div class="vw-shared__side">
+        <aside class="vw-side card" aria-label="What to map">
+          <div class="vw-control">
+            <label><span class="g-label">Variable</span><select class="s-select" id="mg-variable"></select></label>
+            <label><span class="g-label">Observations</span><select class="s-select" id="mg-source"></select></label>
+            <p class="is-matchups__about" id="mg-about"></p>
+          </div>
+          <div class="vw-teal">
+            <div class="vw-control" id="mg-c-time" hidden>
+              <span class="g-label">Time</span>
+              <div class="vw-time-row">
+                <button type="button" class="vw-icon-btn" id="mg-prev" aria-label="Previous time" title="Previous time (left arrow)">&#8249;</button>
+                <input type="range" id="mg-step" aria-label="Time" min="0" max="0" value="0">
+                <button type="button" class="vw-icon-btn" id="mg-next" aria-label="Next time" title="Next time (right arrow)">&#8250;</button>
+              </div>
+              <div class="vw-when" id="mg-when" role="status"></div>
+            </div>
+            <div class="vw-control" id="mg-c-level" hidden>
+              <label><span class="g-label">Depth</span><select class="s-select" id="mg-level"></select></label>
+            </div>
+          </div>
+          <div class="vw-teal">
+            <div class="vw-control">
+              <label><span class="g-label">Colours</span><select class="s-select" id="mg-cmap"></select></label>
+            </div>
+            <div class="vw-control">
+              <span class="g-label">Colour scale</span>
+              <div class="vw-seg" id="mg-scales" role="group" aria-label="Colour scale"><button type="button" data-scale="all" aria-pressed="true" title="One scale for every time">All times</button><button type="button" data-scale="each" aria-pressed="false" title="A scale for each time">Each time</button><button type="button" data-scale="fixed" aria-pressed="false" title="A scale of your own">Fixed</button></div>
+              <div class="vw-minmax" id="mg-minmax" hidden>
+                <input class="s-input is-num" id="mg-vmin" aria-label="Minimum" inputmode="decimal" placeholder="Minimum" spellcheck="false" autocomplete="oceanval-none">
+                <input class="s-input is-num" id="mg-vmax" aria-label="Maximum" inputmode="decimal" placeholder="Maximum" spellcheck="false" autocomplete="oceanval-none">
+              </div>
+            </div>
+            <div class="vw-control" id="mg-c-limit">
+              <label><span class="g-label">Largest difference</span><input class="s-input is-num" id="mg-limit" placeholder="Largest" inputmode="decimal" spellcheck="false" autocomplete="oceanval-none"></label>
+            </div>
+            <div class="vw-ticks">
+              <label class="tick-label"><input type="checkbox" id="mg-log"> Logarithmic</label>
+              <label class="tick-label"><input type="checkbox" id="mg-coast" checked> Coastlines</label>
+            </div>
+          </div>
+        </aside>
+      </div>
+      <div class="is-matchups__maps">
+        <div class="vw-read">
+          <p id="mg-values"></p>
+          <p id="mg-notes" hidden></p>
+          <p class="vw-error" id="mg-error" role="alert" hidden></p>
+        </div>
+        <div class="vw-panels" id="mg-maps" data-maps="3"></div>
+      </div>
+    </div>
+  </section>
+  <template id="mg-map-tpl">
+    <article class="vw-panel card">
+      <header class="vw-panel__head"><div class="vw-panel__name"><h2 class="vw-panel__title" data-vw="title"></h2></div></header>
+      <section class="vw-stage card">
+        <div class="vw-plot" data-vw="plot-wrap">
+          <div class="vw-fig" data-vw="plot"></div>
+          <div class="vw-fig is-back" data-vw="plot-b"></div>
+          <div class="vw-empty" data-vw="plot-empty" hidden></div>
+          <div class="vw-busy" data-vw="plot-busy" hidden><div class="vw-busy__box"><span class="identify__spinner" aria-hidden="true"></span>Reading the data</div></div>
+        </div>
+      </section>
+    </article>
+  </template>
+
+  <!-- the point matchups of an existing validation (see MatchupPoints), on the report's map of them -->
+  <section id="view-matchup-points" hidden>
+    <div class="vw-shared is-linked is-matchups is-points ov-map-page" id="mp">
+      <div class="vw-shared__side">
+        <aside class="vw-side card" aria-label="What to map">
+          <div class="vw-control">
+            <label><span class="g-label">Variable</span><select class="s-select" id="mp-variable"></select></label>
+            <label><span class="g-label">Observations</span><select class="s-select" id="mp-source"></select></label>
+            <label id="mp-c-layer" hidden><span class="g-label">Depths</span><select class="s-select" id="mp-layer"></select></label>
+            <label class="is-points__month" id="ov-map-month" hidden><span class="g-label">Month</span><select class="s-select" id="ov-map-months"></select></label>
+            <p class="is-matchups__about" id="ov-map-about" aria-live="polite"></p>
+          </div>
+        </aside>
+      </div>
+      <section class="vw-stage card is-matchups__maps" aria-label="Map">
+        <p class="is-points__lede">Each point is coloured by the mean model bias (model minus observation). Click one for its values.</p>
+        <div class="ov-map-box" id="ov-map-box" tabindex="-1">
+          <div class="ov-map-figure" id="ov-map-figure"></div>
+          <div class="is-points__busy" id="ov-map-busy" role="status"><span class="identify__spinner" aria-hidden="true"></span><span id="ov-map-busy-text">Reading the matchups</span></div>
+        </div>
+      </section>
     </div>
   </section>
   <template id="vw-panel-tpl">
@@ -3642,6 +3821,25 @@
   <button type="button" class="spot__nav" id="spot-next" aria-label="Next plot" title="Next (&rarr;)" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
 </div>
 
+<!-- the values at a location of the map of point matchups, whose script fills it (data/matchup_map.js) -->
+<div class="picker" id="ov-map-dialog" role="dialog" aria-modal="true" aria-labelledby="ov-map-dialog-title" hidden>
+  <button type="button" class="spot__nav" id="ov-map-prev" aria-label="Previous time" title="Previous time (&larr;)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <div class="picker__card spot">
+    <div class="picker__head">
+      <div>
+        <h2 id="ov-map-dialog-title"></h2>
+        <p class="example-where" id="ov-map-dialog-when"></p>
+      </div>
+      <label id="ov-map-time"><span class="g-label">Time</span><select class="s-select" id="ov-map-times"></select></label>
+      <span class="spot__count" id="ov-map-count"></span>
+      <button type="button" class="server-trouble__close spot__close" id="ov-map-close" aria-label="Close" title="Close (Esc)"></button>
+    </div>
+    <div class="ov-map-plot" id="ov-map-plot"></div>
+    <div id="ov-map-measures"></div>
+  </div>
+  <button type="button" class="spot__nav" id="ov-map-next" aria-label="Next time" title="Next time (&rarr;)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+</div>
+
 <!-- a figure in a pop-out: an example of one of the report's figures (a tile's picture button), or the map of the regions (Map it) -->
 <div class="picker" id="figure-dialog" hidden>
   <div class="picker__card figure-card" role="dialog" aria-modal="true" aria-labelledby="figure-title">
@@ -3747,6 +3945,7 @@
     datastore: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13"/><path d="M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/></svg>',
     bank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 12 3l9 6z"/><path d="M6 12v6M10 12v6M14 12v6M18 12v6"/><path d="M4 18.5h16"/><path d="M2.5 21.5h19"/></svg>',
     viewer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+    place: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>',
     monitor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12h4l2.5-6.5 4.5 13 2.5-6.5h5.5"/></svg>',
     analyze: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>',
     climatology: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
@@ -3908,6 +4107,10 @@
       case "own_future": return `Save your ${(state.own.future || {}).kind || "own"} data for future use`;
       case "preparing": return "";  // the box in the middle of the page says it
       case "viewer": return "";  // the map has the room
+      case "viewer_menu": return "";
+      case "matchups_menu": return "";
+      case "matchup_maps": return "";
+      case "matchup_points": return "";
       case "units_table": return "";  // the page heads itself, top left
       case "output": return state.action === "matchup" && outputPage.number === 2 ? "Where do you want the matchups to be saved?"
         : "";
@@ -3980,7 +4183,7 @@
     const actions = [];
     backAction = null;
     let asked = null;
-    if (view === "start" || view === "analyze_menu" || view === "model_type") {
+    if (["start", "analyze_menu", "model_type", "viewer_menu", "matchups_menu", "matchup_maps", "matchup_points"].includes(view)) {
       // to the landing page, or the step before
       actions.push(backTo(() => post("api/back")));
     } else if (view === "help" || view === "bank" || view === "preferences" || view === "about" || view === "datastore") {
@@ -4317,7 +4520,7 @@
         requestAnimationFrame(async () => {
           this.fitQueued = false;
           if (this.figures[this.front].length) await this.fitAndSettle(this.front, this.figures[this.front][0]);
-          if (this.linkedMap) linked.placeBar();
+          if (this.group) this.group.placeBar();
         });
       });
       this.resizer.observe(this.$("plot-wrap"));
@@ -4326,6 +4529,11 @@
     // the figure shown, or null
     get view() {
       return this.figures[this.front][0] || null;
+    }
+
+    // the maps that this one moves with (see MovingMaps), or null
+    get group() {
+      return this.linkedMap ? linked : null;
     }
 
     // what is told of a figure as it is drawn, and once it is shown
@@ -4401,7 +4609,7 @@
       this.release(back);
       // drawn filling its box, out of sight until its frame is fitted
       this.$(back).classList.add("is-stretch", "is-back");
-      this.aspects[back] = (this.linkedMap && linked.aspect) || item.aspect || null;
+      this.aspects[back] = (this.group && this.group.aspect) || item.aspect || null;
       // embed_item gives a manager of the views it made: the figure is its root
       // given the box itself, not its id, so that a new panel of the same number is never drawn in; Bokeh finds
       // it after a pause of its own, by which time the panel may have gone, and then throws: nothing is drawn
@@ -4433,7 +4641,7 @@
         }
       }
       // a linked map is where the others are, whatever it was
-      if (next && next.model && this.linkedMap) linked.place(next.model);
+      if (next && next.model && this.group) this.group.place(next.model);
       if (next && next.model && next.model.on_event) this.wireMap(next.model, reply, key);
       this.figures[back] = views;
       this.$(back).classList.remove("is-back");
@@ -5573,7 +5781,7 @@
       };
       const number = ++this.clickNumber;
       const late = setTimeout(() => { this.$("plot-busy").hidden = false; }, 200);
-      const found = await askServer("api/viewer/point", asked);
+      const found = await askServer(this.pointPath, asked);
       clearTimeout(late);
       if (number !== this.clickNumber) return;
       this.$("plot-busy").hidden = true;
@@ -5583,9 +5791,137 @@
       openSpot(this, asked, found);
     }
 
+    // where what a click finds, and its plots, are asked for (see openSpot)
+    get pointPath() {
+      return "api/viewer/point";
+    }
+
     // the pop-out goes with what it is of
     leaveSpot() {
       if (spot.panel === this) closeSpot();
+    }
+  }
+
+  // ---- maps that are at one place, whichever of them is moved, with what each has where the pointer is ----
+  // Those there are now are boxes(), MapFigures of which this is the group. LinkedMaps are of several simulations, and
+  // MatchupMaps of a matchup's model and observations
+  class MovingMaps {
+    constructor(lines) {
+      // whether they move together now
+      this.on = false;
+      // where every map is ({x: [from, to], y: [from, to]}), where they start and the frame's height / width
+      this.range = null;
+      this.extent = null;
+      this.aspect = null;
+      this.quiet = false;
+      // the maps shown, as the server told of them, with the number it gave each ("drawn", by name), and the difference
+      this.reply = null;
+      // the lines the values and the difference's mean are told in, by id
+      this.lines = lines;
+      this.valuesBusy = false;
+      this.statsNumber = 0;
+    }
+
+    boxes() { return []; }
+    placeBar() {}
+    // whether the other maps have a cross where the pointer is on one
+    get crossed() { return true; }
+    // what the server is told, beside the place, of whose values these are
+    get which() { return {}; }
+
+    // ---- one place on every map ----
+    // where the maps start: the part they all have, or if there is none, everything; and the frame's height / width there
+    settleExtent(items, keep = false) {
+      const old = JSON.stringify(this.extent);
+      if (!items.length) { this.extent = this.aspect = this.range = null; return; }
+      const all = items.map((item) => item.extent), over = (at, pick) => pick(...all.map((one) => one[at]));
+      let [x0, x1, y0, y1] = [over(0, Math.max), over(1, Math.min), over(2, Math.max), over(3, Math.min)];
+      if (x0 >= x1 || y0 >= y1) [x0, x1, y0, y1] = [over(0, Math.min), over(1, Math.max), over(2, Math.min), over(3, Math.max)];
+      this.extent = { x: [x0, x1], y: [y0, y1] };
+      this.aspect = items.some((item) => !item.aspect) ? null : (y1 - y0) / ((x1 - x0) * Math.cos((Math.min(89, Math.max(-89, (y0 + y1) / 2)) * Math.PI) / 180));
+      // another part of the world is not where the maps were (keep: they are of the same place, though cut elsewhere)
+      if (!keep && JSON.stringify(this.extent) !== old) this.range = null;
+    }
+
+    // a figure's axes put where the maps are (the reset tool goes to where they start)
+    place(model) {
+      if (!this.extent) return;
+      const at = this.range || this.extent;
+      this.quiet = true;
+      for (const axis of ["x", "y"]) {
+        const range = model[`${axis}_range`], [start, end] = at[axis], [first, last] = this.extent[axis];
+        range.setv({ start, end, reset_start: first, reset_end: last });
+        range.have_updated_interactively = true;
+      }
+      this.quiet = false;
+    }
+
+    // a figure's moves are the others' moves, and where the pointer is on it is shown on them
+    follow(model) {
+      if (model._linked) return;
+      model._linked = true;
+      let queued = false;
+      const moved = () => {
+        if (this.quiet || queued) return;
+        queued = true;
+        requestAnimationFrame(() => {
+          queued = false;
+          if (!this.on || !this.boxes().some((box) => box.view && box.view.model === model)) return;
+          this.range = { x: [model.x_range.start, model.x_range.end], y: [model.y_range.start, model.y_range.end] };
+          for (const box of this.boxes()) if (box.view && box.view.model !== model) this.place(box.view.model);
+          this.askStats(300);
+        });
+      };
+      model.x_range.change.connect(moved);
+      model.y_range.change.connect(moved);
+      model.on_event("mousemove", (event) => this.point(model, event.x, event.y));
+      model.on_event("mouseleave", () => this.point(model, null, null));
+    }
+
+    point(model, x, y) {
+      const inside = (at, range) => at !== null && at >= Math.min(range.start, range.end) && at <= Math.max(range.start, range.end);
+      this.at = this.on && inside(x, model.x_range) && inside(y, model.y_range) ? { x, y } : null;
+      if (this.crossQueued) return;
+      this.crossQueued = true;
+      requestAnimationFrame(() => {
+        this.crossQueued = false;
+        for (const box of this.crossed ? this.boxes() : []) {
+          const other = box.view && box.view.model, source = other && other.document && other.document.get_model_by_name("vw-cross");
+          if (source) source.data = this.at && other !== model ? { x: [this.at.x], y: [this.at.y] } : { x: [], y: [] };
+        }
+        this.askValues();
+      });
+    }
+
+    // what every map has where the pointer is: one asking at a time, the last place always asked about
+    async askValues() {
+      if (this.valuesBusy) return;
+      const at = this.at, reply = this.reply;
+      if (!at || !reply) { $(this.lines.values).textContent = ""; return; }
+      this.valuesBusy = true;
+      const got = await askServer(this.paths.values, { ...this.which, x: at.x, y: at.y, drawn: JSON.stringify(reply.drawn) });
+      this.valuesBusy = false;
+      if (this.at !== at) { this.askValues(); return; }
+      if (!got.ok || this.reply !== reply) return;
+      $(this.lines.values).textContent = `${got.place}: ${this.named(got.values).map(([name, value]) => `${name} ${written(value)}`).join(", ")}${reply.units_text ? ` (${reply.units_text})` : ""}`;
+    }
+
+    // the mean difference and RMSD of the area shown
+    askStats(delay) {
+      // (a matchup has no line for them)
+      if (!this.lines.stats) return;
+      const number = ++this.statsNumber, line = $(this.lines.stats), reply = this.reply;
+      clearTimeout(this.statsTimer);
+      if (!this.wantsStats() || !reply || !reply.hasDifference) { line.textContent = ""; return; }
+      if (!this.waitsForStats()) line.replaceChildren(el("span", { class: "identify__spinner", "aria-hidden": "true" }), "Working out the mean difference");
+      this.statsTimer = setTimeout(async () => {
+        const at = this.range;
+        const got = await askServer(this.paths.stats, { ...this.statsAsked(reply), box: at ? JSON.stringify([Math.min(...at.x), Math.max(...at.x), Math.min(...at.y), Math.max(...at.y)]) : "" });
+        if (number !== this.statsNumber) return;
+        const units = reply.units_text ? ` ${reply.units_text}` : "";
+        line.textContent = !got.ok ? got.error : got.mean === null ? this.nowhere
+          : `In the area shown: mean difference ${signed(got.mean)}${units}, RMSD ${signed(got.rmsd).replace("+", "")}${units}`;
+      }, delay);
     }
   }
 
@@ -5612,9 +5948,9 @@
   const written = (value) => (value === null || value === undefined ? "no value" : String(+value.toPrecision(3)).replace("-", "−"));
   const signed = (value) => (value > 0 ? "+" : "") + value.toFixed(Math.abs(value) >= 1000 ? 0 : Math.abs(value) >= 0.1 || value === 0 ? 2 : Math.min(8, 2 - Math.floor(Math.log10(Math.abs(value))))).replace("-", "−");
 
-  class LinkedMaps {
+  class LinkedMaps extends MovingMaps {
     constructor() {
-      this.on = false;
+      super({ values: "vw-read-values", stats: "vw-read-stats" });
       // the panel whose column is shared (null: the maps are not linked)
       this.lead = null;
       this.view = "side";
@@ -5622,17 +5958,9 @@
       this.pair = [];
       // what the user said goes with the lead's variable or file type in another simulation: "number|lead's" -> name or id
       this.said = new Map();
-      // where every map is ({x: [from, to], y: [from, to]}), where they start and the frame's height / width
-      this.range = null;
-      this.extent = null;
-      this.aspect = null;
-      this.quiet = false;
-      this.reply = null;
       this.share = 0.5;
       this.limit = "";
       this.keptLimit = "";
-      this.valuesBusy = false;
-      this.statsNumber = 0;
       this.diff = new MapFigures($("vw-diff"), "vw-diff");
       this.diff.linkedMap = true;
       this.diff.mapKey = () => "difference";
@@ -6074,99 +6402,30 @@
       return this.view === "difference" ? [...this.shown(), this.diff] : this.shown();
     }
 
-    // ---- one place on every map ----
-    // where the maps start: the part they all have, or if there is none, everything; and the frame's height / width there
-    settleExtent(items) {
-      const old = JSON.stringify(this.extent);
-      if (!items.length) { this.extent = this.aspect = this.range = null; return; }
-      const all = items.map((item) => item.extent), over = (at, pick) => pick(...all.map((one) => one[at]));
-      let [x0, x1, y0, y1] = [over(0, Math.max), over(1, Math.min), over(2, Math.max), over(3, Math.min)];
-      if (x0 >= x1 || y0 >= y1) [x0, x1, y0, y1] = [over(0, Math.min), over(1, Math.max), over(2, Math.min), over(3, Math.max)];
-      this.extent = { x: [x0, x1], y: [y0, y1] };
-      this.aspect = items.some((item) => !item.aspect) ? null : (y1 - y0) / ((x1 - x0) * Math.cos((Math.min(89, Math.max(-89, (y0 + y1) / 2)) * Math.PI) / 180));
-      // another part of the world is not where the maps were
-      if (JSON.stringify(this.extent) !== old) this.range = null;
+    // what the server is asked of the values and the difference, and what each map is called
+    get paths() {
+      return { values: "api/viewer/linked/values", stats: "api/viewer/linked/stats" };
     }
 
-    // a figure's axes put where the maps are (the reset tool goes to where they start)
-    place(model) {
-      if (!this.extent) return;
-      const at = this.range || this.extent;
-      this.quiet = true;
-      for (const axis of ["x", "y"]) {
-        const range = model[`${axis}_range`], [start, end] = at[axis], [first, last] = this.extent[axis];
-        range.setv({ start, end, reset_start: first, reset_end: last });
-        range.have_updated_interactively = true;
-      }
-      this.quiet = false;
+    statsAsked(reply) {
+      return { maps: reply.asked, difference: JSON.stringify(this.pair) };
     }
 
-    // a figure's moves are the others' moves, and where the pointer is on it is shown on them
-    follow(model) {
-      if (model._linked) return;
-      model._linked = true;
-      let queued = false;
-      const moved = () => {
-        if (this.quiet || queued) return;
-        queued = true;
-        requestAnimationFrame(() => {
-          queued = false;
-          if (!this.on || !this.boxes().some((box) => box.view && box.view.model === model)) return;
-          this.range = { x: [model.x_range.start, model.x_range.end], y: [model.y_range.start, model.y_range.end] };
-          for (const box of this.boxes()) if (box.view && box.view.model !== model) this.place(box.view.model);
-          this.askStats(300);
-        });
-      };
-      model.x_range.change.connect(moved);
-      model.y_range.change.connect(moved);
-      model.on_event("mousemove", (event) => this.point(model, event.x, event.y));
-      model.on_event("mouseleave", () => this.point(model, null, null));
+    wantsStats() {
+      return this.view === "difference";
     }
 
-    point(model, x, y) {
-      const inside = (at, range) => at !== null && at >= Math.min(range.start, range.end) && at <= Math.max(range.start, range.end);
-      this.at = this.on && inside(x, model.x_range) && inside(y, model.y_range) ? { x, y } : null;
-      if (this.crossQueued) return;
-      this.crossQueued = true;
-      requestAnimationFrame(() => {
-        this.crossQueued = false;
-        for (const box of this.boxes()) {
-          const other = box.view && box.view.model, source = other && other.document && other.document.get_model_by_name("vw-cross");
-          if (source) source.data = this.at && other !== model ? { x: [this.at.x], y: [this.at.y] } : { x: [], y: [] };
-        }
-        this.askValues();
-      });
+    waitsForStats() {
+      return this.lead.playing;
     }
 
-    // what every map has where the pointer is: one asking at a time, the last place always asked about
-    async askValues() {
-      if (this.valuesBusy) return;
-      const at = this.at, reply = this.reply;
-      if (!at || !reply) { $("vw-read-values").textContent = ""; return; }
-      this.valuesBusy = true;
-      const got = await askServer("api/viewer/linked/values", { x: at.x, y: at.y, drawn: JSON.stringify(reply.drawn) });
-      this.valuesBusy = false;
-      if (this.at !== at) { this.askValues(); return; }
-      if (!got.ok || this.reply !== reply) return;
+    named(values) {
       const names = (key) => (key === "difference" ? "difference" : panels.has(Number(key)) ? this.title(panels.get(Number(key))) : "");
-      const order = [...this.shown().map((panel) => String(panel.number)), "difference"].filter((key) => key in got.values);
-      $("vw-read-values").textContent = `${got.place}: ${order.map((key) => `${names(key)} ${written(got.values[key])}`).join(", ")}${reply.units_text ? ` (${reply.units_text})` : ""}`;
+      return [...this.shown().map((panel) => String(panel.number)), "difference"].filter((key) => key in values).map((key) => [names(key), values[key]]);
     }
 
-    // the mean difference and RMSD of the area shown
-    askStats(delay) {
-      const number = ++this.statsNumber, line = $("vw-read-stats"), reply = this.reply;
-      clearTimeout(this.statsTimer);
-      if (this.view !== "difference" || !reply || !reply.hasDifference) { line.textContent = ""; return; }
-      if (!this.lead.playing) line.replaceChildren(el("span", { class: "identify__spinner", "aria-hidden": "true" }), "Working out the mean difference");
-      this.statsTimer = setTimeout(async () => {
-        const at = this.range;
-        const got = await askServer("api/viewer/linked/stats", { maps: reply.asked, difference: JSON.stringify(this.pair), box: at ? JSON.stringify([Math.min(...at.x), Math.max(...at.x), Math.min(...at.y), Math.max(...at.y)]) : "" });
-        if (number !== this.statsNumber) return;
-        const units = reply.units_text ? ` ${reply.units_text}` : "";
-        line.textContent = !got.ok ? got.error : got.mean === null ? "No cell with a value in both simulations has its centre in the area shown."
-          : `In the area shown: mean difference ${signed(got.mean)}${units}, RMSD ${signed(got.rmsd).replace("+", "")}${units}`;
-      }, delay);
+    get nowhere() {
+      return "No cell with a value in both simulations has its centre in the area shown.";
     }
 
     // ---- the bar of a swipe ----
@@ -6252,6 +6511,8 @@
     $("spot-where").textContent = found.place;
     $("spot-dialog").hidden = false;
     BEHIND.forEach((node) => { node.inert = true; });
+    // (what had the keyboard is behind it now, though it only loses it once the page is drawn)
+    focusSpot();
     if (found.plots.length === 1) showSpotPlot(found.plots[0].kind);
     else showSpotChoices();
   }
@@ -6260,7 +6521,7 @@
     if (!spot.panel) return;
     clearSpot();
     // what is still being read of the plot shown is not
-    if (spot.kind !== null) post("api/viewer/point/close", { viewer: spot.panel.number, page: pageId });
+    if (spot.kind !== null) post(`${spot.panel.pointPath}/close`, { viewer: spot.panel.number, page: pageId });
     spot.panel.clearMark();
     $("spot-dialog").hidden = true;
     BEHIND.forEach((node) => { node.inert = false; });
@@ -6309,7 +6570,7 @@
     numberSpotStep();
     if (spot.kind !== null) renderSpotTime();
     if (!found.pending || panel.streamOf(Number(asked.stream)).pending > 0) return;
-    const reply = await askServer("api/viewer/point", asked);
+    const reply = await askServer(panel.pointPath, asked);
     if (spot.found !== found || !reply.ok || !reply.found) return;
     // (the one shown is not taken away)
     if (spot.kind !== null && !reply.plots.some((plot) => plot.kind === spot.kind)) return;
@@ -6347,7 +6608,7 @@
   // back from a plot to the choice of plots: what is still being read of the one shown is not
   function otherSpotPlots() {
     clearSpot();
-    post("api/viewer/point/close", { viewer: spot.panel.number, page: pageId });
+    post(`${spot.panel.pointPath}/close`, { viewer: spot.panel.number, page: pageId });
     spot.kind = null;
     showSpotChoices();
   }
@@ -6427,7 +6688,7 @@
     showSpotReading({ total: 0 }, drawn());
     let seen = "";
     while (run === spot.run) {
-      const reply = await askServer("api/viewer/point/plot", {
+      const reply = await askServer(`${spot.panel.pointPath}/plot`, {
         ...asked, page: pageId, cell: JSON.stringify(spot.found.cell), kind: spot.kind, seen, ...spotLimits(),
         depths: spot.depths ? spot.depths.join(",") : "", colours: JSON.stringify(spot.colours),
       });
@@ -6715,8 +6976,480 @@
     for (const panel of panels.values()) panel.stopPlay();
   }
 
+  // ---- an existing validation (see oceanval.matchup_viewer) ----
+  // where it was made, and a tile for each kind of matchup there is in it
+  const existing = {
+    // what the server found there (null: it has not said yet), the number of the asking, and the wait for the typing to end
+    found: null, number: 0, timer: null,
+
+    enter() {
+      const { data_dir: folder } = state.matchup_viewer;
+      $("mu-data_dir").placeholder = state.cwd;
+      $("mu-data_dir").value = folder && folder !== state.cwd ? folder : "";
+      this.look(0);
+    },
+
+    look(delay) {
+      const number = ++this.number;
+      clearTimeout(this.timer);
+      this.found = null;
+      this.render();
+      this.timer = setTimeout(async () => {
+        const found = await askServer("api/matchups", { data_dir: $("mu-data_dir").value });
+        if (number !== this.number) return;
+        this.found = found;
+        this.render();
+      }, delay);
+    },
+
+    render() {
+      const found = this.found, there = found && found.status === "found" ? found.matchups : [];
+      $("mu-found").replaceChildren(...(!found
+        ? [el("span", { class: "group__line is-finding" }, el("span", { class: "identify__spinner", "aria-hidden": "true" }), "Looking for the matchups")]
+        : found.status === "found" ? [] : [line(found.error || "The matchups could not be read.", "warn")]));
+      for (const kind of ["gridded", "point"]) {
+        const names = [...new Set(there.filter((one) => one.kind === kind).map((one) => one.title))], tile = $(`matchups-${kind}`);
+        tile.disabled = !names.length;
+        tile.querySelector(".choice__text").textContent = names.length
+          ? names.slice(0, 6).join(", ") + (names.length > 6 ? ` and ${names.length - 6} more` : "")
+          : found && found.status === "found" ? `There are no ${kind} matchups here` : "";
+      }
+    },
+  };
+  $("mu-data_dir").addEventListener("input", () => existing.look(300));
+  document.querySelectorAll("#view-matchups-menu .choice").forEach((tile) => tile.addEventListener("click", async () => {
+    const reply = await post("api/matchup/view", { kind: tile.dataset.kind, data_dir: $("mu-data_dir").value });
+    // (what was there is not any more)
+    if (!reply.ok) existing.look(0);
+  }));
+
+  // a list of the side column: options, [[value, text]], with the one chosen
+  function fillChoice(id, options, chosen) {
+    $(id).replaceChildren(...options.map(([value, text]) => el("option", { value, text })));
+    $(id).value = chosen;
+  }
+
+  // The lists of variables, and of the sources of the one picked, among matchups. pick ({variable, source}) is changed if
+  // what it has is not there. Returns the matchups that it leaves
+  function matchupLists(prefix, matchups, pick) {
+    const variables = [...new Map(matchups.map((one) => [one.variable, one.title]))];
+    if (!variables.some(([variable]) => variable === pick.variable)) pick.variable = variables[0][0];
+    const mine = matchups.filter((one) => one.variable === pick.variable), sources = [...new Set(mine.map((one) => one.source))];
+    if (!sources.includes(pick.source)) pick.source = sources[0];
+    fillChoice(`${prefix}-variable`, variables, pick.variable);
+    fillChoice(`${prefix}-source`, sources.map((source) => [source, source]), pick.source);
+    return mine.filter((one) => one.source === pick.source);
+  }
+
+  // ---- a gridded matchup: its model and observations, side by side, and their difference ----
+  // one of the maps, of which all are at one place (see MovingMaps). A click on any of them is a click on the matchup
+  class MatchupMap extends MapFigures {
+    constructor(maps, name) {
+      super($("mg-map-tpl").content.firstElementChild.cloneNode(true), `mg-${name}`);
+      this.maps = maps;
+      this.name = this.root.dataset.map = name;
+    }
+
+    get group() { return this.maps; }
+
+    mapKey() { return this.maps.found ? this.maps.found.key : ""; }
+
+    wireMap(model) {
+      this.maps.follow(model);
+      model.on_event("tap", (event) => this.maps.clicked(model, event.x, event.y, this.name));
+      this.maps.showMark(model);
+    }
+
+    // no map, and why ("": nothing is said)
+    say(text) {
+      this.disposeFigures();
+      this.$("plot-empty").replaceChildren(el("div", { text }));
+      this.$("plot-empty").hidden = false;
+    }
+  }
+
+  class MatchupMaps extends MovingMaps {
+    constructor() {
+      super({ values: "mg-values" });
+      // the directory the matchups are of, what is picked, and each variable's colours, which are kept while others are looked at
+      this.folder = null;
+      // (with the limits of the pop-out's colours, of which no plot of a matchup has any)
+      this.pick = { variable: "", source: "", when: "", depth: "", coast: true, fixed: false, vmin: "", vmax: "" };
+      this.colours = new Map();
+      // the matchup shown, as the server opened it (null: none), its time and depth, and the limits it was asked for so far
+      this.found = null;
+      this.step = 0;
+      this.level = -1;
+      this.scales = new Map();
+      // the number of the last change, and of the change that is on the maps: they are asked for again until the two are one
+      this.number = 0;
+      this.drawnNumber = 0;
+      this.running = false;
+      this.openNumber = 0;
+      this.timer = null;
+      this.clickNumber = 0;
+      this.mark = null;
+      this.spotScales = new Map();
+      this.boxOf = Object.fromEntries(["model", "observation", "difference"].map((name) => [name, new MatchupMap(this, name)]));
+      this.boxOf.difference.root.classList.add("is-difference");
+      this.wire();
+    }
+
+    wire() {
+      fillChoice("mg-cmap", COLOUR_MAPS.map((name) => [name, name || "Automatic"]), "");
+      for (const key of ["variable", "source"]) {
+        $(`mg-${key}`).addEventListener("change", () => { this.pick[key] = $(`mg-${key}`).value; this.open(); });
+      }
+      $("mg-prev").addEventListener("click", () => this.setStep(this.step - 1));
+      $("mg-next").addEventListener("click", () => this.setStep(this.step + 1));
+      $("mg-step").addEventListener("input", () => this.setStep(Number($("mg-step").value), 120));
+      $("mg-level").addEventListener("change", () => { this.level = Number($("mg-level").value); this.render(); this.ask(); });
+      for (const button of $("mg-scales").children) button.addEventListener("click", () => this.setColours({ scale: button.dataset.scale }));
+      $("mg-cmap").addEventListener("change", () => this.setColours({ cmap: $("mg-cmap").value }));
+      $("mg-log").addEventListener("change", () => this.setColours({ log: $("mg-log").checked }));
+      $("mg-coast").addEventListener("change", () => { this.pick.coast = $("mg-coast").checked; this.ask(); });
+      for (const id of ["vmin", "vmax", "limit"]) $(`mg-${id}`).addEventListener("input", () => this.setColours({ [id]: $(`mg-${id}`).value.trim() }, 500));
+    }
+
+    // ---- the page ----
+    enter() {
+      // its boxes are on the page from the first time it is opened
+      if (!$("mg-maps").childElementCount) $("mg-maps").append(...Object.values(this.boxOf).map((box) => box.root));
+      const { data_dir: folder, gridded } = state.matchup_viewer;
+      if (this.folder !== folder) {
+        this.folder = folder;
+        Object.assign(this.pick, { variable: "", source: "", when: "", depth: "" });
+        this.colours.clear();
+      }
+      this.matchups = gridded;
+      this.on = true;
+      this.open();
+    }
+
+    leave() {
+      if (spot.panel === this) closeSpot();
+      this.on = false;
+      this.openNumber += 1;
+      this.clear();
+      this.extent = this.aspect = this.range = null;
+      this.found = null;
+    }
+
+    // nothing is on the maps, and nothing on its way to them is wanted
+    clear() {
+      clearTimeout(this.timer);
+      this.number += 1;
+      this.clickNumber += 1;
+      this.reply = this.mark = this.at = null;
+      this.scales.clear();
+      for (const box of Object.values(this.boxOf)) { box.disposeFigures(); box.$("plot-empty").hidden = true; }
+      for (const id of ["mg-values", "mg-notes", "mg-error"]) $(id).textContent = "";
+      $("mg-notes").hidden = $("mg-error").hidden = true;
+    }
+
+    // the matchup picked: at the time and depth of the one before it, if it has them
+    async open() {
+      const number = ++this.openNumber, [matchup] = matchupLists("mg", this.matchups, this.pick);
+      this.found = null;
+      this.clear();
+      this.render();
+      this.busy(true);
+      this.coming(true);
+      const found = await askServer("api/matchup/open", { key: matchup.key });
+      if (number !== this.openNumber) return;
+      this.busy(false);
+      if (!found.ok) { this.tell(found.error); this.coming(false); return; }
+      this.found = found;
+      this.step = Math.max(0, found.times.indexOf(this.pick.when));
+      this.level = (found.levels.find(({ text }) => text === this.pick.depth) || found.levels[0]).level;
+      if (!this.colours.has(this.pick.variable)) {
+        this.colours.set(this.pick.variable, { cmap: "", scale: "all", vmin: "", vmax: "", limit: "", log: found.log });
+      }
+      // (another matchup can be of another part of the world)
+      this.range = null;
+      this.render();
+      this.ask();
+    }
+
+    get colour() { return this.colours.get(this.pick.variable); }
+
+    // what is typed and cannot be a limit waits in its box, and the maps stay as they are
+    setColours(change, delay = 0) {
+      if (!this.found) return;
+      const before = JSON.stringify([this.colour, this.fixed()]);
+      Object.assign(this.colour, change);
+      this.render();
+      if (!this.bad().includes(true) && JSON.stringify([this.colour, this.fixed()]) !== before) this.ask(delay);
+    }
+
+    // which of the boxes of limits have what cannot be one: the least, the greatest and the largest difference
+    bad() {
+      const { scale, vmin, vmax, limit } = this.colour, low = Number(vmin), high = Number(vmax);
+      const crossed = vmin !== "" && vmax !== "" && low >= high;
+      return [
+        scale === "fixed" && vmin !== "" && (crossed || !Number.isFinite(low)), scale === "fixed" && vmax !== "" && (crossed || !Number.isFinite(high)),
+        limit !== "" && !(Number(limit) > 0),
+      ];
+    }
+
+    fixed() {
+      const { scale, vmin, vmax } = this.colour;
+      return scale === "fixed" ? [vmin, vmax] : ["", ""];
+    }
+
+    setStep(step, delay = 0) {
+      if (!this.found) return;
+      const to = Math.min(this.found.times.length - 1, Math.max(0, step));
+      if (to === this.step) return;
+      this.step = to;
+      this.render();
+      this.ask(delay);
+    }
+
+    arrowKey(event) {
+      const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+      if (!by || spot.panel || !this.found || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.target.matches && event.target.matches("input:not([type=range]), select, textarea")) return;
+      event.preventDefault();
+      this.setStep(this.step + by);
+    }
+
+    depthText() { return this.found.levels.find(({ level }) => level === this.level).text; }
+
+    render() {
+      const found = this.found;
+      $("mg-coast").checked = this.pick.coast;
+      for (const [name, text] of [["model", "Model"], ["observation", `Observations (${this.pick.source})`], ["difference", "Model minus observations"]]) this.boxOf[name].$("title").textContent = text;
+      // (with the time and depth, where there is only one, and so no choice of them that says it)
+      const only = found ? [found.times.length < 2 && found.times[0], found.levels.length < 2 && found.levels[0].text !== "Surface" && found.levels[0].text] : [];
+      $("mg-about").textContent = found ? [found.about, ...only.filter(Boolean).map((text) => `${text}.`)].filter(Boolean).join(" ") : "";
+      $("mg-c-time").hidden = !found || found.times.length < 2;
+      $("mg-c-level").hidden = !found || found.levels.length < 2;
+      if (!found) return;
+      Object.assign($("mg-step"), { max: String(found.times.length - 1), value: String(this.step) });
+      $("mg-when").textContent = this.pick.when = found.times[this.step];
+      $("mg-prev").disabled = this.step === 0;
+      $("mg-next").disabled = this.step === found.times.length - 1;
+      this.pick.depth = this.depthText();
+      fillChoice("mg-level", found.levels.map(({ level, text }) => [String(level), text]), String(this.level));
+      const { cmap, scale, log } = this.colour, bad = this.bad();
+      $("mg-cmap").value = cmap;
+      $("mg-log").checked = log;
+      for (const button of $("mg-scales").children) button.setAttribute("aria-pressed", String(button.dataset.scale === scale));
+      $("mg-minmax").hidden = scale !== "fixed";
+      const [low, high] = (this.reply && this.reply.clim) || [], largest = this.reply && this.reply.largest;
+      [["vmin", "Minimum", low], ["vmax", "Maximum", high], ["limit", "Largest", largest]].forEach(([id, name, now], at) => {
+        const box = $(`mg-${id}`);
+        if (document.activeElement !== box) box.value = this.colour[id];
+        box.classList.toggle("is-invalid", bad[at]);
+        // a blank box says what the limit is without one
+        box.placeholder = now === undefined || now === null ? name : `${name} (${+now.toPrecision(3)})`;
+      });
+    }
+
+    // ---- the maps ----
+    boxes() { return Object.values(this.boxOf); }
+
+    busy(on) { for (const box of Object.values(this.boxOf)) box.$("plot-busy").hidden = !on; }
+
+    // whether maps are on their way, for a screen reader
+    coming(on) { $("mg-maps").setAttribute("aria-busy", String(on)); }
+
+    tell(error) {
+      $("mg-error").textContent = error || "";
+      $("mg-error").hidden = !error;
+    }
+
+    // the maps as they now are to be. One asking at a time: what changes meanwhile is asked for after it
+    ask(delay = 0) {
+      this.number += 1;
+      this.coming(true);
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.run(), delay);
+    }
+
+    async run() {
+      if (this.running) return;
+      this.running = true;
+      const late = setTimeout(() => this.busy(true), 200);
+      try {
+        while (this.on && this.found && this.drawnNumber !== this.number) {
+          const number = this.number;
+          let reply = await this.read();
+          if (number !== this.number) continue;
+          if (reply.ok) {
+            try { await this.draw(reply); } catch (error) { reply = { ok: false, error: `The maps could not be drawn: ${error.message}` }; }
+          }
+          this.drawnNumber = number;
+          if (number !== this.number) continue;
+          this.tell(reply.ok ? "" : reply.error);
+          if (!reply.ok) { this.reply = null; for (const box of this.boxes()) box.say(""); }
+        }
+      } finally {
+        clearTimeout(late);
+        this.running = false;
+        // (another matchup is being opened)
+        if (this.found) { this.busy(false); this.coming(false); }
+      }
+    }
+
+    // what the server gives of the time, depth and colours picked, with what it is of
+    async read() {
+      const { key } = this.found, { cmap, log, limit, scale } = this.colour, { step, level } = this;
+      const about = { step, key };
+      let limits = {};
+      // (the scale of each time is made by the server, with its maps)
+      if (scale !== "each") {
+        const kept = JSON.stringify([key, level, log]);
+        if (!this.scales.has(kept)) {
+          const got = await askServer("api/matchup/limits", { key, level, log: log ? "1" : "" });
+          if (!got.ok) return got;
+          this.scales.set(kept, got);
+        }
+        limits = this.scales.get(kept);
+      }
+      const [vmin, vmax] = this.fixed().map((text, end) => (text !== "" ? text : [limits.vmin, limits.vmax][end] ?? "")), top = limit || limits.dmax;
+      const reply = await askServer("api/matchup/maps", {
+        key, step, level, cmap, log: log ? "1" : "", coast: this.pick.coast ? "1" : "", vmin, vmax,
+        difference: "1", dmin: top ? String(-top) : "", dmax: top || "",
+      });
+      return { ...reply, ...about };
+    }
+
+    async draw(reply) {
+      const got = (name) => (name === "difference" ? reply.difference : reply.maps[name]) || {};
+      const same = this.reply && this.reply.key === reply.key;
+      this.reply = null;
+      this.settleExtent(Object.values(reply.maps).filter((map) => map.ok && map.item.axes === "lonlat").map((map) => map.item), same);
+      const drawn = {}, jobs = [];
+      for (const box of this.boxes()) {
+        const map = got(box.name);
+        if (!map.ok) { box.say(map.error || "There is no map."); continue; }
+        drawn[box.name] = map.drawn;
+        jobs.push(box.draw(map).then(() => { box.$("plot-empty").hidden = true; }));
+      }
+      await Promise.all(jobs);
+      if (!this.on || !this.found || this.found.key !== reply.key) return;
+      this.reply = {
+        key: reply.key, step: reply.step, drawn, units_text: reply.units_text, clim: reply.clim,
+        largest: "difference" in drawn ? got("difference").clim[1] : null, asked: { key: reply.key, step: reply.step, level: this.level },
+      };
+      const notes = [...reply.notes, got("difference").note].filter(Boolean);
+      $("mg-notes").textContent = notes.join(" ");
+      $("mg-notes").hidden = !notes.length;
+      this.render();
+    }
+
+    get crossed() { return false; }
+    get which() { return { key: this.reply.key }; }
+    get paths() { return { values: "api/matchup/values" }; }
+    named(values) {
+      return [["model", "model"], ["observation", "observations"], ["difference", "difference"]].filter(([name]) => name in values).map(([name, text]) => [text, values[name]]);
+    }
+
+    // ---- a click ----
+    showMark(model) {
+      const source = model.document && model.document.get_model_by_name("vw-mark");
+      if (source) source.data = this.mark ? { x: [this.mark[0]], y: [this.mark[1]] } : { x: [], y: [] };
+    }
+
+    clearMark(mark = null) {
+      this.mark = mark;
+      for (const box of Object.values(this.boxOf)) if (box.view) this.showMark(box.view.model);
+    }
+
+    // of: the map clicked. That of the difference has the bias over time, the others the plots of both
+    async clicked(model, x, y, of) {
+      const inside = (at, range) => at >= Math.min(range.start, range.end) && at <= Math.max(range.start, range.end);
+      const reply = this.reply;
+      if (!reply || spot.panel || !inside(x, model.x_range) || !inside(y, model.y_range)) return;
+      const number = ++this.clickNumber, asked = {
+        ...reply.asked, when: this.found.times[reply.step], x, y, drawn: reply.drawn.model ?? "", log: this.colour.log ? "1" : "", of,
+      };
+      const late = setTimeout(() => this.busy(true), 200);
+      const found = await askServer(this.pointPath, asked);
+      clearTimeout(late);
+      if (number !== this.clickNumber) return;
+      if (!this.running) this.busy(false);
+      if (!found.ok || !found.found) { toast(found.ok ? found.text : found.error); return; }
+      this.clearMark(found.mark);
+      openSpot(this, asked, found);
+    }
+
+    // what the pop-out asks of the maps clicked (see openSpot): the times there are to move to are all of the matchup's
+    get pointPath() { return "api/matchup/point"; }
+    streamOf() { return { times: this.found.times, steps: this.found.times.length, has_times: false, pending: 0 }; }
+    windowOf() { return { lo: 0, hi: this.found.times.length - 1 }; }
+  }
+  const matchupMaps = new MatchupMaps();
+
+  // ---- the point matchups, on the report's map of them ----
+  // The report's script (data/matchup_map.js) draws the map and its pop-out, from data the server writes as one is picked
+  let pointMapLoading = null;
+  async function ensurePointMap() {
+    const script = (name) => new Promise((resolve, reject) => {
+      const made = el("script", { src: `${name}?${query({})}` });
+      made.addEventListener("load", resolve);
+      made.addEventListener("error", () => { made.remove(); reject(new Error(name)); });
+      document.head.append(made);
+    });
+    if (!(await ensureBokeh())) return false;
+    if (!pointMapLoading) {
+      pointMapLoading = script("bokeh-gl.min.js").then(() => script("matchup_map.js")).then(() => {
+        window.OceanValMap.setup({
+          source: (name) => `api/matchup/points/file?${query({ name: `${name}.js` })}`, clear: 48, ring: false,
+          problem: () => "The data of this map could not be read.",
+          opened: () => { BEHIND.forEach((node) => { node.inert = true; }); }, closed: () => { BEHIND.forEach((node) => { node.inert = false; }); },
+        });
+        return true;
+      }).catch(() => { pointMapLoading = null; return false; });
+    }
+    return pointMapLoading;
+  }
+
+  const matchupPoints = {
+    folder: null, matchups: [], pick: { variable: "", source: "", layer: "" }, month: undefined, number: 0,
+
+    enter() {
+      const { data_dir: folder, point } = state.matchup_viewer;
+      if (this.folder !== folder) Object.assign(this, { folder, month: undefined, pick: { variable: "", source: "", layer: "" } });
+      this.matchups = point;
+      this.show();
+    },
+
+    leave() {
+      this.number += 1;
+      if (window.OceanValMap) window.OceanValMap.leave();
+    },
+
+    say(text, problem = false) {
+      $("ov-map-busy").hidden = !text;
+      $("ov-map-busy").classList.toggle("is-problem", problem);
+      $("ov-map-busy-text").textContent = text || "";
+    },
+
+    async show() {
+      const number = ++this.number, there = matchupLists("mp", this.matchups, this.pick);
+      if (!there.some((one) => one.layer === this.pick.layer)) this.pick.layer = there[0].layer;
+      fillChoice("mp-layer", there.map(({ layer }) => [layer, LAYERS[layer] ? LAYERS[layer][0].toUpperCase() + LAYERS[layer].slice(1) : layer]), this.pick.layer);
+      $("mp-c-layer").hidden = there.length < 2;
+      this.say("Reading the matchups");
+      const [ready, reply] = await Promise.all([
+        ensurePointMap(), askServer("api/matchup/points", { key: there.find((one) => one.layer === this.pick.layer).key }),
+      ]);
+      if (number !== this.number) return;
+      if (!ready || !reply.ok) { this.say(ready ? reply.error : "Bokeh could not be loaded, so nothing can be drawn.", true); return; }
+      window.OceanValMap.pick(reply.id, this.month);
+    },
+  };
+  for (const key of ["variable", "source", "layer"]) {
+    $(`mp-${key}`).addEventListener("change", () => { matchupPoints.pick[key] = $(`mp-${key}`).value; matchupPoints.show(); });
+  }
+  $("ov-map-months").addEventListener("change", () => { matchupPoints.month = $("ov-map-months").value; });
+
   // the arrow keys go to the panel last used
   document.addEventListener("keydown", (event) => {
+    if (matchupMaps.on) { matchupMaps.arrowKey(event); return; }
     const panel = linked.lead || panels.get(activePanel);
     if (panel) panel.arrowKey(event);
   });
@@ -6781,12 +7514,15 @@
     register_kind: "view-register-kind", register_point: "view-register-point", register_gridded: "view-register-gridded",
     units_table: "view-units-table", output: "view-output", point_time_res: "view-point-time-res",
     preparing: "view-run", running: "view-run", finished: "view-run",
-    viewer: "view-viewer",
+    viewer: "view-viewer", viewer_menu: "view-viewer-menu", matchups_menu: "view-matchups-menu",
+    matchup_maps: "view-matchup-maps", matchup_points: "view-matchup-points",
     script_saved: "view-script-saved" };
   let shownView = null;
 
   function enterView(view) {
     if (shownView === "viewer" && view !== "viewer") disposePanels();
+    if (shownView === "matchup_maps") matchupMaps.leave();
+    if (shownView === "matchup_points") matchupPoints.leave();
     for (const id of new Set(Object.values(VIEWS))) $(id).hidden = id !== VIEWS[view];
     for (const question of domainMasks) if (view !== question.view) question.release();
     if (view !== "simcompare_grids") releaseScMaps();
@@ -6810,6 +7546,14 @@
       // no tile is focused on startup: focusing one drew its highlight
     } else if (view === "analyze_menu") {
       $("menu-analyze").focus();
+    } else if (view === "viewer_menu") {
+      $("menu-viewer").focus();
+    } else if (view === "matchups_menu") {
+      existing.enter();
+    } else if (view === "matchup_maps") {
+      matchupMaps.enter();
+    } else if (view === "matchup_points") {
+      matchupPoints.enter();
     } else if (view === "model_type") {
       // the answer given before, as it is reached again
       for (const id of ["model-physics", "model-bgc"]) {
@@ -6903,7 +7647,7 @@
     }
     shownView = view;
     // the viewer has the whole width of the window
-    document.body.classList.toggle("is-viewer", view === "viewer");
+    document.body.classList.toggle("is-viewer", ["viewer", "matchup_maps", "matchup_points"].includes(view));
     if (view !== "viewer") stopAllPlay();
     $("toast").hidden = true;
     // what was said as the step was left, for the step it led to
@@ -7016,7 +7760,7 @@
   }
 
   // ---- 1: choosing what to do ----
-  document.querySelectorAll("#view-start .choice, #view-home .choice, #view-help .choice, #view-analyze-menu .choice").forEach((choice) => {
+  document.querySelectorAll("#view-start .choice, #view-home .choice, #view-help .choice, #view-analyze-menu .choice, #view-viewer-menu .choice").forEach((choice) => {
     choice.addEventListener("click", () => post("api/choose", { action: choice.dataset.action }));
   });
   // the type of model: physics-only, or coupled with biogeochemistry (see oceanval.model_types)
@@ -13253,6 +13997,12 @@
         : ["The matchups will be saved in oceanval_matchups, inside it.", ""],
     },
     "v-data_dir": {
+      title: "Choose the directory the matchups were made in",
+      describe: (listing) => listing.has_matchups
+        ? ["oceanval_matchups is here.", "ok"]
+        : ["No oceanval_matchups here.", "warn"],
+    },
+    "mu-data_dir": {
       title: "Choose the directory the matchups were made in",
       describe: (listing) => listing.has_matchups
         ? ["oceanval_matchups is here.", "ok"]

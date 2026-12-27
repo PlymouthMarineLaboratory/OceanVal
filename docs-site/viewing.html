@@ -93,11 +93,12 @@
       <li><a href="#viewer">The viewer</a></li>
       <li><a href="#map">The map</a></li>
       <li><a href="#location">Plots of a location</a></li>
+      <li><a href="#validation">An existing validation</a></li>
     </ul>
   </aside>
 
   <div class="docs-content">
-    <p><strong>View simulation output</strong> lets you look at what a simulation&rsquo;s netCDF files hold, and map any variable in them at the time, depth and years you choose. Run <code>oceanval</code> in a terminal and choose <strong>View simulation output</strong>. You can look at up to four simulations side by side, each in a panel of its own. Nothing is written but a record of the files&rsquo; times, and only what is on show is ever read from the files (for a map, one time step at one depth of one file; for a location you click, its grid cell alone), so output of many GB stays quick to look at.</p>
+    <p><strong>View simulation output</strong> lets you look at what a simulation&rsquo;s netCDF files hold, and map any variable in them at the time, depth and years you choose. Run <code>oceanval</code> in a terminal, choose <strong>View simulation output</strong> and then <strong>netCDF files</strong>. (The other choice, <strong>Existing validation</strong>, shows the model beside the observations it was matched with: see <a href="#validation">below</a>.) You can look at up to four simulations side by side, each in a panel of its own. Nothing is written but a record of the files&rsquo; times, and only what is on show is ever read from the files (for a map, one time step at one depth of one file; for a location you click, its grid cell alone), so output of many GB stays quick to look at.</p>
 
     <div class="code-card hero-video-card">
       <div class="code-card__bar">
@@ -123,7 +124,7 @@
     </ol>
 
     <h2 id="panels">Up to four simulations</h2>
-    <p>Press the <strong>+</strong> beside the panel to split the window in two, with a second panel whose <strong>Provide simulation info</strong> box opens in it straight away. The <strong>+</strong> waits until that panel has its simulation. Below two panels a <strong>+</strong> bar adds a third and a fourth, which makes a grid of two by two. Each panel is independent, with its own variable, time, years and colours, until you <a href="#linked">move the maps together</a>. The &times; at the top of the second, third and fourth panels closes them and lets go of their files. One or two panels fill the height of the window. <strong>Back</strong> (at the top of the page) returns to the first page and lets go of every panel, keeping what you had typed for when you come back.</p>
+    <p>Press the <strong>+</strong> beside the panel to split the window in two, with a second panel whose <strong>Provide simulation info</strong> box opens in it straight away. The <strong>+</strong> waits until that panel has its simulation. Below two panels a <strong>+</strong> bar adds a third and a fourth, which makes a grid of two by two. Each panel is independent, with its own variable, time, years and colours, until you <a href="#linked">move the maps together</a>. The &times; at the top of the second, third and fourth panels closes them and lets go of their files. One or two panels fill the height of the window. <strong>Back</strong> (at the top of the page) returns to the page before and lets go of every panel, keeping what you had typed for when you come back.</p>
     <p>Drag the thin divider between a panel&rsquo;s variable list and its map to make the list narrower (down to a thin strip) or wider, so the map is as big as you want; double-click it to reset. The panel remembers its width.</p>
     <p>The <strong>Open in another tab</strong> button beside a simulation&rsquo;s name opens it alone in a new browser tab, which is handy for a second screen. The two tabs mirror each other: a variable, years, time, depth or colour chosen in either appears in the other, and Play and Pause go to both. Each tab keeps its own zoom. If you press Back in the first tab, the new one says the simulation was closed.</p>
 
@@ -168,6 +169,17 @@
     <p>If only one of them is possible it opens straight away, and if the location has a single value the pop-out gives it. The round arrows either side of a plot, or the left and right arrow keys, go to the plots before and after it, and the <strong>&times;</strong> goes back to the choice of them (press it again to close the pop-out, or press Escape to close it straight away).</p>
     <p>The first three plots start at the depth shown on the map, and their <strong>Depth</strong> drop-down has every depth with data there. The depth profile starts at the time shown on the map, and the <strong>&lsaquo;</strong> and <strong>&rsaquo;</strong> buttons beside its date go to the times before and after it. Neither moves the map. A click where there is no data, such as on land, only says so. The plots are of the years you chose, and follow the map&rsquo;s variables, missing values, colours and logarithmic scale. The two heatmaps have a <strong>Scale</strong> of their own in the pop-out, to fix the limits of the colours, which never changes the map&rsquo;s.</p>
     <p>Where the output is in many files they are read in the order of their names, so the first should be the earliest. The plot is drawn from what has been read so far, with a circle beside it that fills up as the rest comes in, and closing the pop-out stops the reading.</p>
+
+    <h2 id="validation">An existing validation</h2>
+    <p>Once a simulation has been matched up with observations, choose <strong>View simulation output</strong> and then <strong>Existing validation</strong> to look at the two together. Give the directory the matchups are in (the one with <code>oceanval_matchups</code> in it; it starts as the directory OceanVal was opened in), and choose <strong>Gridded matchups</strong> or <strong>Point matchups</strong>. Each names the variables there are. The maps are drawn from the matchups as you look at them, so no report has to be built and nothing is added to one.</p>
+    <h3>Gridded matchups</h3>
+    <p>Three maps are shown: the model and the observations, on one colour scale, and the model minus the observations. Choose the <strong>variable</strong> and the <strong>observations</strong> on the left, and step through the <strong>times</strong> (with the slider, the arrow buttons or the arrow keys) and, where the matchup is through the water column, the <strong>depths</strong>. Zoom or drag one map and the others follow. Point at a place on any of them and the values there are written above.</p>
+    <ul>
+      <li><strong>Colour scale</strong> is the same for all times to start with, so months can be compared. It can follow each time instead, or be fixed between limits you give. The scale starts logarithmic for variables such as chlorophyll.</li>
+      <li><strong>Click the model or observations map</strong> to plot the model and the observations at that grid cell together: the time series, the seasonal cycle, the depth profile at a time and the mean depth profile, whichever the matchup has the data for. Click the model minus observations map for a time series of the bias (model minus observations), by month for a climatology.</li>
+    </ul>
+    <h3>Point matchups</h3>
+    <p>Each location is coloured by the mean model bias (model minus observation). Choose the variable, the observations and the month on the left, and whether to look at the surface, near the bottom or the whole water column if there are matchups of more than one. Click a location for its values: a profile for each time it was sampled, or a time series. This is the map a validation report has on its <strong>Map of point matchups</strong> page.</p>
 
     <p>To look at a simulation&rsquo;s climatologies and time series, see <a href="analyzing.html">Analyzing simulations</a>.</p>
   </div>

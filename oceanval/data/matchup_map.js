@@ -18,6 +18,19 @@ window.OceanValMap = (function () {
 
   function $(id) { return document.getElementById(id); }
 
+  // Where a data file is, what is said if it cannot be read, what the window shows under the map (in pixels), and what is
+  // told of the pop-out opening and closing. These are the report's; the OceanVal window, which has the map in a page of
+  // its own (oceanval_app.html), gives others with setup
+  var settings = {
+    // whether the location clicked has a ring round it
+    ring: true,
+    source: function (name) { return folder() + "/" + name + ".js"; },
+    problem: function () { return "The data of this map could not be read. The folder " + folder() + " must be beside this page."; },
+    clear: 110, opened: function () {}, closed: function () {},
+  };
+  function folder() { return document.querySelector(".ov-map-page").dataset.folder; }
+  function setup(given) { Object.assign(settings, given); }
+
   // ---- reading the data ----
 
   function unpack(text, Type) {
@@ -29,7 +42,7 @@ window.OceanValMap = (function () {
     if (!loading[name]) {
       loading[name] = new Promise(function (resolve, reject) {
         var script = document.createElement("script");
-        script.src = document.querySelector(".ov-map-page").dataset.folder + "/" + name + ".js";
+        script.src = settings.source(name);
         script.onload = resolve;
         script.onerror = function () { delete loading[name]; script.remove(); reject(new Error(name)); };
         document.head.appendChild(script);
@@ -127,8 +140,7 @@ window.OceanValMap = (function () {
   }
 
   function problem() {
-    busy("The data of this map could not be read. The folder " + document.querySelector(".ov-map-page").dataset.folder
-      + " must be beside this page.");
+    busy(settings.problem());
     $("ov-map-busy").classList.add("is-problem");
   }
 
@@ -193,14 +205,16 @@ window.OceanValMap = (function () {
   }
 
   // The map's box is as tall as its distances need, but never more than the window shows with the report's
-  // wordmark clear of it under it (CLEAR). BESIDE and BELOW are what the axes, the colour bar and the tools take of it.
-  var BESIDE = 170, BELOW = 40, CLEAR = 110;
+  // wordmark clear of it under it (settings.clear). BESIDE and BELOW are what the axes, the colour bar and the tools take
+  // of it.
+  var BESIDE = 170, BELOW = 40;
   function size(data) {
-    var box = $("ov-map-figure"), room = window.innerHeight - box.getBoundingClientRect().top - window.scrollY - CLEAR;
+    var box = $("ov-map-figure"), room = window.innerHeight - box.getBoundingClientRect().top - window.scrollY - settings.clear;
     box.style.height = Math.round(Math.max(300, Math.min((box.clientWidth - BESIDE) * data.aspect + BELOW, room))) + "px";
   }
 
-  async function pick(id) {
+  // show a matchup, in the month last looked at, or the one given if there are matchups in it
+  async function pick(id, month) {
     var turn = ++asked;
     document.querySelectorAll(".ov-map-pick").forEach(function (button) {
       button.setAttribute("aria-pressed", String(button.dataset.id === id));
@@ -217,6 +231,7 @@ window.OceanValMap = (function () {
     release(map);
     map = null;
     shown = id;
+    if (month !== undefined && data.views[month]) months[id] = month;
     if (!months[id]) months[id] = ALL;
     monthList(id);
     var box = $("ov-map-figure");
@@ -284,7 +299,7 @@ window.OceanValMap = (function () {
     var id = shown, month = months[id], data = indexes[id], seen = view(), location = seen.location[i], turn = asked;
     // one depth and one time: there is nothing to plot
     if (seen.kind[i] === VALUE) return;
-    model(map, "mm-picked").data = { lon: [data.lon[location]], lat: [data.lat[location]] };
+    if (settings.ring) model(map, "mm-picked").data = { lon: [data.lon[location]], lat: [data.lat[location]] };
     var name = id + "_" + String(data.file[location]).padStart(4, "0");
     if (!files[id + "_" + data.file[location]]) {
       busy("Reading its values");
@@ -344,6 +359,7 @@ window.OceanValMap = (function () {
       dialog.hidden = false;
       // the page behind stays still
       document.body.classList.add("ov-dialog-open");
+      settings.opened();
       $("ov-map-close").focus();
     }
     var kind = id + (profile ? " profile" : " series");
@@ -421,8 +437,22 @@ window.OceanValMap = (function () {
     if ($("ov-map-dialog").hidden) return;
     $("ov-map-dialog").hidden = true;
     document.body.classList.remove("ov-dialog-open");
+    settings.closed();
     open = null;
     (before && before !== document.body && document.contains(before) ? before : $("ov-map-box")).focus({ preventScroll: true });
+  }
+
+  // let go of the map and of everything read, as its page is left
+  function leave() {
+    asked += 1;
+    shut();
+    release(map);
+    if (plot) release(plot.views);
+    map = plot = shown = null;
+    indexes = {}; files = {}; loading = {}; months = {};
+    $("ov-map-figure").replaceChildren();
+    $("ov-map-plot").replaceChildren();
+    $("ov-map-about").textContent = "";
   }
 
   function start() {
@@ -459,6 +489,7 @@ window.OceanValMap = (function () {
 
   return {
     index: index, rows: rows, about: about, row: row, tick: tick, monthOf: monthOf, tapped: tapped, number: number,
+    setup: setup, pick: pick, leave: leave,
     // for the tests: where a location of the month looked at is on the screen, and what is drawn in the pop-out
     where: function (i) {
       var figure = map[0].model, source = model(map, "mm-locations").data, box = $("ov-map-figure").getBoundingClientRect();

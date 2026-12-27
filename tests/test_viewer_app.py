@@ -64,10 +64,17 @@ def _guessed(app, seconds=60, **asked):
         time.sleep(0.02)
 
 
+def open_viewer(app):
+    """The netCDF files tile, on the page that View simulation output's opens."""
+    if app.view == "home":
+        assert post(app, "/api/choose", {"action": "viewer_menu"}) == (200, {"ok": True})
+    return post(app, "/api/choose", {"action": "viewer"})
+
+
 def _view(app, simulation, panel=1, **changes):
     """Opens the viewer if it is not open, and gives a panel its simulation."""
     if app.view != "viewer":
-        assert post(app, "/api/choose", {"action": "viewer"}) == (200, {"ok": True})
+        assert open_viewer(app) == (200, {"ok": True})
     while panel not in app.viewers:
         assert post(app, "/api/viewer/add") == (200, {"ok": True})
     assert post(app, "/api/setup", {"form": dict(_form(simulation, **changes), viewer=panel)}) == (200, {"ok": True})
@@ -87,12 +94,12 @@ def _limits(app, **params):
 def test_the_tile_is_first_on_the_landing_page(app):
     page = get(app, "/")[1]
     assert 'class="choices is-four"' in page
-    assert page.index('data-action="viewer"') < page.index('data-action="analyze_menu"') < page.index('data-action="validate_menu"') < page.index('data-action="help"')
+    assert page.index('data-action="viewer_menu"') < page.index('data-action="analyze_menu"') < page.index('data-action="validate_menu"') < page.index('data-action="help"')
     assert "View simulation output" in page and "Interactively view netCDF files" in page
 
 
 def test_the_tile_goes_to_the_viewer_with_one_panel_and_back(app, simulation):
-    assert post(app, "/api/choose", {"action": "viewer"}) == (200, {"ok": True})
+    assert open_viewer(app) == (200, {"ok": True})
     shown = get_json(app, "/api/state")[1]
     # there is no setup page: the viewer is open, with one panel that has no simulation yet
     assert shown["view"] == "viewer" and shown["action"] == "viewer"
@@ -104,11 +111,14 @@ def test_the_tile_goes_to_the_viewer_with_one_panel_and_back(app, simulation):
     # again: not a missing value, which only the panel's Map options give (see test_closing_panel_1_empties_it)
     form = _form(simulation, require="grid", missing='[["-999", ""]]')
     assert post(app, "/api/back", {"forms": {"1": form}}) == (200, {"ok": True})
-    assert app.view == "home" and app.viewers == {}
-    assert post(app, "/api/choose", {"action": "viewer"})[0] == 200
+    assert app.view == "viewer_menu" and app.viewers == {}
+    assert open_viewer(app)[0] == 200
     kept = get_json(app, "/api/state")[1]["viewer"]["panels"][0]["form"]
     assert (kept["simdir"], kept["require"], kept["missing"]) == (simulation, "grid", "")
     # the other tiles are not changed by it
+    post(app, "/api/back")
+    # (the page before it is a step of its own, from which the landing page's other tiles cannot be chosen)
+    assert post(app, "/api/choose", {"action": "validate_menu"})[0] == 409
     post(app, "/api/back")
     assert post(app, "/api/choose", {"action": "validate_menu"})[0] == 200
     assert post(app, "/api/back")[0] == 200 and app.view == "home"
@@ -117,7 +127,7 @@ def test_the_tile_goes_to_the_viewer_with_one_panel_and_back(app, simulation):
 def test_the_directories_down_are_found_as_oceanval_finds_them(app, simulation, tmp_path):
     """The setup page's probe, which Validate and Analyze use too: the layout
     of the folders tells the depth, whatever depth is typed."""
-    post(app, "/api/choose", {"action": "viewer"})
+    open_viewer(app)
     found = get_json(app, "/api/probe", simdir=simulation, ndown="", out="", exclude="restart")[1]
     assert found["layout"] == {"pattern": "YYYY/MM/**.nc", "ndown": 2} and found["files"] is None
     found = get_json(app, "/api/probe", simdir=simulation, ndown="2", out="", exclude="restart")[1]
@@ -132,7 +142,7 @@ def test_the_directories_down_are_found_as_oceanval_finds_them(app, simulation, 
 
 
 def test_what_the_setup_page_refuses(app, simulation):
-    post(app, "/api/choose", {"action": "viewer"})
+    open_viewer(app)
     status, reply = post(app, "/api/setup", {"form": _form(simulation, ndown="5")})
     assert status == 400 and reply["errors"] == {"ndown": "There are no netCDF files there to look at."}
     # a missing value that is not a number is said so, and nothing is read
@@ -146,7 +156,7 @@ def test_what_the_setup_page_refuses(app, simulation):
 def test_restart_files_are_left_out_only_by_the_skip_box(app, tmp_path):
     root = nemo_simulation(str(tmp_path / "sim"), years=(2000,), layout="flat")
     regular_file(os.path.join(root, "model_restart.nc"))
-    post(app, "/api/choose", {"action": "viewer"})
+    open_viewer(app)
     assert get_json(app, "/api/probe", simdir=root, ndown="0", out="", exclude="restart")[1]["files"] == 24
     assert get_json(app, "/api/probe", simdir=root, ndown="0", out="", exclude="")[1]["files"] == 25
     assert post(app, "/api/setup", {"form": _form(root, ndown="0", exclude="")})[0] == 200
@@ -188,7 +198,7 @@ def test_the_missing_value_guess(app, tmp_path):
     from viewer_simulations import land_simulation
 
     root = land_simulation(str(tmp_path / "sim"), land=-999.0)
-    post(app, "/api/choose", {"action": "viewer"})
+    open_viewer(app)
     asked = dict(simdir=root, ndown="0", exclude="", require="")
     # the first ask starts the search and comes back at once, holding nothing up
     assert get_json(app, "/api/viewer/missing", **asked)[1] == {
@@ -232,7 +242,7 @@ def test_a_missing_value_search_moved_on_from_gives_up(app, tmp_path, monkeypatc
         return {"value": None, "ersem": False}
 
     monkeypatch.setattr(viewer_missing, "guess", slow)
-    post(app, "/api/choose", {"action": "viewer"})
+    open_viewer(app)
     asked = dict(simdir=root, ndown="0", exclude="", require="")
     assert get_json(app, "/api/viewer/missing", **asked)[1]["status"] == "reading"
     assert asking.wait(10)
@@ -274,7 +284,7 @@ def test_a_search_still_going_at_apply_is_made_from_the_panels_own_reading(app, 
         return guess_from(found, stopped)
 
     monkeypatch.setattr(viewer_missing, "guess_from", held)
-    post(app, "/api/choose", {"action": "viewer"})
+    open_viewer(app)
     assert get_json(app, "/api/viewer/missing", simdir=root, ndown="0", exclude="", require="")[1]["status"] == "reading"
     assert asking.wait(10)
     assert post(app, "/api/setup", {"form": _form(root, ndown="0", exclude="")}) == (200, {"ok": True})
@@ -294,7 +304,7 @@ def test_another_simulation_does_not_take_the_last_ones_missing_value(app, simul
     from viewer_simulations import land_simulation
 
     land = land_simulation(str(tmp_path / "land"), land=-999.0)
-    post(app, "/api/choose", {"action": "viewer"})
+    open_viewer(app)
     assert post(app, "/api/setup", {"form": _form(land, ndown="0", exclude="")}) == (200, {"ok": True})
     _wait_for(app, "viewer")
     deadline = time.monotonic() + 30
@@ -343,7 +353,7 @@ class TestContinueDoesNotFindTheFilesAgain:
         # catalogue imported by name, and which looks it up in create_recipes)
         monkeypatch.setattr(app_module, "simulation_listing", counted)
         monkeypatch.setattr(create_recipes, "simulation_listing", counted)
-        assert post(app, "/api/choose", {"action": "viewer"}) == (200, {"ok": True})
+        assert open_viewer(app) == (200, {"ok": True})
         asked = self._ask(app, simulation)
         found = get_json(app, "/api/probe", out="", **asked)[1]
         assert found["files"] == 48 and len(walks) == 1
@@ -366,7 +376,7 @@ class TestContinueDoesNotFindTheFilesAgain:
             return original(*args, **kwargs)
 
         monkeypatch.setattr(viewer_catalogue, "scan", counted)
-        assert post(app, "/api/choose", {"action": "viewer"}) == (200, {"ok": True})
+        assert open_viewer(app) == (200, {"ok": True})
         asked = self._ask(app, simulation)
         # the page asks with the words as typed; Continue has them split
         assert _guessed(app, **dict(asked, exclude=" restart "))["status"] == "done"
@@ -380,7 +390,7 @@ class TestContinueDoesNotFindTheFilesAgain:
         _wait_for_times(app)
 
     def test_a_search_of_other_files_is_not_taken_over(self, app, simulation):
-        assert post(app, "/api/choose", {"action": "viewer"}) == (200, {"ok": True})
+        assert open_viewer(app) == (200, {"ok": True})
         # asked about without the filter, Continue is pressed with it
         assert _guessed(app, **self._ask(app, simulation, exclude=""))["status"] == "done"
         kept = app.viewers[1].scanned
@@ -393,7 +403,7 @@ class TestContinueDoesNotFindTheFilesAgain:
         assert kept[1]._stop.is_set()
 
     def test_nothing_is_kept_when_the_user_goes_back(self, app, simulation):
-        assert post(app, "/api/choose", {"action": "viewer"}) == (200, {"ok": True})
+        assert open_viewer(app) == (200, {"ok": True})
         assert _guessed(app, **self._ask(app, simulation))["status"] == "done"
         kept = app.viewers[1].scanned[1]
         with app._lock:
@@ -416,7 +426,7 @@ class TestContinueDoesNotFindTheFilesAgain:
             return original(*args, **kwargs)
 
         monkeypatch.setattr(viewer_catalogue, "scan", held)
-        assert post(app, "/api/choose", {"action": "viewer"}) == (200, {"ok": True})
+        assert open_viewer(app) == (200, {"ok": True})
         try:
             assert post(app, "/api/setup", {"form": _form(simulation)}) == (200, {"ok": True})
             deadline = time.monotonic() + 10
@@ -480,11 +490,11 @@ def test_probe_then_view(app, simulation):
     app.viewers[1].missing = []
     assert _limits(app, stream=0, vars='["votemper", "sossheig"]')["error"].endswith("cannot be added.")
     assert _limits(app, stream=0, vars="[]")["error"] == "Choose a variable."
-    # Back goes to the landing page, letting go of the reading and keeping the boxes as they were
+    # Back goes to the page before it, letting go of the reading and keeping the boxes as they were
     slot = app.viewers[1]
     assert post(app, "/api/back")[0] == 200
     shown = get_json(app, "/api/state")[1]
-    assert shown["view"] == "home" and shown["viewer"]["panels"] == []
+    assert shown["view"] == "viewer_menu" and shown["viewer"]["panels"] == []
     assert app.viewer_kept[1]["missing"] == '[["-999",""]]'
     assert slot.catalogue is None
     assert _plot(app, stream=0, vars='["votemper"]')["error"] == "Nothing has been read yet."
@@ -559,7 +569,7 @@ def test_going_back_stops_the_times_being_read(app, simulation, slow_times):
     slot = app.viewers[1]
     assert slot.times is not None
     assert post(app, "/api/back")[0] == 200
-    assert app.view == "home" and app.viewers == {} and slot.times is None
+    assert app.view == "viewer_menu" and app.viewers == {} and slot.times is None
     # what was waiting is let go, and the reading stops: it does not say it is done
     slow_times.set()
     time.sleep(0.5)
@@ -594,7 +604,7 @@ def test_restart_from_the_viewer(app, simulation, slow_times):
     time.sleep(0.5)
     assert slot.times is None and slot.times_number == 0 and app.viewers == {} and app.viewer_kept == {}
     # the boxes start afresh
-    post(app, "/api/choose", {"action": "viewer"})
+    open_viewer(app)
     assert get_json(app, "/api/state")[1]["viewer"]["panels"][0]["form"]["missing"] == ""
 
 
@@ -602,7 +612,7 @@ def test_restart_from_the_viewer(app, simulation, slow_times):
 
 def test_a_panel_is_added_and_removed_up_to_four(app, simulation):
     assert post(app, "/api/viewer/add")[0] == 409, "there is no viewer to add to before the tile is chosen"
-    assert post(app, "/api/choose", {"action": "viewer"})[0] == 200
+    assert open_viewer(app)[0] == 200
     for _ in range(3):
         assert post(app, "/api/viewer/add") == (200, {"ok": True})
     assert sorted(app.viewers) == [1, 2, 3, 4]
@@ -676,7 +686,7 @@ def test_back_and_restart_let_go_of_every_panel(app, simulation, tmp_path, slow_
     assert app.viewers == {} and all(found._stop.is_set() for found in both)
     # the forms are kept, for the panels to come back with their boxes as they were
     assert sorted(app.viewer_kept) == [1, 2] and app.viewer_kept[2]["simdir"] == other
-    assert post(app, "/api/choose", {"action": "viewer"})[0] == 200
+    assert open_viewer(app)[0] == 200
     shown = {p["id"]: p for p in get_json(app, "/api/state")[1]["viewer"]["panels"]}
     assert sorted(shown) == [1, 2] and shown[1]["form"]["simdir"] == simulation
     # the reading is not kept: the panels are as they were before Apply
@@ -755,7 +765,7 @@ class TestOneFile:
         assert app.probe(one_file, "0", "")["directory"] == "missing"
 
     def test_the_missing_value_is_looked_for_without_a_depth(self, one_file, app):
-        post(app, "/api/choose", {"action": "viewer"})
+        open_viewer(app)
         asked = dict(simdir=one_file, ndown="", exclude="restart", require="")
         assert app.viewer_missing_guess(dict(asked))["status"] == "reading"
         assert _guessed(app, **asked) == {"status": "done", "value": "-999", "ersem": False}
@@ -781,7 +791,7 @@ def test_closing_the_browser_quits_while_the_files_are_read(app, simulation, mon
     app.page_timeout = 2
     release = threading.Event()
     monkeypatch.setattr(viewer_app.viewer_catalogue, "scan", lambda *args, **kwargs: release.wait(30) and None)
-    assert post(app, "/api/choose", {"action": "viewer"}) == (200, {"ok": True})
+    assert open_viewer(app) == (200, {"ok": True})
     assert post(app, "/api/setup", {"form": _form(simulation)}) == (200, {"ok": True})
     assert get_json(app, "/api/state", page="a")[0] == 200
     try:

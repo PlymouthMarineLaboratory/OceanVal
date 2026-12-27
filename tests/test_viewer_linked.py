@@ -328,7 +328,7 @@ def test_three_simulations_and_the_lead_removed(page, tmp_path):
     assert tab.locator("[data-panel='1'] [data-vw=search]").is_visible() and sorted(_maps(tab)) == [1]
     # and nothing is left behind by Back
     tab.click("#back-open")
-    tab.wait_for_selector("#home-viewer", state="visible")
+    tab.wait_for_selector("#menu-viewer", state="visible")
 
 
 def test_other_time_resolutions_have_no_difference(page, tmp_path):

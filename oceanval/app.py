@@ -70,7 +70,8 @@ from oceanval.analysis_app import SIMCOMPARE, AnalyzeSteps
 from oceanval.monitor_app import MONITOR, MonitorSteps
 from oceanval.sim_compare_app import SimCompareSteps
 from oceanval.viewer_app import VIEWER, ViewerSteps
-from oceanval import viewer_app, viewer_catalogue
+from oceanval.matchup_viewer import MATCHUPS, MATCHUPS_MENU, VIEWER_MENU, MatchupSteps
+from oceanval import matchup_map, matchup_viewer, viewer_app, viewer_catalogue
 from oceanval import sim_compare
 from oceanval import sim_monitor
 from oceanval import analysis
@@ -170,6 +171,16 @@ BUILTIN_DATASETS = builtin_datasets()
 ACTIONS = ("matchup_validate", "matchup", "validate", "compare", "register")
 ANALYZE = "analyze"
 VALIDATE_MENU = "validate_menu"
+# what View simulation output's page asks for of an existing validation, and the App's step that answers it with JSON
+MATCHUP_REPLIES = {
+    "/api/matchup/open": "matchup_open",
+    "/api/matchup/maps": "matchup_maps",
+    "/api/matchup/limits": "matchup_limits",
+    "/api/matchup/values": "matchup_values",
+    "/api/matchup/point": "matchup_point",
+    "/api/matchup/point/plot": "matchup_point_plot",
+    "/api/matchup/points": "matchup_points",
+}
 
 # closing the browser quits the command: a page open in it has a request
 # waiting on the app (the state's, or a heartbeat held for HEARTBEAT_HOLD
@@ -1781,11 +1792,13 @@ class Run:
                 self.process.wait(timeout=timeout)
 
 
-class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps):
+class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps):
     """What the oceanval window shows, and the server showing it.
 
     view is the step the page is on: "home", the landing page, whose View
-    simulation output tile opens the viewer (see oceanval.viewer_app), whose
+    simulation output tile asks what to view ("viewer_menu"): netCDF files, in the
+    viewer (see oceanval.viewer_app), or an existing validation (see
+    oceanval.matchup_viewer), whose
     Analyze tile starts an analysis (see oceanval.analysis_app) and whose Validate
     tile goes to "start", the validation page. From there: "setup", "own_data" (whether
     there are observations of your own), "point_data" and "gridded_data" (adding
@@ -1991,6 +2004,7 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps):
         self._init_simcompare()
         self._init_monitor()
         self._init_viewer()
+        self._init_matchups()
         # whose steps the state Analyze's options step keeps is
         self._analyze_owner = ANALYZE
         # how many times the window has been restarted (see reset), which the
@@ -2239,6 +2253,7 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps):
                 "simcompare": self._simcompare_state(),
                 "monitor": self._monitor_state(),
                 "viewer": self._viewer_state(),
+                "matchup_viewer": self._matchups_state(),
                 "cdo_check": self._cdo_check_state(),
                 "leftovers": {
                     "asked": self.leftovers_asked,
@@ -2859,8 +2874,27 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps):
                 self.view = "setup"
                 self._notify()
                 return True
-            if action == VIEWER:
+            if action == VIEWER_MENU:
+                # the landing page's View simulation output tile: netCDF files, or an existing validation
                 if self.view != "home":
+                    return False
+                self.view = VIEWER_MENU
+                self._notify()
+                return True
+            if action == MATCHUPS_MENU:
+                # an existing validation: where it is, and its gridded or its point matchups (see open_matchups)
+                if self.view != VIEWER_MENU:
+                    return False
+                self._forget_steps()
+                self.question = None
+                self.interim = None
+                self.action = MATCHUPS
+                self.setup_error = None
+                self.view = MATCHUPS_MENU
+                self._notify()
+                return True
+            if action == VIEWER:
+                if self.view != VIEWER_MENU:
                     return False
                 self._forget_steps()
                 self.question = None
@@ -2967,6 +3001,13 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps):
             for catalogue in old:
                 catalogue.close()
             return went
+        if self.action == MATCHUPS and self.view in matchup_viewer.VIEWS.values():
+            with self._lock:
+                self.view = MATCHUPS_MENU
+                opened = self._matchups_drop()
+                self._notify()
+            self._matchups_close(opened)
+            return True
         with self._lock:
             if self.view == "units_table":
                 self._keep_units_boxes(sent.get("conversions"))
@@ -3051,6 +3092,8 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps):
             "help": "home",
             "bank": "help",
             "analyze_menu": "model_type",
+            VIEWER_MENU: "home",
+            MATCHUPS_MENU: VIEWER_MENU,
             "preferences": "help",
             "about": "help",
             "datastore": "help",
@@ -3334,6 +3377,8 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps):
             viewed = self._viewer_drop_all()
             self.viewers = {}
             self.viewer_kept = {}
+            opened = self._matchups_drop()
+            self._init_matchups()
             self._forget_steps()
             self._forget_register()
             self.view = "home"
@@ -3412,6 +3457,7 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps):
             page.finish()
         if draft is not None:
             shutil.rmtree(draft, ignore_errors=True)
+        self._matchups_close(opened)
         for catalogue in viewed:
             catalogue.close()
         return True
@@ -6294,9 +6340,11 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps):
             self._drop_bank_extract()
             self._drop_store_expand()
             viewed = self._viewer_drop_all()
+            opened = self._matchups_drop()
             # only once everything is let go of: whoever waits for it reads the app without the lock
             self.closed.set()
             self._notify()
+        self._matchups_close(opened)
         for catalogue in viewed:
             catalogue.close()
         if reading is not None:
@@ -6429,11 +6477,15 @@ class _Handler(recipes_gui._Handler):
             "/api/viewer/missing",
             "/api/viewer/point",
             "/api/viewer/point/plot",
+            *MATCHUP_REPLIES,
+            "/api/matchup/points/file",
             "/api/pattern_checks/plot",
             "/api/validate/example",
             "/api/regions/map",
             "/api/transects/map",
             "/bokeh.min.js",
+            "/bokeh-gl.min.js",
+            "/matchup_map.js",
         ):
             self._reply(404, "Not found", "text/plain; charset=utf-8")
         elif not self.app.authorised(query.get("token", "")):
@@ -6474,10 +6526,22 @@ class _Handler(recipes_gui._Handler):
                     connected=self._connected,
                 ),
             )
-        elif url.path == "/bokeh.min.js":
-            # the library the viewer's maps are drawn by, from the bokeh installed
-            with open(viewer_app.bokeh_js(), "rb") as file:
+        elif url.path in ("/bokeh.min.js", "/bokeh-gl.min.js"):
+            # the library the viewer's maps are drawn by, and what draws a point map of many points, from the bokeh installed
+            with open(os.path.join(os.path.dirname(viewer_app.bokeh_js()), url.path[1:]), "rb") as file:
                 self._reply(200, file.read(), "text/javascript; charset=utf-8")
+        elif url.path == "/matchup_map.js":
+            # the script of the report's Map of point matchups page, which draws the window's too
+            self._reply(200, matchup_map._data_file("matchup_map.js").encode("utf-8"), "text/javascript; charset=utf-8")
+        elif url.path in MATCHUP_REPLIES:
+            self._reply_json(200, getattr(self.app, MATCHUP_REPLIES[url.path])(query))
+        elif url.path == "/api/matchup/points/file":
+            path = self.app.matchup_points_file(query.get("name", ""))
+            if path is None:
+                self._reply(404, "Not found", "text/plain; charset=utf-8")
+            else:
+                with open(path, "rb") as file:
+                    self._reply(200, file.read(), "text/javascript; charset=utf-8")
         elif url.path == "/api/viewer/catalogue":
             self._reply_json(200, self.app.viewer_summary(query))
         elif url.path == "/api/viewer/plot":
@@ -6758,6 +6822,8 @@ class _Handler(recipes_gui._Handler):
             "/api/viewer/remove": lambda: app.viewer_remove(payload.get("viewer")),
             "/api/viewer/set_missing": lambda: app.viewer_set_missing(payload.get("viewer"), payload.get("missing")),
             "/api/viewer/point/close": lambda: app.viewer_point_close(payload.get("viewer"), payload.get("page")),
+            "/api/matchup/view": lambda: app.open_matchups(payload.get("kind"), payload.get("data_dir")),
+            "/api/matchup/point/close": lambda: app.matchup_point_close(payload.get("page")),
             "/api/restart_all": app.reset,
             "/api/stop": app.stop,
             "/api/refilter": lambda: app.refilter(

@@ -477,31 +477,38 @@ def series_figure(label, axis, has_depth, daily=True):
 
 
 def _definition(path, variable):
-    """What the matchup of variable, whose csv is path, was made with, or None if it cannot be read."""
+    """What the matchup of variable, whose file (a csv, or a gridded one's nc) is path, was made with, or None if it cannot
+    be read."""
     import dill
 
     try:
-        with open(path.replace(".csv", "_definitions.pkl"), "rb") as file:
+        with open(os.path.splitext(path)[0] + "_definitions.pkl", "rb") as file:
             return dill.load(file)[variable]
     except Exception:  # noqa: BLE001 - it is only named less well
         return None
 
 
-def _names(variable, definition):
-    """The variable's short title, its name on the figures and its units, as plain text ("" for none)."""
+def written_units(unit):
+    """A unit as the page writes it, as plain text ("" for none)."""
     from oceanval import figure_labels, unit_display
     from oceanval.tidiers import celsius
 
-    title = getattr(definition, "short_title", None) or str(variable).title()
-    name = figure_labels.name(variable, getattr(definition, "long_name", None))
-    unit = getattr(definition, "model_unit", None)
     if unit is None or not figure_labels.units(unit):
-        return title, name, ""
+        return ""
     unit = str(unit)
     if unit.endswith("/d"):
         # as the matchup's own page has it
         unit = unit[:-2] + "/day"
-    return title, name, unit_display.plain(celsius(unit)).strip()
+    return unit_display.plain(celsius(unit)).strip()
+
+
+def _names(variable, definition):
+    """The variable's short title, its name on the figures and its units, as plain text ("" for none)."""
+    from oceanval import figure_labels
+
+    title = getattr(definition, "short_title", None) or str(variable).title()
+    name = figure_labels.name(variable, getattr(definition, "long_name", None))
+    return title, name, written_units(getattr(definition, "model_unit", None))
 
 
 def _with_units(text, units):

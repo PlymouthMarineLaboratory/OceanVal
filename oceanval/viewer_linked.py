@@ -96,9 +96,22 @@ class LinkedSteps:
         """The maps of the panels asked for, on one colour scale: {"ok", "maps" ({panel number: what viewer_plot gives, or
         {"ok": False, "error"}}), "clim", "units" (the first's, and "units_text" as they are written), "notes" (what was converted), and, if two are to be
         subtracted, "difference" (as a map, with "note", how it was worked out)}."""
+        sides = self._linked_sides(query)
+        reply, centre = self._linked_maps(sides, query)
+        try:
+            pair = self._linked_pair(sides, query)
+            if pair is not None:
+                reply["difference"] = self._linked_difference(pair, centre, query)
+        except (ValueError, KeyError) as error:
+            reply["difference"] = {"ok": False, "error": str(error.args[0])}
+        return reply
+
+    def _linked_maps(self, sides, query, limits_of=None):
+        """The maps of sides ([(slot, viewer_compare.Side)], the one that leads first), as viewer_linked gives them, and the
+        longitude they are about. limits_of(ends, log), if given, makes the limits of a scale that has none asked for (None:
+        there is nothing to make them from); else they are viewer_plots.colour_limits'."""
         from oceanval import viewer_plots
 
-        sides = self._linked_sides(query)
         lead = sides[0][1]
         units = lead.about["units"]
         read, notes, maps = {}, [], {}
@@ -118,7 +131,11 @@ class LinkedSteps:
                 maps[slot.number] = {"ok": False, "error": str(error)}
         log = query.get("log") == "1"
         ends = [value for _, _, data, _ in read.values() for value in _ends(data.values)]
-        limits, symmetric = viewer_plots.colour_limits(ends, _number(query.get("vmin")), _number(query.get("vmax")), log)
+        given = _number(query.get("vmin")), _number(query.get("vmax"))
+        made = limits_of(ends, log) if limits_of is not None else None
+        if made is not None:
+            given = tuple(one if one is not None else other for one, other in zip(given, made))
+        limits, symmetric = viewer_plots.colour_limits(ends, *given, log)
         style = {
             "cmap": query.get("cmap") or ("RdBu_r" if symmetric else "viridis"), "vmin": limits[0], "vmax": limits[1],
             "log": query.get("log"), "coast": query.get("coast"),
@@ -135,21 +152,16 @@ class LinkedSteps:
             # sent back with a click on the map
             maps[number]["centre"] = None if side is lead else centre
         reply = {"ok": True, "maps": maps, "clim": list(limits), "units": units, "units_text": unit_display.plain(units), "notes": notes}
-        try:
-            pair = self._linked_pair(sides, query)
-            if pair is not None:
-                reply["difference"] = self._linked_difference(pair, centre, query)
-        except (ValueError, KeyError) as error:
-            reply["difference"] = {"ok": False, "error": str(error.args[0])}
-        return reply
+        return reply, centre
 
-    def _linked_difference(self, pair, centre, query):
-        """The map of a difference, symmetric about 0 unless its limits are given."""
+    def _linked_difference(self, pair, centre, query, differences=None, points=None):
+        """The map of a difference, symmetric about 0 unless its limits are given. differences and points: what keeps the
+        differences worked out and the maps drawn of them, if not the viewer's."""
         from oceanval import viewer_plots
 
-        found = self._differences.get(*pair)
+        found = (differences or self._differences).get(*pair)
         if not np.isfinite(found.data.values).any():
-            raise ValueError("The two simulations have no place where both have a value.")
+            raise ValueError("There is no place where both have a value.")
         vmin, vmax = _number(query.get("dmin")), _number(query.get("dmax"))
         if vmin is None and vmax is None:
             top = float(np.nanmax(np.abs(found.data.values))) or 1.0
@@ -161,7 +173,7 @@ class LinkedSteps:
             )
         return {
             "ok": True, "item": item, "clim": clim, "note": found.note,
-            "drawn": self._difference_points.drew(cells, found.data), "units": pair[0].about["units"],
+            "drawn": (points or self._difference_points).drew(cells, found.data), "units": pair[0].about["units"],
         }
 
     @_said
@@ -199,11 +211,19 @@ class LinkedSteps:
     def viewer_linked_values(self, query):
         """What the maps have at x and y of them: {"ok", "place" (in words), "values" ({panel number, or "difference":
         value or None})}. "drawn" is JSON of {panel number, or "difference": the number of its map}."""
+        def points_of(name):
+            slot = None if name == "difference" else self._viewer_slot_of(name)
+            return self._difference_points if name == "difference" else slot.points if slot is not None else None
+
+        return self._linked_values(query, points_of)
+
+    @staticmethod
+    def _linked_values(query, points_of):
+        """viewer_linked_values, of the maps whose viewer_point.Points are points_of(their names in "drawn")."""
         x, y = float(query["x"]), float(query["y"])
         values = {}
         for name, number in json.loads(query.get("drawn") or "{}").items():
-            slot = None if name == "difference" else self._viewer_slot_of(name)
-            points = self._difference_points if name == "difference" else slot.points if slot is not None else None
+            points = points_of(name)
             values[name] = None if points is None or number is None else points.value_at(int(number), x, y)
         return {"ok": True, "place": f"{format_lon(x, 1)}, {format_lat(y, 1)}", "values": values}
 

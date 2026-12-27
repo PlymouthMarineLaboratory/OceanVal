@@ -55,6 +55,7 @@ Why OceanVal?
   files, at the time, depth and years you choose, and click a location for its
   time series, seasonal cycle and depth profiles, in the ``oceanval`` app. Move
   the maps of several simulations together, and map the difference between two.
+  Or look at an existing validation: the model beside its observations.
 
 How it works
 ------------
