@@ -90,7 +90,7 @@ if peak_shown:
         colours = month_colours,
         limits = [0.5, 12.5],
         legend = f"Month of the {peak_word} (1 is January)",
-        land = "lightgrey",
+        land = LAND,
         grid_labels = False,
     )
     land_below()
@@ -106,9 +106,9 @@ if peak_shown:
     lag_poles = polar_maps.panels(ds_peaks, {"": "lag"}) if polar_maps.is_polar(variable) else None
     if lag_poles is not None:
         _fig = figures.call(nc.panel_plot, lag_poles[0], var = lag_poles[1], **polar_maps.layout(lag_poles[0]), limits = [-6, 6], colours = "RdBu_r",
-                            land = "lightgrey", grid_labels = False, legend = f"Model {peak_word} minus observed {peak_word} (months)")
+                            land = LAND, grid_labels = False, legend = f"Model {peak_word} minus observed {peak_word} (months)")
     else:
-        _fig = figures.method(ds_peaks, "pub_plot", "lag", limits = [-6, 6], colours = "RdBu_r", land = "lightgrey", legend = f"Model {peak_word} minus observed {peak_word} (months)")
+        _fig = figures.method(ds_peaks, "pub_plot", "lag", limits = [-6, 6], colours = "RdBu_r", land = LAND, legend = f"Model {peak_word} minus observed {peak_word} (months)")
     land_below()
     figures.show(i_figure)
 

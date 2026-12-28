@@ -79,7 +79,7 @@ for level in depthmap_levels:
         var = ["model", "observation"],
         limits = limits,
         norm = "log10" if skill.is_log(variable) else None,
-        land = "lightgrey",
+        land = LAND,
         grid_labels = False,
         legend = figure_labels.label(vv_figname, depthmap_unit),
     )
@@ -89,7 +89,7 @@ for level in depthmap_levels:
     i_figure += 1
     # the bias is made by CDO's aexpr, with no long name or units for pub_plot to label
     # its colour bar from: labelled as the surface's bias map is, in the page's units
-    _fig = figures.method(ds_level, "pub_plot", "bias", robust = True, land = "lightgrey",
+    _fig = figures.method(ds_level, "pub_plot", "bias", robust = True, land = LAND,
                           legend = figure_labels.label("Model bias", depthmap_unit))
     land_below()
     figures.show(i_figure)

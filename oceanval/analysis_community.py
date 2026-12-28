@@ -45,16 +45,16 @@ ERSEM_TYPES = (
 
 # the colour of each type in the maps of the dominant type and in the series, in turn: safe for colour-blind
 # readers. The hues are published colour-blind-safe ones (Paul Tol's red, blue, wine, indigo, teal, green and
-# purple; Okabe and Ito's orange), wine, indigo and teal moved into OKLCH lightness 0.44-0.77 with their hue
-# kept. They were chosen by measuring them (OKLab distance x100, under normal vision and protanopia,
+# purple; Okabe and Ito's orange), wine and indigo moved into OKLCH lightness 0.44-0.77 with their hue
+# kept; the sixth is a sky blue, as Tol's teal was too close to the land's grey (2026-12-28). They were chosen by measuring them (OKLab distance x100, under normal vision and protanopia,
 # deuteranopia and tritanopia as Machado et al. 2009 simulate them), not by eye:
 # - the first four (ERSEM's types) are the four of those hues furthest apart in every pair, as a map needs:
 #   at least 15 under every kind of colour vision (ColorBrewer's Dark2, before, had 1.7 under deuteranopia);
 # - in this order neighbours in the stacked series are at least 19 apart, and at least 13 for all eight;
-# - each stands apart from the land (light grey) and the white around the maps by at least 15;
+# - each stands apart from the land (map_land.LAND) and the white around the maps by at least 15;
 # - blue first, as the first type (ERSEM's diatoms) often covers most of a map.
 # A colour bar or legend names each, as the light orange is under 3:1 contrast on white.
-COLOURS = ("#0077BB", "#CC3311", "#E69F00", "#8B2557", "#493FA6", "#39AB99", "#117733", "#AA4499")
+COLOURS = ("#0077BB", "#CC3311", "#E69F00", "#8B2557", "#493FA6", "#6699FF", "#117733", "#AA4499")
 
 
 def colours(types):

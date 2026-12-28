@@ -148,6 +148,11 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   beneath the data and draws Natural Earth's lakes over it as water (no lakes, if cartopy cannot download them). Every
   map call in the templates is followed by `land_below()` (imported in `chunk_start`; `tests/test_report_templates.py` checks),
   and every Analyze/Compare script that draws one writes it out (`map_land.LAND_CODE`) and calls it last (`analysis_plots._code`).
+- **The land's colour is `map_land.LAND`** (`#b3b3b3`, the user's choice, 2026-12-28), on every map: the templates pass `land = LAND`
+  (imported in `chunk_start`), `analysis_plots._call` adds it to every `pub_plot`/`panel_plot` of a script, and the plotnine, mesh,
+  transect, region and Bokeh maps use it, as do the backgrounds of transect sections (the seabed). `--land` in `gui.css` is the same
+  in light mode. nctoolkit draws no land unless asked, so a map without it is a fault. A mesh whose coordinates are only metres
+  (raw FVCOM) cannot have any. `analysis_community.COLOURS` must stand apart from it. `tests/test_land_colour.py`.
 - **The domain (global or `nwes`) is never asked** (the user's rule, 2026-11-06; the setup page's "What spatial coverage..." question and the form's
   `domain` key are gone). `create_recipes(domain=None)` calls `oceanval/domain_detect.detect`: `nwes` when more than 80% (`SHARE`) of the cells
   with values of one level of one time step of the model lie inside the `FullDomain` ("Full Domain") variable of `data/nwes_subdomains.nc`, else `global`

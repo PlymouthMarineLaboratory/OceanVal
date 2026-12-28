@@ -43,17 +43,17 @@ if not wanted("seasonal_cor_map"):
     pass
 elif cor_poles is not None:
     _fig = figures.call(nc.panel_plot, cor_poles[0], var = cor_poles[1], **polar_maps.layout(cor_poles[0]), limits = [-1, 1],
-                        land = "lightgrey", grid_labels = False, legend = "Correlation between model & observation (-)")
+                        land = LAND, grid_labels = False, legend = "Correlation between model & observation (-)")
     land_below()
     figures.show(i_figure)
 elif fix_grid:
     ds_cor_plot = ds_cor.copy()
     ds_cor_plot.to_latlon(lon = [lon_min , lon_max], lat = [lat_min, lat_max], res = [lon_res, lat_res])
-    _fig = figures.method(ds_cor_plot, "pub_plot", "cor", land = "lightgrey")
+    _fig = figures.method(ds_cor_plot, "pub_plot", "cor", land = LAND)
     land_below()
     figures.show(i_figure)
 else:
-    _fig = figures.method(ds_cor, "pub_plot", "cor", land = "lightgrey")
+    _fig = figures.method(ds_cor, "pub_plot", "cor", land = LAND)
     land_below()
     figures.show(i_figure)
 

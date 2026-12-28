@@ -32,6 +32,7 @@ from oceanval import analysis_plots as ap  # noqa: E402
 from oceanval import analysis_report, sim_compare  # noqa: E402
 from oceanval import sim_plots as sp  # noqa: E402
 from oceanval.app import App  # noqa: E402
+from oceanval.map_land import LAND  # noqa: E402
 from conftest import no_book  # noqa: E402
 from simulations import write_analysis_regions, write_analysis_simulation  # noqa: E402
 from test_app import get_json, leftover_dir, post, wait_for  # noqa: E402,F401 (leftover_dir is autouse)
@@ -167,7 +168,7 @@ def test_colour_blind_readers_can_tell_the_types_colours_apart():
         assert difference(first, second) >= 13
     # each apart from the land beneath the maps and the white around them
     for colour in colours:
-        assert difference(colour, "lightgrey") >= 15 and difference(colour, "white") >= 15
+        assert difference(colour, LAND) >= 15 and difference(colour, "white") >= 15
     # a ninth type starts them again
     assert analysis_community.colours(range(10)) == list(colours) + list(colours[:2])
 

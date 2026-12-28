@@ -20,8 +20,9 @@ metres) is drawn on plain axes.
 
 import numpy as np
 
-# the colour of the land, beneath the mesh, and of the coast
-LAND_COLOUR = "#d9d9d9"
+from oceanval.map_land import LAND
+
+# the colour of the coast
 COAST_COLOUR = "#4d4d4d"
 
 
@@ -135,7 +136,7 @@ def _map_axes(fig, place, mesh, grid_labels):
     ax.set_aspect(1 / max(np.cos(np.radians((y0 + y1) / 2)), 0.05))
     span = max(x1 - x0, y1 - y0)
     scale = "10m" if span < 10 else "50m" if span < 60 else "110m"
-    ax.add_feature(cfeature.NaturalEarthFeature("physical", "land", scale), facecolor=LAND_COLOUR, edgecolor="none", zorder=1)
+    ax.add_feature(cfeature.NaturalEarthFeature("physical", "land", scale), facecolor=LAND, edgecolor="none", zorder=1)
     ax.add_feature(
         cfeature.NaturalEarthFeature("physical", "coastline", scale),
         facecolor="none", edgecolor=COAST_COLOUR, linewidth=0.5, zorder=3,

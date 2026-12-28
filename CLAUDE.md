@@ -96,6 +96,14 @@ belongs to, centred, its title on its right reading from top to bottom** (`ocean
 `Figures.show()` and written into map scripts; plotnine's by `plotnine_figures._bar_theme` and `_drawn`). A new figure must follow
 both. Details in [docs/dev/report-pipeline.md](docs/dev/report-pipeline.md).
 
+## Land: one grey, on every static map
+
+**Every static map has land, in `map_land.LAND` (`#b3b3b3`)** (the user's rules, 2026-12-28; the grey of the IPCC's CMIP6 sea surface
+temperature maps, clear of both viridis and `RdBu_r`), as has the seabed of a transect's section. Never write a land colour of its own
+in a figure, and never call `pub_plot`/`panel_plot` without `land` (nctoolkit then draws none): templates pass `land = LAND`, and
+`analysis_plots._call` adds it to a script's maps. Only a mesh with coordinates in metres alone has no land.
+`tests/test_land_colour.py` and `tests/test_report_templates.py` check.
+
 ## Environment setup
 
 Conda is the supported environment (`oceanval.yml`) — `cdo`/`nco` are required and not pip-installable.

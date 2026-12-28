@@ -85,7 +85,7 @@ def seasonal_month_maps(ds_model, ds_obs, months, unit_text, divider = False, fi
     """
     import matplotlib.pyplot as plt
     from oceanval.quiet_nc import nc
-    from oceanval.map_land import land_below
+    from oceanval.map_land import LAND, land_below
     from oceanval.colour_bars import bars_right
     from matplotlib.cm import ScalarMappable
     from matplotlib.colors import LinearSegmentedColormap, Normalize
@@ -180,7 +180,7 @@ def seasonal_month_maps(ds_model, ds_obs, months, unit_text, divider = False, fi
         norm = norms,
         legend_position = None,
         extent = None if global_grid else [xlim[0], xlim[1], ylim[0], ylim[1]],
-        land = "#bebebe",
+        land = LAND,
         grid_labels = False,
     )
     land_below()
@@ -272,20 +272,21 @@ def bias_maps(panels, limits, difference = None, difference_title = None):
     import matplotlib.pyplot as plt
     from oceanval.quiet_nc import nc
     from oceanval.colour_bars import bars_right
-    from oceanval.map_land import land_below
+    from oceanval.map_land import LAND, land_below
 
     if difference is not None:
         # leave the third column free for the difference between the models
-        nc.panel_plot(panels, ncol = 3, nrow = 1, limits = limits, grid_labels = False)
+        nc.panel_plot(panels, ncol = 3, nrow = 1, limits = limits, land = LAND, grid_labels = False)
         land_below()
     else:
-        nc.panel_plot(panels, ncol = 3 if len(panels) == 3 else None, limits = limits, grid_labels = False)
+        nc.panel_plot(panels, ncol = 3 if len(panels) == 3 else None, limits = limits, land = LAND, grid_labels = False)
         land_below()
     fig = plt.gcf()
     if difference is not None:
         # the difference has its own scale, so it gets its own colour bar in the free column
         gs = fig.axes[0].get_subplotspec().get_gridspec()
-        difference.pub_plot(fig = fig, gs = gs[0, 2], title = difference_title, limits = ["2%", "98%"], grid_labels = False)
+        difference.pub_plot(fig = fig, gs = gs[0, 2], title = difference_title, limits = ["2%", "98%"], land = LAND,
+                            grid_labels = False)
         land_below(fig)
         # widen the figure to make room for the second colour bar
         width, height = fig.get_size_inches()

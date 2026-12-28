@@ -26,6 +26,7 @@ import numpy as np
 import pandas as pd
 
 from oceanval import report_items
+from oceanval.map_land import LAND
 
 _LOCK = threading.Lock()
 _DRAWN = {}
@@ -147,7 +148,7 @@ def _maps(panels, label, cmap="viridis", limits=None, ncols=None, centred=False)
     mesh = None
     for ax, (title, field) in zip(axes.ravel(), panels):
         mesh = ax.pcolormesh(LON, LAT, field, cmap=cmap, vmin=limits[0], vmax=limits[1], shading="nearest")
-        ax.add_feature(cfeature.LAND.with_scale("110m"), facecolor="lightgrey", zorder=2)
+        ax.add_feature(cfeature.LAND.with_scale("110m"), facecolor=LAND, zorder=2)
         ax.coastlines("110m", lw=0.4, zorder=3)
         ax.set_global()
         ax.set_title(title, loc="left", fontsize=9)

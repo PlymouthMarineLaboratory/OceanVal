@@ -18,8 +18,9 @@ import re
 import numpy as np
 import pandas as pd
 
-# the map's land and line, as nctoolkit's transect gallery draws them
-LAND = "#d9dee0"
+from oceanval.map_land import LAND
+
+# the map's line, as nctoolkit's transect gallery draws it
 LINE = "#1b3b45"
 
 # a vertical section is interpolated onto this many evenly spaced depths,

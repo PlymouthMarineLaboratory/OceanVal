@@ -44,7 +44,7 @@ from oceanval.figure_code import (  # noqa: F401 (the analysis report's figures 
     _png,
     copy_block,
 )
-from oceanval.map_land import LAND_CODE
+from oceanval.map_land import LAND, LAND_CODE
 from oceanval.tidiers import fix_unit
 
 
@@ -123,7 +123,10 @@ def _py(value):
 
 def _call(function, options, args=(), width=88):
     """function(*args, **options) as code, on one line, or on a line for
-    each argument if that is longer than width."""
+    each argument if that is longer than width. A map nctoolkit draws is given
+    its land here, so that no figure is without it."""
+    if re.search(r"(^|[\s.])(pub_plot|panel_plot)$", function):
+        options = {**options, "land": LAND}
     parts = [_py(value) for value in args] + [f"{name}={_py(value)}" for name, value in options.items()]
     line = f"{function}({', '.join(parts)})"
     if len(line) <= width:
@@ -512,7 +515,7 @@ def region_map(results_dir, info=None):
                 "ncol": ncol, "var": _Code("[var for _, var in regions]"),
                 "colours": _Code("ListedColormap(['#333333'])"),
                 "limits": [0, 1], "legend_position": None,
-                "land": "lightgrey", "grid_labels": False,
+                "grid_labels": False,
                 "size": [10, 2.4 * nrow],
             },
             args=(_Code("{name: ds for name, _ in regions}"),),
@@ -1261,7 +1264,6 @@ def station_plot(results_dir, key, kind, layer):
 
 # ---- the transects ----
 
-TRANSECT_LAND = "#d9dee0"
 # the colour of the line of a transect's trends
 TRANSECT_COLOUR = "#1b6f8a"
 
@@ -1367,7 +1369,7 @@ def _section_code(path, line, panels, bars, size):
         '        cmap=colours, vmin=limits[0], vmax=limits[1], shading="nearest",',
         "    )",
         "    # the seabed, and anything else without values, shows as land",
-        f"    ax.set_facecolor({_py(TRANSECT_LAND)})",
+        f"    ax.set_facecolor({_py(LAND)})",
         "    ax.set_xlim(grid.columns.min(), grid.columns.max())",
         "    ax.xaxis.set_major_locator(MaxNLocator(4))",
         "    ax.xaxis.set_major_formatter(FuncFormatter(position_text))",
@@ -1467,7 +1469,7 @@ def changes_code(paths, line, panels, grid, colours, limits, extend, label, size
         "        part = part[np.isclose(part.depth, depth)]",
         *draw,
         "    # a year or a position without values shows as land",
-        f"    ax.set_facecolor({_py(TRANSECT_LAND)})",
+        f"    ax.set_facecolor({_py(LAND)})",
         "    ax.set_title(title)",
         "for ax in axes.ravel()[len(panels):]:",
         "    ax.set_visible(False)",
@@ -1548,7 +1550,7 @@ def _months_code(path, line, limits, extend, label, size):
         'options = {"cmap": "viridis", "vmin": limits[0], "vmax": limits[1], "shading": "nearest"}',
         *draw,
         "# what has no values shows as land",
-        f"ax.set_facecolor({_py(TRANSECT_LAND)})",
+        f"ax.set_facecolor({_py(LAND)})",
         f"fig.colorbar(mesh, ax=ax, extend={_py(extend)}, label={_py(label)})",
     )
 

@@ -72,7 +72,7 @@ See :doc:`recipes` for details.
     You can use whatever you want for the `name` parameter when registering observational datasets. This is only used internally by OceanVal to keep track of things, to name files etc.
     Reports and plots will use the `short_name`, `long_name` and `short_title` parameters for labelling. If you want a better looking report, you should set these parameters.
 
-    Every colour bar and axis of a report names a variable the same way: OceanVal's built-in variables have one name each, in every figure and for every dataset (e.g. "Nitrate concentration (mmol m\ :sup:`-3`)"), never the name the model's file gives the variable; a variable of your own, or one you give a `long_name`, is named by its `long_name`. A colour bar to the right of a figure is 80% as tall as the maps or panels beside it, with its title on its right, reading from top to bottom.
+    Every colour bar and axis of a report names a variable the same way: OceanVal's built-in variables have one name each, in every figure and for every dataset (e.g. "Nitrate concentration (mmol m\ :sup:`-3`)"), never the name the model's file gives the variable; a variable of your own, or one you give a `long_name`, is named by its `long_name`. A colour bar to the right of a figure is 80% as tall as the maps or panels beside it, with its title on its right, reading from top to bottom. Land has the same grey on every map.
 
     You can validate a variable against more than one gridded or point (in-situ) dataset by calling `add_gridded_comparison` or `add_point_comparison` once per dataset, with the same `name` and a different `source`.
 

@@ -133,7 +133,7 @@ def plot_clim():
             **polar_maps.layout(poles[0]),
             limits = [z_min, z_max],
             norm = transformation,
-            land = "lightgrey",
+            land = LAND,
             grid_labels = False,
             legend = clim_legend,
         )
@@ -144,7 +144,7 @@ def plot_clim():
             var = ["model", "observation"],
             limits = [z_min, z_max],
             norm = transformation,
-            land = "lightgrey",
+            land = LAND,
             grid_labels = False,
             legend = clim_legend,
         )

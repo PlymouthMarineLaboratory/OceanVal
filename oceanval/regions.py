@@ -10,6 +10,8 @@ scripts/make_region_files.py, which says where their boundaries come from.
 
 import importlib.resources
 
+from oceanval.map_land import LAND
+
 # name: what the windows call it
 BUILT_IN = {
     "nwes": "Northwest European Shelf subregions",
@@ -113,7 +115,7 @@ def panel_map(regions):
                              subplot_kw={"projection": ccrs.PlateCarree()}, constrained_layout=True)
     dark = ListedColormap(["#333333"])
     for ax, (title, lon, lat, inside) in zip(axes.ravel(), panels):
-        ax.add_feature(cfeature.LAND.with_scale("110m"), facecolor="lightgrey", zorder=1)
+        ax.add_feature(cfeature.LAND.with_scale("110m"), facecolor=LAND, zorder=1)
         ax.pcolormesh(lon, lat, np.where(inside, 1.0, np.nan), cmap=dark, vmin=0, vmax=1, shading="nearest",
                       transform=ccrs.PlateCarree(), zorder=2)
         if extent is not None:

@@ -275,7 +275,7 @@ def drawn_aspect(path, key):
             ds.subset(time=0)
             ds.run()
         fig = plt.figure(figsize=(4, 4))
-        ds.pub_plot(var=key, legend_position=None, fig=fig)
+        ds.pub_plot(var=key, land=ap.LAND, legend_position=None, fig=fig)
         fig.canvas.draw()
         box = fig.axes[0].get_position()
         return float(box.width / box.height)
@@ -1202,7 +1202,7 @@ def _sections_code(info, sims, files, line, limits, extend, cmap, label, size, c
         f'        cmap={_py(cmap)}, vmin=limits[0], vmax=limits[1], shading="nearest",',
         "    )",
         "    # the seabed, and anything else without values, shows as land",
-        f"    ax.set_facecolor({_py(ap.TRANSECT_LAND)})",
+        f"    ax.set_facecolor({_py(ap.LAND)})",
         "    ax.set_xlim(grid.columns.min(), grid.columns.max())",
         "    ax.xaxis.set_major_locator(MaxNLocator(4))",
         "    ax.xaxis.set_major_formatter(FuncFormatter(position_text))",
@@ -1253,7 +1253,7 @@ def _monthly_sections_code(info, sims, files, line, limits, extend, cmap, label)
         "            grid.columns.values, grid.index.values, np.ma.masked_invalid(grid.values),",
         f'            cmap={_py(cmap)}, vmin=limits[0], vmax=limits[1], shading="nearest",',
         "        ) if grid.size else mesh",
-        f"        ax.set_facecolor({_py(ap.TRANSECT_LAND)})",
+        f"        ax.set_facecolor({_py(ap.LAND)})",
         "        ax.xaxis.set_major_locator(MaxNLocator(3))",
         "        ax.xaxis.set_major_formatter(FuncFormatter(position_text))",
         '        ax.set_title((name + ": " if len(simulations) > 1 else "") + calendar.month_abbr[months[number]], fontsize=9)',
@@ -1313,7 +1313,7 @@ def _month_grids_code(info, sims, files, line, limits, extend, label, size, colu
         *draw,
         "    ax.set_title(name)",
         "    # what has no values shows as land",
-        f"    ax.set_facecolor({_py(ap.TRANSECT_LAND)})",
+        f"    ax.set_facecolor({_py(ap.LAND)})",
         "for ax in axes[len(simulations):]:",
         "    ax.set_visible(False)",
         f"fig.colorbar(mesh, ax=list(axes[:len(simulations)]), extend={_py(extend)}, label={_py(label)})",

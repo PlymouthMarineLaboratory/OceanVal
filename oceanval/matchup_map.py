@@ -55,6 +55,8 @@ from collections import namedtuple
 import numpy as np
 import pandas as pd
 
+from oceanval.map_land import LAND
+
 TIME_COLUMNS = ("year", "month", "day")
 VALUES = ("model", "observation")
 # the decimals a location's longitude and latitude are rounded to
@@ -73,7 +75,7 @@ MONTH_NAMES = (
 )
 # the font of the figures' text, which is that of the report's pages (nbconvert's --jp-content-font-family)
 FONT = "system-ui, -apple-system, blinkmacsystemfont, 'Segoe UI', helvetica, arial, sans-serif"
-SEA, SHORE, GRID = "#f2f6f8", "#b4bcc1", "#e2e8eb"
+SEA, GRID = "#f2f6f8", "#e2e8eb"
 # a location with no bias to show (a cast with no surface minus bottom temperature)
 NO_BIAS = "#8a8f94"
 # the map's tool buttons, in pixels: Bokeh's own are 30, and these are twice that less a fifth (the user's wishes,
@@ -488,7 +490,7 @@ def map_figure(locations, mapper, bar_title, coloured="Mean bias", counted="Matc
 
     xs, ys = _land(box)
     if xs:
-        plot.multi_polygons(xs, ys, fill_color=SHORE, line_color=None)
+        plot.multi_polygons(xs, ys, fill_color=LAND, line_color=None)
 
     # (a tooltip takes a column for each of its rows: depths and kind are only that)
     source = ColumnDataSource({"lon": [], "lat": [], "bias": [], "depths": [], "kind": []}, name="mm-locations")

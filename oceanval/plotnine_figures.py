@@ -23,6 +23,8 @@ import math
 import numpy as np
 import pandas as pd
 
+from oceanval.map_land import LAND
+
 # an area no wider or taller than this (degrees) has the detailed land
 SMALL_AREA = 50
 
@@ -34,8 +36,6 @@ MODEL = "#d03b3b"
 BAND = "#c9c8c2"
 INK = "#0b0b0b"
 MUTED = "#52514e"
-# what has no values in a transect's panels (the seabed, land), as on its map
-LAND = "#d9dee0"
 # the two lines of every model-and-observations figure, named as their legend names them
 LINES = {"Observations": OBS, "Model": MODEL}
 # the colours of values, and of a bias (model minus observations) on a scale symmetric about 0,
@@ -313,7 +313,7 @@ def _land(box):
     return land if len(land) else None
 
 
-def _land_layer(lon, lat, fill, colour=None):
+def _land_layer(lon, lat):
     """geom_map of the land around the points lon, lat (1° beyond them), or []."""
     from plotnine import geom_map
 
@@ -325,7 +325,7 @@ def _land_layer(lon, lat, fill, colour=None):
     land = _land(box)
     if land is None:
         return []
-    return [geom_map(data=land, fill=fill, colour=colour if colour else None, size=0.2 if colour else 0)]
+    return [geom_map(data=land, fill=LAND, colour=None, size=0)]
 
 
 def _limits(values):
@@ -358,7 +358,7 @@ def locations_map(df_locs):
     """The point page's map of where the observations matched up are."""
     from plotnine import aes, geom_point, ggplot, theme_gray
 
-    plot = ggplot() + _land_layer(df_locs.lon, df_locs.lat, "#999999")
+    plot = ggplot() + _land_layer(df_locs.lon, df_locs.lat)
     plot += geom_point(df_locs, aes("lon", "lat"))
     plot += theme_gray(base_size=14)
     plot += _map_base(df_locs.lon, df_locs.lat)
@@ -375,7 +375,7 @@ def mean_map(df, label):
     df_map["value"] = np.minimum(df_map.value, df_map.value.quantile(0.98))
     df_map["variable"] = pd.Categorical(df_map.variable.str.title(), ["Model", "Observation"])
     ncol, nrow = _panels(df_map.variable.nunique())
-    plot = ggplot() + _land_layer(df.lon, df.lat, "#999999")
+    plot = ggplot() + _land_layer(df.lon, df.lat)
     plot += geom_point(df_map, aes("lon", "lat", colour="value"))
     plot += theme_gray(base_size=14)
     plot += _map_base(df.lon, df.lat)
@@ -407,7 +407,7 @@ def bias_map(df, high, label):
     from plotnine import (aes, element_text, facet_wrap, geom_point, ggplot, scale_colour_gradient2, theme,
                           theme_dark)
 
-    plot = ggplot() + _land_layer(df.lon, df.lat, "#b3b3b3")
+    plot = ggplot() + _land_layer(df.lon, df.lat)
     data = df.sort_values("month") if "month" in df.columns else df
     if "month" in data.columns:
         data = data.assign(month=_month_names(data.month))
@@ -497,7 +497,7 @@ def depth_locations_map(df_mapped, depth_levels):
 
     data = df_mapped.assign(depth=pd.Categorical(df_mapped.depth, list(depth_levels)))
     ncol, nrow = _panels(data.depth.nunique())
-    plot = ggplot() + _land_layer(data.lon, data.lat, "#999999")
+    plot = ggplot() + _land_layer(data.lon, data.lat)
     plot += geom_point(data, aes("lon", "lat"), size=0.2)
     plot += theme_gray(base_size=14)
     plot += _map_base(data.lon, data.lat)
@@ -516,7 +516,7 @@ def depth_matchup_map(df_map, depth_levels):
                           scale_y_continuous, theme, theme_bw)
 
     data = df_map.assign(depth_bin=pd.Categorical(df_map.depth_bin, list(depth_levels)))
-    plot = ggplot() + _land_layer(data.lon, data.lat, "grey", colour="grey")
+    plot = ggplot() + _land_layer(data.lon, data.lat)
     plot += geom_point(data, aes("lon", "lat"), size=0.5)
     plot += coord_cartesian(xlim=_limits(data.lon), ylim=_limits(data.lat), expand=False)
     plot += facet_grid("variable ~ depth_bin")
@@ -967,7 +967,7 @@ def iron_layer_maps(df, name, units, cell=IRON_CELL):
     frame = frame.assign(panel=pd.Categorical(
         [titles[key] for key in zip(frame.layer, frame.name)], [title for _, _, title in panels]
     ))
-    plot = ggplot() + _land_layer([-179.5, 179.5], [-89.5, 89.5], "#999999")
+    plot = ggplot() + _land_layer([-179.5, 179.5], [-89.5, 89.5])
     plot += geom_tile(frame, aes("lon", "lat", fill="value"), width=cell, height=cell)
     plot += _value_scale(frame.value, _bar_title(name, units), log=True)
     plot += coord_fixed(ratio=1, xlim=(-180, 180), ylim=(-90, 90), expand=False)

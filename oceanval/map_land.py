@@ -1,4 +1,5 @@
-"""The land of the maps nctoolkit draws, put beneath the data, with the lakes as water.
+"""The colour of the land in every map (LAND), and the land of the maps nctoolkit draws, put
+beneath the data, with the lakes as water.
 
 nctoolkit's pub_plot and panel_plot draw Natural Earth's land over the data
 (cartopy gives a feature a zorder of 1.5, a pcolormesh 1), and Natural Earth's
@@ -13,6 +14,11 @@ write the function out (LAND_CODE), so it must import everything it uses.
 """
 
 import inspect
+
+# the land of every map OceanVal draws, and the seabed of its sections: the grey of the IPCC's
+# CMIP6 sea surface temperature maps (the user's choice, 2026-12-28). It stands apart from both
+# viridis and RdBu_r. Every map takes it from here (tests/test_land_colour.py checks)
+LAND = "#b3b3b3"
 
 
 def land_below(fig=None):

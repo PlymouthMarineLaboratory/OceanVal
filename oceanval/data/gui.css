@@ -77,7 +77,8 @@
   --accent-hover: var(--teal-700);
   --accent-soft: rgba(15, 143, 150, 0.13);
   --line-strong: #c5d7da;
-  --land: #d9dee0;
+  /* the land of a section's map: map_land.LAND, as in the figures */
+  --land: #b3b3b3;
   --tick-line: #9db4bb;
   --dashed-line: #b9cfd3;
   --bar-bg: rgba(255, 255, 255, 0.94);
