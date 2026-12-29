@@ -5248,7 +5248,9 @@
           about.streams.length > 1 ? el("span", { class: "vw-list__more", text: `In ${about.streams.length} file types` }) : null,
         );
       });
-      const none = Object.keys(this.catalogue.variables).length ? "No variable matches that." : "No variable here can be mapped.";
+      const none = Object.keys(this.catalogue.variables).length ? "No variable matches that."
+        : this.catalogue.unplaced ? "The files do not say where the mesh's cells are. Put the file of its longitudes and latitudes beside them."
+        : "No variable here can be mapped.";
       const list = this.$("list");
       const kept = list.scrollTop;
       list.replaceChildren(...(items.length ? items : [el("li", { class: "vw-list__none", text: none })]));

@@ -2,16 +2,17 @@
 json_items.
 
 How a map is drawn follows ncplot (ncplot/plot.py): an image for a regular
-longitude/latitude grid, a quadmesh for an uneven or curvilinear one, the
+longitude/latitude grid, or one with uneven 1-D axes (spread), the
 grid's own indices when its longitudes/latitudes cannot place the cells
 (ncplot's change_coords: model grids whose land cells all have 0 or a fill
-value), a colour scale symmetric about 0 in RdBu_r when the values span 0
-(ncplot's _get_color_limits), and coastlines at a resolution set by the
+value), a colour scale symmetric about 0 in RdBu_r when the values span 0 by
+more than a little (colour_limits, ncplot's _get_color_limits), and coastlines at a resolution set by the
 extent (get_coastline), from Natural Earth (cartopy), drawn over the map in
-its own axes (coastline_overlay). An unstructured grid, and a curvilinear
-one a quadmesh would pull out of shape (a global ocean grid's seam and north
-fold, cells piled up in one place, cells turned over), is drawn on a regular longitude-latitude
-grid instead (oceanval.viewer_grid).
+its own axes (coastline_overlay). A grid with 2-D longitudes and latitudes
+(NEMO's) is an image too, not ncplot's quadmesh, whose cells a browser draws
+one by one with a pale line round each: its own cells where they are on a
+regular grid (_on_axes), else, as an unstructured grid is, on a regular
+longitude-latitude grid (oceanval.viewer_grid).
 
 holoviews, hvplot and bokeh take seconds to import, so they are imported
 when the first map is drawn, not with this module, which the window imports.
@@ -30,7 +31,19 @@ from oceanval import viewer_cells, viewer_grid
 MAX_QUADS = 250_000
 # an image of more than this is thinned out too
 MAX_PIXELS = 4_000_000
+# and one of a grid whose axes are only nearly even (_evened: HYCOM's, 19 million cells) than this: enough to be finer
+# than the quadmesh it would be, and as quick
+MAX_EVENED = 1_500_000
+# 2-D longitudes and latitudes within this much of a cell of a regular grid's are of one
+AXIS_TOLERANCE = 0.01
+# values are either side of 0, for the colours, if those of the lesser side go this share as far from it as the other's
+SLIGHT = 0.01
 
+# Said of a map whose files have only nominal longitudes and latitudes (viewer_places.nominal).
+NOMINAL = (
+    "The files give only nominal longitudes and latitudes, so cells can be degrees from where they are shown. "
+    "With the model's grid file (ocean_static.nc) beside them, they would be in their places."
+)
 COLOUR_MAPS = ["viridis", "cividis", "plasma", "inferno", "magma", "RdBu_r", "coolwarm", "Blues", "YlGnBu", "gray"]
 
 
@@ -211,7 +224,9 @@ def _render(plot, axes=None, mark=False):
 def colour_limits(values, vmin=None, vmax=None, log=False):
     """The colour scale's limits, and whether it is symmetric about 0: the
     limits given, or the values' range, made symmetric about 0 when it spans
-    it (as ncplot's _get_color_limits)."""
+    it (as ncplot's _get_color_limits), unless it hardly does: one side less
+    than SLIGHT of the other (a few cells of a sea floor above the sea, or a
+    nutrient's rounding below 0) would leave half the colours unused."""
     finite = np.asarray(values, dtype="float64")
     finite = finite[np.isfinite(finite)]
     if log:
@@ -224,7 +239,7 @@ def colour_limits(values, vmin=None, vmax=None, log=False):
         return (float(vmin), max(high, float(vmin))), False
     if vmax is not None:
         return (min(low, float(vmax)), float(vmax)), False
-    if low < 0 < high and not log:
+    if low < 0 < high and not log and min(-low, high) >= SLIGHT * max(-low, high):
         top = max(-low, high)
         return (-top, top), True
     if low == high:
@@ -250,6 +265,22 @@ def _uneven(values):
     if steps.min() == 0:
         return True
     return steps.max() / steps.min() > 1.001
+
+
+def _evened(values):
+    """The evenly spaced positions that values are of, each within AXIS_TOLERANCE of a cell (they can be a little off:
+    float32, or packed, in the file), or None if they are not."""
+    values = np.asarray(values, dtype="float64")
+    if values.size < 2 or not np.all(np.isfinite(values)):
+        return None
+    even = np.linspace(values[0], values[-1], values.size)
+    step = abs(even[1] - even[0])
+    return even if step > 0 and np.abs(values - even).max() <= AXIS_TOLERANCE * step else None
+
+
+def _rising_or_falling(values):
+    steps = np.diff(np.asarray(values, dtype="float64"))
+    return bool(np.all(steps > 0) or np.all(steps < 0))
 
 
 def _thin(data, limit):
@@ -310,20 +341,54 @@ def mesh_image(data, about, mesh):
     return drawn, about, note
 
 
+def faces_image(data, about, mesh, on):
+    """mesh_image for a slice of a variable on a mesh the UGRID conventions describe (a viewer_places.FaceMesh): on, "node"
+    or "face", is what of it the values are on."""
+    raster = mesh.raster()
+    values = np.asarray(data.values).ravel()
+    image = raster.image(values, "node") if on == "node" else raster.image(values[mesh.faces], "nele")
+    y, x = ("y", "x") if mesh.cartesian else ("lat", "lon")
+    drawn = xr.DataArray(image, dims=(y, x), coords={y: raster.y_axis, x: raster.x_axis}, name=data.name)
+    where = "nodes, shaded across each triangle" if on == "node" else "cells, each filled with its value"
+    note = (
+        f"The mesh of {mesh.nodes:,} nodes and {mesh.count:,} cells, the values on its {where}, drawn on a grid of "
+        f"{raster.shape[1]} by {raster.shape[0]}."
+    )
+    if mesh.cartesian:
+        note += " It is in metres, and its files do not say on what map projection, so there is no coastline."
+    return drawn, dict(about, horizontal=[y, x], lon=x, lat=y), note
+
+
 def needs_raster(lons, lats, values):
     """Whether a grid at lons, lats is drawn on a regular grid (see
-    oceanval.viewer_grid) rather than as a quadmesh: an unstructured grid
-    (1-D, cells along one dimension), or a curvilinear one with a seam,
-    cells in the same places, cells turned over (viewer_grid.has_folds), or
-    cells with values and no longitude or latitude."""
-    if lons.ndim == 1 and lats.ndim == 1:
-        return lons.shape == lats.shape == values.shape and values.ndim == 1
-    if lons.ndim != 2 or lons.shape != lats.shape:
-        return False
-    if viewer_grid.has_seam(lons) or _repeated_coordinates(lons, lats) or viewer_grid.has_folds(lons, lats):
-        return True
-    unplaced = ~np.isfinite(lons) | ~np.isfinite(lats)
-    return bool(unplaced.any())
+    oceanval.viewer_grid): an unstructured grid (1-D, cells along one
+    dimension), one in tiles (3-D), or one with 2-D longitudes and latitudes, unless it is one
+    cell wide (or _on_axes has put it on 1-D ones)."""
+    if lons.ndim == lats.ndim == values.ndim and lons.ndim in (1, 3):
+        return lons.shape == lats.shape == values.shape
+    return lons.ndim == 2 and lons.shape == lats.shape and min(lons.shape) > 1
+
+
+def _on_axes(data, lon, lat):
+    """data with 1-D longitudes and latitudes in place of its 2-D ones, where
+    those are of a regular grid (NEMO's AMM7): the longitude changes, evenly,
+    along one dimension only and the latitude along the other, each cell
+    within AXIS_TOLERANCE of a cell of its place (what float32 rounds). As it was if not."""
+    if data.ndim != 2 or data[lon].ndim != 2 or data[lat].ndim != 2 or min(data.shape) < 2:
+        return data
+    for x_dim, y_dim in (data.dims, data.dims[::-1]):
+        places = {}
+        for key, along, across in ((lon, x_dim, y_dim), (lat, y_dim, x_dim)):
+            found = np.asarray(data[key].transpose(across, along).values, dtype="float64")
+            even = np.linspace(found[0, 0], found[0, -1], found.shape[1])
+            step = abs(even[1] - even[0])
+            # (not finite, or all in one place: False)
+            if not (step > 0 and np.abs(found - even).max() <= AXIS_TOLERANCE * step):
+                break
+            places[key] = (along, even, data[key].attrs)
+        else:
+            return data.drop_vars([lon, lat]).assign_coords(places)
+    return data
 
 
 def cells_image(data, lon, lat):
@@ -332,7 +397,7 @@ def cells_image(data, lon, lat):
     viewer_cells), when it needs it (needs_raster) and its cells can be
     placed; else None."""
     lons, lats = np.asarray(data[lon].values), np.asarray(data[lat].values)
-    if lons.ndim == 2 and data[lat].dims != data.dims:
+    if lons.ndim > 1 and data[lat].dims != data.dims:
         data = data.transpose(*data[lat].dims)
     values = np.asarray(data.values)
     if not needs_raster(lons, lats, values) or (lons.shape != values.shape):
@@ -350,6 +415,8 @@ def cells_image(data, lon, lat):
     )
     shape = " by ".join(f"{size:,}" for size in lons.shape)
     kind = "unstructured grid" if lons.ndim == 1 else "grid"
+    if lons.ndim == 3:
+        shape = f"{lons.shape[0]} tiles of {' by '.join(f'{size:,}' for size in lons.shape[1:])}"
     note = (
         f"The {kind}'s {shape} cells are drawn on a regular {raster.step:.3g}° longitude-latitude grid, "
         "each point taking the value of the cell it is in."
@@ -424,6 +491,11 @@ def _lay_out(data, about, name, mesh=None):
         cells = viewer_cells.MeshCells(about["mesh"], mesh.raster())
         data, about, note = mesh_image(data, about, mesh)
         notes.append(note)
+    elif about.get("faces") and mesh is not None:
+        dim, on = about["cells"], about["faces"]["on"]
+        cells = viewer_cells.FaceCells(dim, mesh.raster(), on)
+        data, about, note = faces_image(data.transpose(dim, ...), about, mesh, on)
+        notes.append(note)
     # a grid can be one cell wide (a zonal mean, a section, a model of one water column)
     extra = [dim for dim in data.dims if data.sizes[dim] == 1 and dim not in about["horizontal"]]
     data = data.squeeze(extra, drop=True).astype("float64")
@@ -431,24 +503,35 @@ def _lay_out(data, about, name, mesh=None):
     lon, lat = about.get("lon"), about.get("lat")
     if lon not in data.coords or lat not in data.coords:
         lon = lat = None
+    if about.get("nominal"):
+        notes.append(NOMINAL)
+    if lon is not None:
+        data = _on_axes(data, lon, lat)
     drawn = cells_image(data, lon, lat) if lon is not None else None
     if drawn is not None:
         data, note, cells = drawn
         notes.append(note)
         lon, lat = "lon", "lat"
-    elif about.get("cells"):
+    elif about.get("cells") and cells is None:
         raise ValueError("The grid's longitudes and latitudes cannot place its cells, so it cannot be drawn.")
     y_dim, x_dim = about["horizontal"][-2:] if drawn is None else ("lat", "lon")
-    kind, axes = "image", "lonlat"
+    kind, axes, limit = "image", "lonlat", MAX_PIXELS
     one_wide = 1 in data.shape
     if one_wide and lon is not None and data[lon].ndim == data[lat].ndim == 2:
         data = _one_wide(data, lon, lat)
     if lon is not None:
         lons, lats = np.asarray(data[lon].values), np.asarray(data[lat].values)
         if lons.ndim == 1 and lats.ndim == 1:
-            # a regular lon-lat grid is an image; an uneven one a quadmesh
+            # a regular lon-lat grid is an image; an uneven one a quadmesh (which spread makes an image of)
             x, y = lon, lat
-            kind = "quadmesh" if _uneven(lats) or _uneven(lons) else "image"
+            for key, values in ((lon, lons), (lat, lats)):
+                if _uneven(values):
+                    even = _evened(values)
+                    if even is None:
+                        kind = "quadmesh"
+                    else:
+                        limit = MAX_EVENED
+                        data = data.assign_coords({key: (data[key].dims, even, data[key].attrs)})
             if data[lat].dims[0] != data.dims[0]:
                 data = data.transpose(data[lat].dims[0], data[lon].dims[0])
         elif not np.all(np.isfinite(lons)) or not np.all(np.isfinite(lats)) or _repeated_coordinates(lons, lats):
@@ -467,7 +550,7 @@ def _lay_out(data, about, name, mesh=None):
     if one_wide:
         # HoloViews cannot tell how wide the one cell of an image is, and makes that of a mesh 1 wide
         kind = "quadmesh"
-    data, stride = _thin(data, MAX_QUADS if kind == "quadmesh" else MAX_PIXELS)
+    data, stride = (data, 1) if _spreads(data, x, y, kind) else _thin(data, MAX_QUADS if kind == "quadmesh" else limit)
     if stride > 1:
         notes.append(f"Every {_ordinal(stride)} cell is shown, as the grid is large.")
     if cells is None and data[x].ndim == 1:
@@ -479,6 +562,34 @@ def _lay_out(data, about, name, mesh=None):
         # HoloViews takes 1-D coordinates only from dimensions of their own names
         data = data.swap_dims({data[axis].dims[0]: axis for axis in (x, y) if data[axis].dims[0] != axis})
     return _Layout(data, x, y, kind, cells, notes)
+
+
+def _spreads(data, x, y, kind):
+    """Whether a map is a rectilinear mesh that spread makes an image of."""
+    return (
+        kind == "quadmesh" and min(data.shape) > 1 and data[x].ndim == data[y].ndim == 1
+        and _rising_or_falling(data[x].values) and _rising_or_falling(data[y].values)
+    )
+
+
+def spread(layout):
+    """layout, or, if it is a mesh of unevenly spaced rows or columns (a Mercator grid's latitudes), an image of it: a
+    browser draws a mesh's cells one by one, with a pale line round each. Each pixel has the value of the cell it is in."""
+    data, x, y = layout.data, layout.x, layout.y
+    if not _spreads(data, x, y, layout.kind):
+        return layout
+    pixels, taken = {}, {}
+    for axis in (x, y):
+        centres = data[axis].values
+        pixels[axis], taken[axis] = viewer_cells.even_pixels(centres, _evened(centres) is not None)
+    cells = viewer_cells.PixelCells(
+        layout.cells, pixels[x], pixels[y], data[x].values[taken[x]], data[y].values[taken[y]],
+    )
+    image = xr.DataArray(
+        data.transpose(y, x).values[np.ix_(taken[y], taken[x])], dims=(y, x),
+        coords={y: (y, pixels[y], data[y].attrs), x: (x, pixels[x], data[x].attrs)}, name=data.name, attrs=data.attrs,
+    )
+    return layout._replace(data=image, kind="image", cells=cells)
 
 
 def moved_to(layout, centre):
@@ -506,7 +617,6 @@ def moved_to(layout, centre):
         # what were its two ends meet in the middle, not always a cell apart
         if kind == "image" and _uneven(data[x].values):
             kind = "quadmesh"
-            data, _ = _thin(data, MAX_QUADS)
     return layout._replace(data=data, kind=kind, cells=viewer_cells.MovedCells(layout.cells, centre))
 
 
@@ -521,7 +631,7 @@ def middle_longitude(data, about, name, mesh=None):
 
 def cells_of(data, about, name, mesh=None, centre=None):
     """The viewer_cells of a map (see draw_map), which is not drawn."""
-    return moved_to(_lay_out(data, about, name, mesh), centre).cells
+    return spread(moved_to(_lay_out(data, about, name, mesh), centre)).cells
 
 
 def map_plot(data, about, name, **options):
@@ -539,7 +649,7 @@ def draw_map(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coas
     several maps of different areas that are to stay in one place."""
     import hvplot.xarray  # noqa: F401 - registers .hvplot
 
-    data, x, y, kind, cells, notes = moved_to(_lay_out(data, about, name, mesh), centre)
+    data, x, y, kind, cells, notes = spread(moved_to(_lay_out(data, about, name, mesh), centre))
     (low, high), symmetric = colour_limits(data.values, vmin, vmax, log)
     if log and high <= 0:
         log = False
@@ -567,7 +677,7 @@ def draw_map(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coas
         # shared coastline, once one map has been drawn, refuses many of the maps after it
         if coast and about.get("mesh") and not isinstance(cells, viewer_cells.MovedCells):
             line, coast_notes = mesh_coastline(mesh, x, y)
-        elif coast and cells.axes:
+        elif coast and cells.axes == "lonlat":
             line, coast_notes = _grid_coastline(data, x, y, kind, frame)
         else:
             line, coast_notes = None, []

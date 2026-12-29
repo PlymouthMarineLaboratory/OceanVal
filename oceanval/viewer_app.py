@@ -781,7 +781,7 @@ class ViewerSteps(LinkedSteps):
                 vmax=_number(query.get("vmax")),
                 log=query.get("log") == "1",
                 coast=query.get("coast") == "1",
-                mesh=found.mesh(stream) if about.get("mesh") else None,
+                mesh=found.mesh_under(stream, about),
                 centre=centre, frame=frame,
             )
         if about["units_differ"]:
@@ -792,8 +792,8 @@ class ViewerSteps(LinkedSteps):
             notes.append("Every cell is missing, so there is nothing to show. Check the missing values.")
         record = found.streams[int(stream)]
         _, index, _ = record["steps"][min(max(step, 0), len(record["steps"]) - 1)]
-        # said to the user, as the coastline they asked for is not all there
-        warning = next((note for note in notes if note.startswith(viewer_plots.COAST_FAILED)), None)
+        # said to the user: the coastline they asked for is not all there, or the cells are not where they should be
+        warning = next((note for note in notes if note.startswith((viewer_plots.COAST_FAILED, viewer_plots.NOMINAL))), None)
         return {
             "ok": True, "item": item, "notes": notes, "clim": clim, "when": when, "n_missing": n_missing,
             "warning": warning, "drawn": slot.points.drew(cells, data if keep else None),
@@ -834,7 +834,7 @@ class ViewerSteps(LinkedSteps):
             # a map drawn too long ago for its cells to be kept: laid out again
             data, _ = found.field(stream, names, _whole(query.get("step")) or 0, _whole(query.get("level")) or 0, slot.missing)
             cells = viewer_plots.cells_of(
-                data, about, about["name"], found.mesh(stream) if about.get("mesh") else None, _number(query.get("centre")),
+                data, about, about["name"], found.mesh_under(stream, about), _number(query.get("centre")),
             )
         cell = cells.at(x, y)
         if cell is None:

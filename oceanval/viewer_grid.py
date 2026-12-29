@@ -1,9 +1,10 @@
 """Grids the viewer cannot draw as they are, drawn on a regular longitude-latitude
 grid instead: an unstructured grid (ICON's or FESOM's cells along one dimension,
-with a longitude and latitude each) and a curvilinear one that a quadmesh pulls
-out of shape (the seam of a global ocean grid, where the longitudes jump by 360
+with a longitude and latitude each) and a curvilinear one (a rotated regional
+grid, or a global ocean one, with a seam, where the longitudes jump by 360
 degrees, and the north fold of a tripolar one, where two rows of cells are in
-the same places), as the native grids of the CMIP6 ocean models are.
+the same places, as the native grids of the CMIP6 ocean models are). A quadmesh
+of these has a line round each cell, and is pulled out of shape by a seam or fold.
 
 Each pixel of the image takes the value of the cell whose centre is nearest
 (on the sphere, so the seam and the fold do not matter), if it is near enough
@@ -16,7 +17,10 @@ land processors it leaves out at one point; more than the two cells of a north
 fold or a repeated column), are left out. A pixel whose cell has no value
 takes the next nearest cell it is in that has one (OWNERS are looked at), on
 a grid folded over itself only (has_folds: a ROMS grid's lines crossing),
-which can put land cells over sea cells. Which cell each pixel takes is worked out once for a grid (Raster) and
+which can put land cells over sea cells. Where that is much of the grid (layered:
+a ROMS grid squashed over land, layers of its land cells lying over its sea) only the cells with values are placed, as if
+there were no others (of_values). A pixel in no cell, though it has a cell's centre in it or is a hole between
+pixels that are in one, takes its nearest (_fill). Which cell each pixel takes is worked out once for a grid (Raster) and
 kept (raster_for), so each map after the first costs one take. The cells'
 corners (CMIP's vertices) are not needed.
 """
@@ -38,6 +42,8 @@ RADIUS_FACTOR = 0.75
 NEIGHBOURS = 8
 # a pixel's cells looked at, nearest first: the first with a value that the pixel is in gives it its value
 OWNERS = 16
+# a grid with more than this share of its cells turned over is layered over itself (a tripolar grid's fold is under 0.003)
+LAYERED = 0.02
 # rasters kept, for the grids drawn last
 KEPT = 4
 _kept = OrderedDict()
@@ -67,14 +73,14 @@ def has_seam(lon):
         )
 
 
-def has_folds(lon, lat):
-    """Whether some cells of a 2-D grid are turned over: the quadrilateral of
-    four neighbouring centres goes round the other way from most (a ROMS
-    grid's lines crossing over land), which a quadmesh draws as spikes
-    across the map."""
+def fold_share(lon, lat):
+    """The share of the cells of a 2-D grid that are turned over: the
+    quadrilateral of four neighbouring centres goes round the other way from
+    most (a ROMS grid's lines crossing over land), which a quadmesh draws as
+    spikes across the map."""
     lon, lat = np.asarray(lon, dtype="float64"), np.asarray(lat, dtype="float64")
     if lon.ndim != 2 or min(lon.shape) < 2:
-        return False
+        return 0.0
     # longitudes as steps from a neighbour, so a seam is no fold
     along = _wrap(lon[:-1, 1:] - lon[:-1, :-1]), lat[:-1, 1:] - lat[:-1, :-1]
     across = _wrap(lon[1:, :-1] - lon[:-1, :-1]), lat[1:, :-1] - lat[:-1, :-1]
@@ -82,8 +88,13 @@ def has_folds(lon, lat):
         turn = along[0] * across[1] - along[1] * across[0]
         turn = turn[np.isfinite(turn) & (turn != 0)]
     if not turn.size:
-        return False
-    return bool(min((turn > 0).sum(), (turn < 0).sum()) > 0)
+        return 0.0
+    return float(min((turn > 0).sum(), (turn < 0).sum()) / turn.size)
+
+
+def has_folds(lon, lat):
+    """Whether any cells of a 2-D grid are turned over (fold_share)."""
+    return fold_share(lon, lat) > 0
 
 
 def _grid_radius(xyz):
@@ -128,13 +139,12 @@ def _degrees(chord):
 
 class Raster:
     """For the cells at lon, lat (arrays of one shape: a curvilinear grid's 2-D
-    ones, or an unstructured grid's 1-D ones), a regular longitude-latitude
+    ones, an unstructured grid's 1-D ones, or the 3-D ones of a grid in tiles, whose
+    cells are taken as an unstructured grid's are), a regular longitude-latitude
     grid (x_axis, y_axis: the pixels' centres) over them, at most max_side
     pixels on its longest side, and for each pixel the cell it is in, if any."""
 
     def __init__(self, lon, lat, max_side=MAX_SIDE):
-        from scipy.spatial import cKDTree
-
         lon = np.asarray(lon, dtype="float64")
         lat = np.asarray(lat, dtype="float64")
         self.cells = lon.size
@@ -155,6 +165,8 @@ class Raster:
         else:
             radius, nearest = np.zeros(lon.shape), np.zeros(lon.shape)
             if usable.sum() >= 2:
+                from scipy.spatial import cKDTree
+
                 tree = cKDTree(xyz[usable])
                 radius[usable], nearest[usable] = _cloud_radius(tree, xyz[usable])
         # the two cells in one place (across a fold) are as big as the bigger: the nearest of them is either
@@ -195,14 +207,34 @@ class Raster:
         self.x_axis = x0 + (np.arange(nx) + 0.5) * (x1 - x0) / nx
         self.y_axis = y0 + (np.arange(ny) + 0.5) * (y1 - y0) / ny
 
-        if tree is None or tree.n != len(points):
-            tree = cKDTree(points)
-        px, py = np.meshgrid(self.x_axis, self.y_axis)
-        # pixels farther than any cell's radius from every cell are in none: the search stops there (without the
-        # bound, a pixel far from a dense mesh, on land, searches most of the tree)
         # only a grid folded over itself looks past a pixel's nearest cell: elsewhere a coast's sea would spread
         # into its land cells
-        k = min(OWNERS if has_folds(lon.reshape(self.grid_shape), lat.reshape(self.grid_shape)) else 1, len(points))
+        folded = fold_share(lon.reshape(self.grid_shape), lat.reshape(self.grid_shape))
+        self.layered = folded > LAYERED
+        self.pixels, owners = self._place(
+            points, radius, lons, lats, OWNERS if folded and not self.layered else 1,
+            tree if tree is not None and tree.n == len(points) else None,
+        )
+        # for each pixel, the cells it is in, nearest first (-1: no more); the first is its own cell
+        owners = np.where(owners >= 0, self.kept[owners], -1).astype("int32" if self.cells < 2**31 else "int64")
+        # no more columns than the most cells a pixel is in
+        self.candidates = owners[:, : max(1, int((owners >= 0).sum(axis=1).max()))]
+        self.owners = self.candidates[:, 0]
+        self._of_values = None
+        if self.layered:
+            self._xyz, self._places = xyz, (lons, lats)
+
+    def _place(self, points, radius, lons, lats, k=1, tree=None):
+        """(pixels, cells): the pixels (of the flattened image) in some cell of those at points (on the unit sphere, and
+        at lons, lats as the map has them), a pixel being in one within its radius, and which of the points they are in: up
+        to k of them, nearest first, then -1."""
+        from scipy.spatial import cKDTree
+
+        tree = cKDTree(points) if tree is None else tree
+        px, py = np.meshgrid(self.x_axis, self.y_axis)
+        k = min(k, len(points))
+        # pixels farther than any cell's radius from every cell are in none: the search stops there (without the
+        # bound, a pixel far from a dense mesh, on land, searches most of the tree)
         distance, nearest = tree.query(
             _xyz(px.ravel(), py.ravel()), k=k, workers=-1, distance_upper_bound=float(radius.max()) * (1 + 1e-9)
         )
@@ -210,15 +242,54 @@ class Raster:
         found = nearest < len(points)
         inside = np.zeros(found.shape, dtype=bool)
         inside[found] = distance[found] <= radius[nearest[found]]
-        self.pixels = np.flatnonzero(inside.any(axis=1))
-        # for each pixel, the cells it is in, nearest first (-1: no more); the first is its own cell
-        owners = np.where(inside, self.kept[np.where(found, nearest, 0)], -1)[self.pixels]
+        self._fill(inside, distance, nearest, radius, lons, lats)
+        pixels = np.flatnonzero(inside.any(axis=1))
+        cells = np.where(inside, nearest, -1)[pixels]
         # each pixel's cells in order, those it is in first
-        order = np.argsort(owners < 0, axis=1, kind="stable")
-        owners = np.take_along_axis(owners, order, axis=1).astype("int32" if self.cells < 2**31 else "int64")
-        # no more columns than the most cells a pixel is in
-        self.candidates = owners[:, : max(1, int((owners >= 0).sum(axis=1).max()))]
-        self.owners = self.candidates[:, 0]
+        order = np.argsort(cells < 0, axis=1, kind="stable")
+        return pixels, np.take_along_axis(cells, order, axis=1)
+
+    def _fill(self, inside, distance, nearest, radius, lons, lats):
+        """Puts in their nearest cell (in inside and nearest, (pixels, cells looked at)) the pixels that are in none
+        by the cells' radii, but have the centre of one in them (cells far smaller than the pixels, or long and thin, as
+        a coastal mesh's are along a channel), or are a hole between four that are in one, not farther from the
+        nearest than its own neighbours are (a mesh whose cells change in size)."""
+        ny, nx = self.shape
+        blank = ~inside.any(axis=1)
+        column, row = (
+            np.clip(((values - axis[0]) / (axis[-1] - axis[0]) * (len(axis) - 1) + 0.5).astype("int64"), 0, len(axis) - 1)
+            for values, axis in ((lons, self.x_axis), (lats, self.y_axis))
+        )
+        within = np.full(ny * nx, -1, dtype="int64")
+        within[row * nx + column] = np.arange(len(radius))
+        held = np.flatnonzero(blank & (within >= 0))
+        # (one farther than any cell's radius from its nearest has none found)
+        nearest[held, 0] = np.where(nearest[held, 0] < len(radius), nearest[held, 0], within[held])
+        inside[held, 0] = True
+        covered = np.pad(inside.any(axis=1).reshape(ny, nx), 1)
+        hole = covered[1:-1, :-2] & covered[1:-1, 2:] & covered[:-2, 1:-1] & covered[2:, 1:-1] & ~covered[1:-1, 1:-1]
+        hole = np.flatnonzero(hole.ravel() & (nearest[:, 0] < len(radius)))
+        inside[hole, 0] = distance[hole, 0] <= radius[nearest[hole, 0]] / RADIUS_FACTOR
+
+    def of_values(self, valued):
+        """(pixels, cells) of a layered grid's cells that have a value (valued: whether each has): the pixels in one of
+        them, and which. Kept for the cells asked about last, as they are the same at every time."""
+        key = hashlib.sha1(np.packbits(valued)).hexdigest()
+        kept = self._of_values
+        if kept is None or kept[0] != key:
+            some = valued[self.kept]
+            if not some.any():
+                return np.zeros(0, dtype="int64"), np.zeros(0, dtype="int64")
+            xyz = np.where(valued.reshape(self.grid_shape)[..., None], self._xyz, np.nan)
+            # a cell's size is by its neighbours with values: those squashed over land are far off, or in the same place
+            radius = _grid_radius(xyz)[0].ravel()[self.kept[some]]
+            if (radius > 0).any():
+                radius = np.where(radius > 0, radius, np.median(radius[radius > 0]))
+            pixels, cells = self._place(
+                xyz.reshape(-1, 3)[self.kept[some]], radius * RADIUS_FACTOR, *(place[some] for place in self._places)
+            )
+            kept = self._of_values = (key, pixels, self.kept[some][cells[:, 0]])
+        return kept[1:]
 
     def image(self, values):
         """The values of the cells (of the grid's shape, or flattened) as a
@@ -229,6 +300,11 @@ class Raster:
         values = np.asarray(values, dtype="float64").ravel()
         if values.size != self.cells:
             raise ValueError("The values are not of the grid they are drawn on.")
+        if self.layered:
+            pixels, cells = self.of_values(np.isfinite(values))
+            out = np.full(self.shape[0] * self.shape[1], np.nan)
+            out[pixels] = values[cells]
+            return out.reshape(self.shape)
         taken = values[self.owners]
         for column in range(1, self.candidates.shape[1]):
             missing = ~np.isfinite(taken)

@@ -19,6 +19,7 @@ which is not re-entrant: nothing here takes it while holding it.
 """
 
 import os
+import re
 import threading
 from collections import OrderedDict
 
@@ -28,9 +29,12 @@ from xarray.backends.locks import HDF5_LOCK, NETCDFC_LOCK, combine_locks
 
 from oceanval import unfinished
 from oceanval import viewer_mesh as fvcom
+from oceanval import viewer_places
 from oceanval import viewer_times as file_times
 from oceanval.create_recipes import _file_pattern, simulation_paths
 from oceanval.netcdf_lock import LOCK
+from oceanval.viewer_places import LAT_UNITS as _LAT_UNITS
+from oceanval.viewer_places import LON_UNITS as _LON_UNITS
 from oceanval.viewer_times import default_cores, natural_key
 
 # read in a process of their own once there are this many files to read
@@ -38,6 +42,8 @@ PARALLEL_FROM = file_times.PARALLEL_FROM
 
 # the names of vertical dimensions, as OceanVal tells them
 _VERTICAL = ("depth", "lev", "sig", "s_rho", "z", "height", "nz", "deptht", "depthu", "depthv", "depthw")
+# and what is in the names meshes give theirs (nmesh2d_layer, nVertLevels, nSCHISM_vgrid_layers)
+_LAYERED = ("layer", "level", "vgrid")
 
 
 class Stopped(Exception):
@@ -59,7 +65,7 @@ def _is_vertical(ds, dim):
             return True
         if str(attrs.get("standard_name", "")) in ("depth", "height", "altitude"):
             return True
-    return any(name == word or name.startswith(word) for word in _VERTICAL)
+    return any(name.startswith(word) for word in _VERTICAL) or any(word in name for word in _LAYERED)
 
 
 def _bounds_names(ds):
@@ -69,10 +75,6 @@ def _bounds_names(ds):
             if key in variable.attrs:
                 names.add(str(variable.attrs[key]))
     return names
-
-
-_LON_UNITS = ("degrees_east", "degree_east", "degrees_e", "degree_e", "degreee")
-_LAT_UNITS = ("degrees_north", "degree_north", "degrees_n", "degree_n", "degreen")
 
 
 def _lonlat(ds, name, spanning=None):
@@ -98,6 +100,10 @@ def _lonlat(ds, name, spanning=None):
         if word in variables and word not in candidates:
             candidates.append(word)
     candidates += [dim for dim in variable.dims if dim in variables and dim not in candidates]
+    # (a rotated grid's rlon is no longitude: a coastline would be in the wrong place)
+    candidates = [key for key in candidates if not viewer_places.on_a_projection(variables[key])]
+    # (those worked out or found for it are better than its own)
+    candidates = [key for key in candidates if viewer_places.ADDED in variables[key].attrs] or candidates
 
     def find(keys, standard, units, words):
         for key in keys:
@@ -173,6 +179,9 @@ def describe_variables(ds, times):
     }
     # the longitudes and latitudes of other variables (a mesh's, which are data variables) are not maps of their own
     skip |= {key for pair in places.values() for key in pair if key is not None}
+    # nor is what describes a mesh
+    skip |= viewer_places.mesh_variables(ds)
+    meshes = viewer_places.meshes_in(ds)
     for name, variable in ds.data_vars.items():
         if name in skip or name in coords or variable.ndim == 0 or variable.dtype.kind in "SUO":
             continue
@@ -186,11 +195,23 @@ def describe_variables(ds, times):
         rest = [dim for dim in dims if dim not in time_dims]
         vertical = next((dim for dim in rest if _is_vertical(ds, dim)), None)
         # the last two of the others are the horizontal ones; any before them are taken at their first index
-        horizontal = [dim for dim in rest if dim != vertical][-2:]
+        others = [dim for dim in rest if dim != vertical]
+        horizontal = others[-2:]
         # an unstructured grid (ICON's, FESOM's): the cells along one dimension, each with its longitude and latitude
         cells = None
-        if lon is not None and ds[lon].dims == ds[lat].dims and len(ds[lon].dims) == 1 and ds[lon].dims[0] in horizontal:
-            cells = ds[lon].dims[0]
+        # (through ds.variables, as in _lonlat)
+        placed_on = () if lon is None else ds.variables[lon].dims
+        if lon is not None and placed_on == ds.variables[lat].dims and len(placed_on) == 1 and placed_on[0] in others:
+            cells = placed_on[0]
+            horizontal = [cells]
+        elif lon is not None and _in_tiles(ds, lon, lat, others):
+            # one in tiles (MITgcm's LLC, a cubed sphere): all of them are one map, of cells along three dimensions
+            horizontal = [dim for dim in others if dim in placed_on]
+            cells = horizontal[0]
+        # a mesh whose cells' corners are known, which is drawn as them, and need have no longitudes
+        faces = next((mesh for mesh in meshes if mesh["dim"] in others), None)
+        if faces is not None:
+            cells = faces["dim"]
             horizontal = [cells]
         levels = int(variable.sizes[vertical]) if vertical else 1
         labels, surface = None, 0
@@ -220,8 +241,27 @@ def describe_variables(ds, times):
             "lon": lon,
             "lat": lat,
             "cells": cells,
+            # the mesh it is on, by the UGRID conventions (one of viewer_places.meshes_in)
+            "faces": faces,
+            # whether the longitudes and latitudes are not in the file as they are given (viewer_places), or nothing in it
+            # says that they are the variable's
+            "nominal": lon is not None and any(viewer_places.nominal(ds.variables[key]) for key in (lon, lat)),
+            "placed": lon is not None and (viewer_places.ADDED in ds.variables[lon].attrs or lon not in coords),
         }
     return found
+
+
+def _in_tiles(ds, lon, lat, dims):
+    """Whether the longitudes and latitudes named lon and lat are of a grid in tiles: along three of dims (a variable's
+    but for its times and depths), and not the same in each, as those of a grid that is written again for each of
+    something else are."""
+    lon, lat = ds.variables[lon], ds.variables[lat]
+    if lon.ndim != 3 or lon.dims != lat.dims or not set(lon.dims) <= set(dims) or min(lon.shape) < 2:
+        return False
+    tiles = lon.dims[0]
+    return any(
+        not np.array_equal(each.isel({tiles: 0}).values, each.isel({tiles: 1}).values, equal_nan=True) for each in (lon, lat)
+    )
 
 
 def describe_fvcom(ds, times):
@@ -337,6 +377,8 @@ def _ends(ds, name, vertical, time_dim):
     variable's own missing cells (a z-level model has less sea at depth).
     Only a slice of the first time step is read."""
     try:
+        if vertical in (ordered := viewer_places.layers(ds)):
+            return "surface_last" if ordered[vertical] else "surface_first"
         key, positive = _vertical_coordinate(ds, name, vertical)
         if key is not None:
             coordinate = ds[key]
@@ -395,11 +437,12 @@ def _level_values(ds, dim):
     return list(range(int(ds.sizes[dim])))
 
 
-def open_dataset(path):
+def open_dataset(path, grid=None):
     """An xarray Dataset of path, with times left as numbers (they are read
     by oceanval.viewer_times, for any calendar). FVCOM's siglay and siglev,
     2-D variables named after one of their dimensions, which xarray refuses,
-    are left out (as OceanVal opens FVCOM output). The caller holds LOCK.
+    are left out (as OceanVal opens FVCOM output). It has the places of the cells
+    that the file gives in a way of its own (viewer_places), and those in grid, from another file. The caller holds LOCK.
 
     The file is opened afresh each time. From 2026.12 xarray gives a path that
     is still open the file it has, though another was put in its place since,
@@ -407,9 +450,11 @@ def open_dataset(path):
     same locks, so it protects as much."""
     options = {"decode_times": False, "cache": False, "lock": combine_locks([NETCDFC_LOCK, HDF5_LOCK])}
     try:
-        return xr.open_dataset(path, **options)
+        ds = xr.open_dataset(path, **options)
     except ValueError:
-        return xr.open_dataset(path, **options, drop_variables=["siglay", "siglev"])
+        ds = xr.open_dataset(path, **options, drop_variables=["siglay", "siglev"])
+    ds = viewer_places.with_places(ds)
+    return viewer_places.with_grid(ds, grid) if grid else ds
 
 
 def file_variables(path):
@@ -586,7 +631,8 @@ def scan(simdir, ndown, exclude="", require="", progress=lambda **_: None, stopp
     else:
         read = file_times.load_cache(paths)
 
-    streams = []
+    # pattern -> its streams
+    described = {}
     progress(phase="variables", done=0, total=len(groups))
     for number, (pattern, members) in enumerate(groups.items()):
         if stopped():
@@ -595,22 +641,94 @@ def scan(simdir, ndown, exclude="", require="", progress=lambda **_: None, stopp
             # the first file's times give the time variable, which the variables are told by
             with LOCK:
                 read[members[0]] = file_times.file_times(members[0])
-        streams += _streams(pattern, members, read)
+        described[pattern] = _streams(pattern, members, read)
         progress(phase="variables", done=number + 1, total=len(groups))
+    grids = _grids_beside(described, groups, simdir)
+    for pattern, grid in grids.items():
+        described[pattern] = _streams(pattern, groups[pattern], read, grid)
+    streams = [stream for pattern in groups for stream in described[pattern]]
     # the files are named relative to the directory they are in
     root = os.path.dirname(simdir) if is_url(simdir) or os.path.isfile(simdir) else simdir
-    return Catalogue(root, int(ndown or 0), [dict(stream, id=number) for number, stream in enumerate(streams)], read)
+    found = Catalogue(root, int(ndown or 0), [dict(stream, id=number) for number, stream in enumerate(streams)], read)
+    found.grids = {path: grid for pattern, grid in grids.items() for path in groups[pattern]}
+    return found
 
 
-def _streams(pattern, members, read):
+# files beside the output whose names say they can hold its grid, and how many files at most are looked in for one
+_GRID_FILE = re.compile(r"(mesh|grid|static|mask|coord|geo|hgr|topo|bathy)[^/]*\.nc4?$", re.IGNORECASE)
+_GRID_FILES = 40
+
+
+def _unplaced(about):
+    """The dimensions, but for time and depth, of a variable whose cells the file does not say the places of (or only
+    nominally: viewer_places.nominal), or None if it does, or there is nothing to place: it has a value for each time or
+    depth only."""
+    if about.get("mesh") or (about["lon"] is not None and not about["nominal"]) or about.get("faces"):
+        return None
+    dims = [dim for dim in about["dims"] if dim not in about["time_dims"] and dim != about["vertical"]]
+    return dims or None
+
+
+def _grids_beside(described, groups, simdir):
+    """{pattern: {name: coordinates}} of the file types with variables whose cells have no places, where another file
+    has them: another of the output's, or one beside it that is named as a grid's is."""
+    lacking = {}
+    for pattern, streams in described.items():
+        for stream in streams:
+            for about in stream["variables"].values():
+                dims = _unplaced(about)
+                if dims:
+                    sizes = dict(zip(about["dims"], about["shape"]))
+                    lacking.setdefault(pattern, set()).add(
+                        (tuple(dims), tuple(sizes[dim] for dim in dims), about["nominal"])
+                    )
+    if not lacking:
+        return {}
+    firsts = [members[0] for members in groups.values()]
+    folders = [] if is_url(simdir) else {os.path.dirname(groups[pattern][0]) for pattern in lacking}
+    folders = sorted({*folders, *([] if is_url(simdir) or os.path.isfile(simdir) else [simdir])})
+    named = []
+    for folder in folders:
+        try:
+            named += [os.path.join(folder, name) for name in sorted(os.listdir(folder)) if _GRID_FILE.search(name)]
+        except OSError:
+            continue
+    # (those named as a grid's are first)
+    paths = list(dict.fromkeys([*named, *sorted(firsts, key=lambda path: not _GRID_FILE.search(path))]))[:_GRID_FILES]
+    grids = []
+    for path in paths:
+        try:
+            with LOCK, open_dataset(path) as ds:
+                grids += [(*grid, path) for grid in viewer_places.grids_in(ds)]
+        except Exception:  # noqa: BLE001 - it has no grid that can be read
+            continue
+    found, read = {}, {}
+    for pattern, wanted in lacking.items():
+        for dims, sizes, nominal in sorted(wanted):
+            for on, shape, lon, lat, path in viewer_places.matching(dims, sizes, grids, by_name=nominal):
+                if nominal and len(shape) < 2:
+                    # (its own nominal ones again)
+                    continue
+                key = (path, lon, lat)
+                if key not in read:
+                    with LOCK, open_dataset(path) as ds:
+                        read[key] = viewer_places.read_grid(ds, on, lon, lat)
+                if read[key] is not None:
+                    own = on if set(on) <= set(dims) else dims[-len(shape):]
+                    found.setdefault(pattern, {}).update(viewer_places.beside(own, read[key]))
+                    break
+    return found
+
+
+def _streams(pattern, members, read, grid=None):
     """The streams of the files of a pattern: one for each time axis their variables are on, those on none (a
-    bathymetry) being with the first."""
+    bathymetry) being with the first. grid: the places of their cells, from another file (see _grids_beside)."""
     first = members[0]
     axes = [read[first], *read[first].get("others", ())]
     variables, error, is_fvcom = {}, None, False
     try:
         with LOCK:
-            with open_dataset(first) as ds:
+            with open_dataset(first, grid) as ds:
                 variables = describe_variables(ds, [axis.get("dims") or [] for axis in axes])
                 timed = _timed_by_file(ds, variables, axes[0], len(members))
                 is_fvcom = fvcom.looks_like_fvcom(ds)
@@ -736,6 +854,8 @@ class Catalogue:
         # the process reading the times, while it runs (see stop_times)
         self._reading = None
         self._open = OrderedDict()
+        # path -> the places of its cells, where another file has them (see _grids_beside)
+        self.grids = {}
         # stream -> its FVCOM mesh (see mesh)
         self._meshes = {}
 
@@ -836,6 +956,10 @@ class Catalogue:
             "times_complete": self.times_complete,
             "streams": streams,
             "variables": dict(sorted(variables.items(), key=lambda item: item[0].lower())),
+            # whether none can be mapped as nothing says where the cells of a mesh are
+            "unplaced": not variables and any(
+                len(_unplaced(about) or ()) == 1 for stream in self.streams for about in stream["variables"].values()
+            ),
         }
 
     def mesh(self, stream):
@@ -846,6 +970,19 @@ class Catalogue:
             with LOCK:
                 self._meshes[stream] = fvcom.Mesh.read(self.streams[stream]["files"][0])
         return self._meshes[stream]
+
+    def mesh_under(self, stream, about):
+        """The mesh a variable of the stream (its about) is drawn on: FVCOM's (mesh), or one the UGRID conventions describe
+        (a viewer_places.FaceMesh), read the first time and kept. None if it is on none."""
+        if about.get("mesh"):
+            return self.mesh(stream)
+        if not about.get("faces"):
+            return None
+        key = (int(stream), about["faces"]["mesh"])
+        if key not in self._meshes:
+            with LOCK:
+                self._meshes[key] = viewer_places.read_mesh(self._dataset(self.streams[key[0]]["files"][0]), key[1])
+        return self._meshes[key]
 
     def about(self, stream, name):
         try:
@@ -867,7 +1004,7 @@ class Catalogue:
         if path in self._open:
             self._open.move_to_end(path)
             return self._open[path]
-        ds = open_dataset(path)
+        ds = open_dataset(path, self.grids.get(path))
         self._open[path] = ds
         while len(self._open) > 8:
             _, old = self._open.popitem(last=False)
@@ -960,6 +1097,9 @@ class Catalogue:
                 for key in (about["lon"], about["lat"]):
                     if key is not None and key not in data.coords and key in ds.variables:
                         data = data.assign_coords({key: ds[key].load()})
+            if data.dtype.kind == "f":
+                # what is far too large to be anything but a fill value is one, whether the file says so or not
+                data = data.where(np.abs(data) < viewer_places.ABSURD)
             mask = missing_mask(data, missing)
             data = data.where(~mask)
             n_missing += int(mask.sum())
@@ -1075,7 +1215,7 @@ def missing_mask(data, ranges):
 def mappable(about):
     """Whether a variable can be drawn as a map: it has two horizontal
     dimensions, is on an FVCOM mesh, or on an unstructured grid of cells
-    with longitudes and latitudes (see oceanval.viewer_grid), and none of
+    with places (see oceanval.viewer_grid), and none of
     its dimensions but time (which other files can have) is empty."""
     if any(size == 0 for dim, size in zip(about["dims"], about["shape"]) if dim not in about["time_dims"]):
         return False

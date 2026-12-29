@@ -70,18 +70,43 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   panel, `SIDE_*` constants; the contents hide below `SIDE_USABLE`; the width is kept per panel number in `localStorage`
   `oceanval-vw-side-<n>`). The depth is filled in from the folders' layout by `useProbe`, with no pop-out (removed 2026-11-10). A panel with its box is `z-index: 20`, and the `.picker` dialogs (25) open over it. The box has no outside-click or Escape
   handler now; the drop-downs' lists are on the body.
-- **Grids a quadmesh cannot draw** (`oceanval/viewer_grid.py`, `viewer_plots.cells_image`/`needs_raster`): an unstructured grid (one horizontal
-  dim with 1-D lon/lat on it, `about["cells"]`, which `mappable` accepts: ICON, FESOM) and a curvilinear one with a seam (|Δlon| > 180),
-  cells in one place (a north fold) or cells without coordinates are drawn as an image on a regular lon-lat grid: each pixel takes the
+- **2-D lon/lat are never a quadmesh** (the user's choice, 2026-12-29: Bokeh draws one as a polygon a cell, with a pale line round each), but for
+  a strip one cell wide or a grid whose raster cannot be made. Where they are of a regular grid (NEMO's AMM7) `viewer_plots._on_axes` puts
+  them on 1-D axes, and the map is an image of the cells themselves (`AxisCells`). No map is smoothed.
+- **Nor are uneven 1-D axes**: `_evened` first asks if they are even but for the file's rounding (within `AXIS_TOLERANCE` of a cell: HYCOM's, CIOPS's),
+  and the map is then of the cells themselves, no more than `MAX_EVENED` (HYCOM took longer than its mesh had with `MAX_PIXELS`); if not (Mercator latitudes), `viewer_plots.spread`, always the last step (after `moved_to`), makes an image whose
+  pixels take the cell they are in (`viewer_cells.even_pixels`, `PixelCells`; more than `ENOUGH` pixels along an axis only if a cell would have none, as twice the pixels take twice as long). Only a strip one cell wide is a mesh.
+- **Colours**: `colour_limits` is symmetric about 0 only if the lesser side reaches `SLIGHT` (1%) as far as the other (AMM15's depths, 3 cells of 1.3 million
+  above the sea, were red and blue).
+- **Grids drawn on a raster** (`oceanval/viewer_grid.py`, `viewer_plots.cells_image`/`needs_raster`): an unstructured grid (one horizontal
+  dim with 1-D lon/lat on it, `about["cells"]`, which `mappable` accepts: ICON, FESOM) and every other one with 2-D lon/lat (rotated, uneven,
+  with a seam, |Δlon| > 180, or a north fold) are drawn as an image on a regular lon-lat grid: each pixel takes the
   nearest cell (scipy cKDTree on the sphere) within its radius (the farthest row/column neighbour; an unstructured cell's 4th nearest),
   cells piled more than twice at one place (fill coordinates: NEMO's land processors, CESM's at -1, -1) left out, the two of a fold sharing
   the larger radius. Global maps are -180..180 (geoviews refuses a global 0..360 image). Its coastline is `coastline_overlay` (an `hv.Path`
   in the map's axes, as FVCOM's), never hvplot's `coastline=`: once a map past 180° is drawn, geoviews' shared coastline refuses every
-  later one. `raster_for` keeps the last `KEPT` rasters. Its tests are not in git (the user's rule, 2026-11-01: they would
+  later one. `Raster._fill` gives its nearest cell to a pixel that is in none by the radii but holds a cell's centre,
+  or is a hole one pixel wide (coastal meshes: STOFS). A grid with over `LAYERED` (2%) of its cells turned over (a ROMS grid whose land is squashed over its sea,
+  CBOFS: 7%; tripolar ones are under 0.3%) has only its cells with values placed (`of_values`, kept for the last mask), each sized by its neighbours with values:
+  as the nearest 16 can all be land. `raster_for` keeps the last `KEPT` rasters. Its tests are not in git (the user's rule, 2026-11-01: they would
   bloat the repo): the gitignored `test_cmip6/` (`python -m pytest test_cmip6` from the repo root, never in CI) tests every one of
   the 33 grids of the CMIP6 models by a small piece of it (`test_cmip6/grids/`, `grids.json` lists each grid's models, made by
   `test_cmip6/make_grid_files.py`) and every model whole from the gitignored `cmip6/{model}/` (the smallest
   `tos_Omon_*_gn_*` file of each non lat-lon model from ESGF, `cmip6/inventory.csv`).
+- **Models that say where their cells are in a way of their own** (`oceanval/viewer_places.py`, 2026-12-29; `tests/test_viewer_places.py`). `viewer_catalogue.open_dataset`
+  gives every file opened what it lacks (`with_places`), so `_lonlat` finds it: radians are put in degrees (MPAS, ICON), and a UGRID mesh's
+  node/face/edge coordinates are on the variables that are on them, turned into lon/lat by pyproj if in metres and the file names a projection
+  (`_projection`: `epsg`, `EPSG_code`, WKT, proj4). Added coordinates have the attribute `ADDED`, and `about["placed"]` says so: `viewer_compare._selectable` is
+  then False, as CDO would not find them in the file. `about["faces"]` (`meshes_in`) is the mesh a variable is on: `Catalogue.mesh_under` (which gives FVCOM's too, and is what a
+  map is drawn with, never `mesh`) makes a `FaceMesh`, the cells cut into triangles, drawn by `viewer_mesh.Raster` as FVCOM's (`viewer_plots.faces_image`, `viewer_cells.FaceCells`). By
+  their centres (`viewer_grid.Raster`) long, thin cells left gaps (Delft3D-FM's Western Scheldt). One that goes round the globe has cells across the map's edge, so it is drawn by its
+  centres. With no projection the axes are `"metres"` (SCHISM: `about["lon"]` is None). **Tiles**: lon/lat along three dims (MITgcm's LLC90) are all `about["horizontal"]` (`_in_tiles`: not
+  if they are the same in each, as along an ensemble's members), and compared stacked into one dim. **A grid in another file**: `scan` looks for one only if some variable has no places
+  (`_grids_beside`: the first file of each file type, and files beside it whose names match `_GRID_FILE`), by the names of the dims, or by their sizes in order if none
+  fits; it is kept in `Catalogue.grids`. Lon and lat that are each called the other are put right (an archive of FESOM's).
+  MOM6's 1-D `xh`/`yh`, "nominal" in their long names, are up to 6° from the cells (NWA12), so `about["nominal"]` looks for the grid file as well (by the names of the dims only), and
+  without one the page says so (`viewer_plots.NOMINAL`, sent as the map's `warning`: its other notes are not on the page). 1-D axes in plain "deg" that only a long name calls longitude or latitude are taken as such (`_in_words`: IMARPE's ROMS). **A rotated pole or a projection**: `rlon`/`rlat` (`grid_longitude`, `projection_x_coordinate`, or "rotated" in the long name: `on_a_projection`) are never lon/lat, as the coastline
+  was then in the wrong place (MET Norway's wave models); 2-D lon/lat on the same dims are used though the variable does not name them, or they are worked out from the grid mapping (`_from_projections`, pyproj). Values over `ABSURD` (1e29) are missing though no `_FillValue` says so, in the map and in the plots of a cell.
 - **Levels with no depths** (a vertical dim with no 1-D variable, as GETM's `z`/`zi`, written bottom first) are named
   "0 (bottom)" … "29 (surface)" when `viewer_catalogue._ends` can tell: from a vertical coordinate of the variable
   (`coordinates`/coords spanning the dim, `positive`/`standard_name`; GETM's `zct_av`, with -1e20 on land) or else from

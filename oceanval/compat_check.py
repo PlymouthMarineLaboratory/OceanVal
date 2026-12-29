@@ -323,14 +323,14 @@ def _interactive(catalogue, variable, emit):
         about = catalogue.combined("0", [variable])
         data, _ = catalogue.field("0", [variable], 0, about["surface_level"], [])
         item, notes, _ = viewer_plots.map_plot(
-            data, about, about["name"], mesh=catalogue.mesh("0") if about.get("mesh") else None
+            data, about, about["name"], mesh=catalogue.mesh_under("0", about)
         )
     except Exception as error:
         return _row(emit, "interactive", FAILED, "The map could not be drawn: " + _short(error))
     emit({"event": "item", "item": item})
     if not data.notnull().any():
         return _row(emit, "interactive", WARNING, f"Drawn, but every value of {variable} is missing in its first time step at the surface.")
-    if about.get("lon") is None and not about.get("mesh"):
+    if about.get("lon") is None and not about.get("mesh") and not about.get("faces"):
         return _row(
             emit, "interactive", WARNING,
             "Drawn, but by grid index: the file has no longitudes and latitudes OceanVal can use to place the cells.",

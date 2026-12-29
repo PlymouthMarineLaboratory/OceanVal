@@ -106,7 +106,9 @@ def conversion(units, about, label):
 
 def _selectable(about):
     """Whether CDO's select can choose a variable's slice: it has one time dimension at most, and nothing else besides
-    its levels and its cells."""
+    its levels and its cells, which are where the file says in a way CDO knows, and not in tiles."""
+    if about.get("placed") or len(about["horizontal"]) > 2:
+        return False
     others = [dim for dim in about["dims"] if dim not in (*about["time_dims"], about["vertical"], *about["horizontal"])]
     return not others and len(about["time_dims"]) <= 1
 
@@ -121,7 +123,12 @@ def _one_variable(side, name):
     else:
         data, _ = side.catalogue.field(side.stream, [name], side.step, side.level, side.missing)
         data.attrs = {}
-        ds = nc.from_xarray(data.drop_vars([key for key in data.coords if data[key].ndim == 0]).to_dataset(name=NAME))
+        if len(about["horizontal"]) > 2:
+            # CDO knows no tiles: their cells one after another, as an unstructured grid's
+            data = data.stack(cell=about["horizontal"]).reset_index("cell", drop=True)
+        # (only its longitudes and latitudes: a rotated grid has its own rows and columns too)
+        data = data.drop_vars([key for key in data.coords if key not in (about["lon"], about["lat"])])
+        ds = nc.from_xarray(data.to_dataset(name=NAME))
     ds.run()
     return ds
 

@@ -797,7 +797,7 @@ class SimCompareSteps:
             # FVCOM output is drawn on its mesh, as the viewer draws it
             item, notes, _ = viewer_plots.map_plot(
                 data, about, about["name"], coast=viewer_plots.has_geoviews(),
-                mesh=found.mesh(0) if about.get("mesh") else None,
+                mesh=found.mesh_under(0, about),
             )
             if not data.notnull().any():
                 notes.append("Every cell is missing, so there is nothing to show.")

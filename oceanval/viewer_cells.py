@@ -10,6 +10,8 @@ found is the one whose colour is under the pointer:
     QuadCells    a curvilinear mesh: the quadrilateral drawn that the point is in
     RasterCells  a grid drawn on a regular one (viewer_grid.Raster): the cell the
                  map took the pixel's colour from
+    PixelCells   a rectilinear mesh drawn as an image (viewer_plots.spread): the
+                 cell its pixel shows
     MovedCells   any of the others, on a map drawn 360 degrees from its file's
                  longitudes, all of it or in part (viewer_plots.moved_to)
     MeshCells    an FVCOM mesh (viewer_mesh.Raster): the triangle the pixel is
@@ -33,6 +35,8 @@ from oceanval.viewer_grid import _wrap, kept_for
 
 # the coordinates of the curvilinear grids drawn last, which every map of a grid shares
 _kept = OrderedDict()
+# the fewest and the most pixels along an axis of unevenly spaced cells drawn as an image (even_pixels)
+FEWEST, ENOUGH, MOST = 720, 1200, 2000
 
 
 def _pixel(axis, value):
@@ -87,6 +91,51 @@ class AxisCells:
     def centre(self, cell, lon=None, lat=None):
         row, column = (cell[dim] // self.stride for dim in self.dims)
         return float(self.centres[1][column]), float(self.centres[0][row])
+
+
+def even_pixels(centres, even=False):
+    """An evenly spaced axis over cells centred at centres (rising or falling, unevenly spaced unless even): the pixels'
+    centres, rising, and which cell each is in. Even cells have a pixel each. Others have pixels of half the narrowest,
+    and at least FEWEST, so that each cell's edges are where they should be to less than a screen shows, though of the
+    whole of the narrowest where half would make more than ENOUGH, which take longer to draw. Neither has more than
+    MOST."""
+    edges = _breaks(centres)
+    falling = edges[-1] < edges[0]
+    if falling:
+        edges = edges[::-1]
+    cells, span = len(centres), edges[-1] - edges[0]
+    if even:
+        count = cells
+    else:
+        narrowest = int(np.ceil(span / np.diff(edges).min()))
+        count = max(min(2 * narrowest, ENOUGH), narrowest, cells, FEWEST)
+    count = min(count, MOST)
+    pixels = edges[0] + (np.arange(count) + 0.5) * span / count
+    taken = np.clip(np.searchsorted(edges, pixels, side="right") - 1, 0, cells - 1)
+    return pixels, cells - 1 - taken if falling else taken
+
+
+class PixelCells:
+    """A rectilinear mesh, whose cells are inner's, drawn as an image: x_axis and y_axis are its pixels' centres, and
+    x_centres and y_centres those of the cell each pixel shows, as the map has them."""
+
+    def __init__(self, inner, x_axis, y_axis, x_centres, y_centres):
+        self.mesh = inner
+        self.axes = inner.axes
+        self.dims = inner.dims
+        self.x, self.y = (x_axis, x_centres), (y_axis, y_centres)
+
+    def at(self, x, y):
+        places = []
+        for (pixels, centres), value in ((self.x, x), (self.y, y)):
+            pixel = _pixel(pixels, value)
+            if pixel is None:
+                return None
+            places.append(float(centres[pixel]))
+        return self.mesh.at(*places)
+
+    def centre(self, cell, lon=None, lat=None):
+        return self.mesh.centre(cell, lon, lat)
 
 
 def _corners(values):
@@ -144,14 +193,15 @@ class _Pixels:
         self.dims = tuple(dims)
         self.raster = raster
 
-    def _place(self, x, y):
-        """The place of a point's pixel in the raster's list of pixels with something in them, or None."""
+    def _place(self, x, y, pixels=None):
+        """The place of a point's pixel in pixels, the raster's list of those with something in them if none, or None."""
+        pixels = self.raster.pixels if pixels is None else pixels
         row, column = _pixel(self.raster.y_axis, y), _pixel(self.raster.x_axis, x)
         if row is None or column is None:
             return None
         pixel = row * self.raster.shape[1] + column
-        place = int(np.searchsorted(self.raster.pixels, pixel))
-        return place if place < len(self.raster.pixels) and self.raster.pixels[place] == pixel else None
+        place = int(np.searchsorted(pixels, pixel))
+        return place if place < len(pixels) and pixels[place] == pixel else None
 
 
 class RasterCells(_Pixels):
@@ -162,13 +212,18 @@ class RasterCells(_Pixels):
         # only on a grid folded over itself does a pixel take a value from a cell other than its nearest: the first of
         # its cells that has one (Raster.image), so which have one is kept
         self.valued = None
-        if raster.candidates.shape[1] > 1:
+        if raster.candidates.shape[1] > 1 or raster.layered:
             self.valued = np.packbits(np.isfinite(np.asarray(values, dtype="float64").ravel()))
 
     def _has_value(self, cell):
         return bool(self.valued[cell >> 3] >> (7 - (cell & 7)) & 1)
 
     def at(self, x, y):
+        if self.raster.layered:
+            pixels, taken = self.raster.of_values(np.unpackbits(self.valued, count=self.raster.cells).astype(bool))
+            place = self._place(x, y, pixels)
+            if place is not None:
+                return self._cell(taken[place])
         place = self._place(x, y)
         if place is None:
             return None
@@ -176,13 +231,41 @@ class RasterCells(_Pixels):
         found = cells[0]
         if self.valued is not None:
             found = next((cell for cell in cells if self._has_value(cell)), found)
-        return {dim: int(index) for dim, index in zip(self.dims, np.unravel_index(found, self.raster.grid_shape))}
+        return self._cell(found)
+
+    def _cell(self, number):
+        return {dim: int(index) for dim, index in zip(self.dims, np.unravel_index(int(number), self.raster.grid_shape))}
 
     def centre(self, cell, lon=None, lat=None):
         # the longitude as the map has it: -180 to 180, or 0 to 360
         x = float(_wrap(lon))
         low = self.raster.x_axis[0] - (self.raster.x_axis[1] - self.raster.x_axis[0]) / 2
         return (x + 360 if x < low else x), float(lat)
+
+
+class FaceCells(_Pixels):
+    """A map of values on the nodes or the cells (on: "node" or "face") of a mesh the UGRID conventions describe (a
+    viewer_places.FaceMesh), along dim, drawn on its viewer_mesh.Raster."""
+
+    def __init__(self, dim, raster, on):
+        super().__init__((dim,), raster)
+        self.on = on
+        if raster.mesh.cartesian:
+            self.axes = "metres"
+
+    def at(self, x, y):
+        place = self._place(x, y)
+        if place is None:
+            return None
+        triangle = int(self.raster.elements[place])
+        if self.on == "face":
+            return {self.dims[0]: int(self.raster.mesh.faces[triangle])}
+        return {self.dims[0]: int(self.raster.mesh.triangles[triangle, int(np.argmax(self.raster.weights[place]))])}
+
+    def centre(self, cell, lon=None, lat=None):
+        mesh, number = self.raster.mesh, cell[self.dims[0]]
+        nodes = [number] if self.on == "node" else np.unique(mesh.triangles[mesh.faces == number])
+        return float(np.mean(mesh.x[nodes])), float(np.mean(mesh.y[nodes]))
 
 
 class MeshCells(_Pixels):

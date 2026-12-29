@@ -148,7 +148,9 @@ class LinkedSteps:
                 centre=None if side is lead else centre, keep=True,
             )
             if side is lead:
-                centre = viewer_plots.middle_longitude(data, about, about["name"], side.mesh)
+                centre = viewer_plots.middle_longitude(
+                    data, about, about["name"], side.catalogue.mesh_under(side.stream, about),
+                )
             # sent back with a click on the map
             maps[number]["centre"] = None if side is lead else centre
         reply = {"ok": True, "maps": maps, "clim": list(limits), "units": units, "units_text": unit_display.plain(units), "notes": notes}

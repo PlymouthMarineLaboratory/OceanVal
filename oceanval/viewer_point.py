@@ -34,7 +34,7 @@ from typing import NamedTuple
 import numpy as np
 import xarray as xr
 
-from oceanval import viewer_catalogue, viewer_point_read, viewer_times
+from oceanval import viewer_catalogue, viewer_places, viewer_point_read, viewer_times
 from oceanval.netcdf_lock import LOCK
 from oceanval.transects import format_lat, format_lon
 from oceanval.unit_display import _SUPERSCRIPT
@@ -264,6 +264,9 @@ def decoded(raw, attributes, missing):
         "cell", xr.Variable(("row", "level"), raw, known), decode_times=False, decode_timedelta=False,
     )
     data = xr.DataArray(variable).load()
+    if data.dtype.kind == "f":
+        # a fill value the file does not say is one (see viewer_catalogue.Catalogue.field)
+        data = data.where(np.abs(data) < viewer_places.ABSURD)
     return data.where(~viewer_catalogue.missing_mask(data, missing)).values
 
 
