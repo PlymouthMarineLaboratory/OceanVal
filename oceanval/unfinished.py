@@ -33,6 +33,8 @@ from oceanval.session import session_info
 QUIET = 3600
 # overrides QUIET, in seconds (the tests set 0: their files are written just before they are read)
 QUIET_ENV = "OCEANVAL_UNFINISHED_SECONDS"
+# the visualizer looks at none of the files, and leaves none out, when no more than this many are found
+FEW = 10
 # how many of the files left out are named
 NAMED = 5
 
@@ -104,11 +106,15 @@ def is_unfinished(path, now=None):
     return _closed(path, info.st_size) is False
 
 
-def split(paths, now=None):
+def split(paths, now=None, few=0):
     """(kept, left_out): paths without the files still being written, in the
     order given, and those files, sorted. Only the last file of each stream (the
     files whose names differ only in their dates, see create_recipes._file_pattern)
-    is looked at, as only it can still be being written."""
+    is looked at, as only it can still be being written. With few or fewer paths
+    none is looked at and all are kept (the visualizer gives FEW: a few files are
+    ones picked to be looked at, and are often just made)."""
+    if len(paths) <= few:
+        return list(paths), []
     from oceanval.create_recipes import _file_pattern
 
     now = time.time() if now is None else now

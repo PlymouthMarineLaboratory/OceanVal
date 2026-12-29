@@ -41,6 +41,7 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   `"restart"` must not be added to an `exclude` default there. `tests/test_app.py::test_the_files_skipped_start_as_they_should_in_a_browser` checks the windows. A Compare row is unused when all its boxes are empty (`sim_compare_forms.row_is_blank`, `scRowEmpty`).
 - **The live check names the files still being written** (`probe`'s `unfinished`, kept with the listing by `_simulation_listing`),
   in amber under the file count (`unfinishedLine`); the counts are without them. No control: `skip_unfinished=False` in a script reads them.
+  The visualizer leaves none out when 10 files or fewer are found (`unfinished.FEW`, 2026-12-29).
 - **The live file check shows "Finding files"** (a spinner, `.is-finding`) from the edit of the directory, depth or filter boxes until the
   `/api/probe` answer is in: `probePending` in `askProbe` (the badge `#ndown-found`, Validate/Matchup/Analyze) and `scSims.pending[n]` in
   `scAskProbe` (`#sc-m-n`). The check's number is taken at the edit, so an earlier answer still on its way is dropped, and the last count is not

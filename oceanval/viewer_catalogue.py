@@ -26,6 +26,7 @@ import numpy as np
 import xarray as xr
 from xarray.backends.locks import HDF5_LOCK, NETCDFC_LOCK, combine_locks
 
+from oceanval import unfinished
 from oceanval import viewer_mesh as fvcom
 from oceanval import viewer_times as file_times
 from oceanval.create_recipes import _file_pattern, simulation_paths
@@ -545,12 +546,13 @@ def relative(path, root):
 def viewer_paths(simdir, ndown, exclude=None, require=None):
     """The output files to look at: simdir itself if it is a file, used as it
     is (whatever its name, not filtered, with no directories down), else those
-    ndown directories below it that pass the file filters."""
+    ndown directories below it that pass the file filters. Files still being
+    written are left out only when there are more than unfinished.FEW files."""
     if is_url(simdir):
         return [simdir.strip()]
     if os.path.isfile(simdir):
         return [simdir]
-    return simulation_paths(simdir, ndown, exclude, require)
+    return simulation_paths(simdir, ndown, exclude, require, few=unfinished.FEW)
 
 
 def scan(simdir, ndown, exclude="", require="", progress=lambda **_: None, stopped=lambda: False,

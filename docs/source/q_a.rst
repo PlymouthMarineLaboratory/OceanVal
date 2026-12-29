@@ -313,7 +313,8 @@ whose names differ only in their dates) is looked at, so the check is quick. It 
 hour, or if it is a netCDF-4 file that has not been closed yet: when a netCDF-4 file is closed, its header gives its
 length, and a file still open, or half copied, is another length. The files used are those there when the run starts,
 so a file the model writes in the meantime is not read either. The `oceanval` command names the files left out
-under the file count on its first page.
+under the file count on its first page. **View simulation output** makes this check only when it finds more than 10
+files: with 10 or fewer, it shows them all.
 
 A simulation copied in with `cp` in the last hour looks new, so the last file of each stream is left out until it
 is an hour old. To read every file, give `skip_unfinished=False`:

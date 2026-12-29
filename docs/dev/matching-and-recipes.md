@@ -340,6 +340,10 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   after `sync()`, with HDF5 2.2), and one that stops inside its superblock is False. Anything else is `None`, the hour
   alone: classic netCDF, and an empty or broken file, which an hour old is broken rather than being written and is left
   for the `cdo sinfo` check to report (the bank's and layout tests use such files).
+- **The visualizer checks nothing when 10 files or fewer are found** (`unfinished.FEW`, the user's choice, 2026-12-29: a file
+  just downloaded was not shown): neither the hour nor the header, so every file is listed. The count is before the file
+  filters. `split(few=)` and `simulation_paths(few=)` are 0 everywhere else; `viewer_catalogue.viewer_paths` gives `FEW`, and so
+  does the window's `_simulation_listing` while the action is `VIEWER` (`_listing_key`, so its listing is not reused by Validate).
 - **Decided once, at the start**: `simulation_paths(skip_unfinished=True)` (its glob is `simulation_listing`) leaves them out
   of everything that lists through it. `matchup` lists the folder in six places, so `matchall._freeze_files` lists it once
   after the file filters are checked and `unfinished.freeze` keeps the files that are not left out (`session_info["usable"]`,

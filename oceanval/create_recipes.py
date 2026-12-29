@@ -1870,14 +1870,14 @@ def simulation_listing(simdir, ndown):
     return sorted(glob.glob(pattern))
 
 
-def simulation_paths(simdir, ndown, exclude=None, require=None, skip_unfinished=True):
+def simulation_paths(simdir, ndown, exclude=None, require=None, skip_unfinished=True, few=0):
     """Every output file ndown directories below simdir, leaving out those
     matchup() would, given its exclude and require, and, with skip_unfinished,
     those still being written by a simulation that is running (see
-    oceanval.unfinished)."""
+    oceanval.unfinished), unless there are few or fewer files."""
     paths = simulation_listing(simdir, ndown)
     if skip_unfinished:
-        paths = unfinished.split(paths)[0]
+        paths = unfinished.split(paths, few=few)[0]
     return filter_paths(paths, exclude, require)
 
 

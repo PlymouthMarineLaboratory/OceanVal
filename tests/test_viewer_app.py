@@ -13,7 +13,7 @@ import urllib.request
 import pytest
 from viewer_simulations import nemo_simulation, regular_file
 
-from oceanval import user_cache, viewer_app
+from oceanval import unfinished, user_cache, viewer_app, viewer_catalogue
 from oceanval.app import App
 from test_app import get, get_json, leftover_dir, post  # noqa: F401 (leftover_dir is autouse)
 
@@ -87,6 +87,57 @@ def _plot(app, **params):
 
 def _limits(app, **params):
     return get_json(app, "/api/viewer/limits", **params)[1]
+
+
+# ---- files just written ----
+
+class TestAFewFilesAreNotCheckedForBeingWritten:
+    """With unfinished.FEW files or fewer, the visualizer shows them all, however lately they were written."""
+
+    @pytest.fixture(autouse=True)
+    def an_hour(self, monkeypatch):
+        monkeypatch.setenv(unfinished.QUIET_ENV, "3600")
+
+    @staticmethod
+    def files(folder, count):
+        folder.mkdir()
+        for number in range(count):
+            regular_file(str(folder / f"sim_{2000 + number}.nc"))
+        return str(folder)
+
+    @staticmethod
+    def probe(app, simdir):
+        found = get_json(app, "/api/probe", simdir=simdir, ndown="0", out="")[1]
+        return found["files"], found["all_files"], found["unfinished"]
+
+    def test_a_file_just_written_opens(self, app, tmp_path):
+        folder = self.files(tmp_path / "one", 1)
+        open_viewer(app)
+        assert self.probe(app, folder) == (1, 1, [])
+        _view(app, folder, ndown="0")
+        assert len(app.viewers[1].catalogue.streams[0]["files"]) == 1
+
+    def test_nor_is_whether_a_file_is_closed(self, app, tmp_path):
+        folder = self.files(tmp_path / "cut", 3)
+        with open(os.path.join(folder, "sim_2002.nc"), "ab") as last:
+            last.write(b"more")
+        open_viewer(app)
+        assert self.probe(app, folder) == (3, 3, [])
+
+    def test_more_files_are_checked(self, app, tmp_path):
+        folder = self.files(tmp_path / "many", unfinished.FEW + 1)
+        open_viewer(app)
+        assert self.probe(app, folder) == (10, 10, ["sim_2010.nc"])
+        assert len(viewer_catalogue.viewer_paths(folder, 0)) == 10
+
+    def test_the_other_windows_still_check(self, app, tmp_path):
+        """A listing kept by the visualizer is not used by Validate."""
+        folder = self.files(tmp_path / "both", 2)
+        open_viewer(app)
+        assert self.probe(app, folder) == (2, 2, [])
+        assert len(viewer_catalogue.viewer_paths(folder, 0)) == 2
+        app.action = "matchup_validate"
+        assert self.probe(app, folder) == (1, 1, ["sim_2001.nc"])
 
 
 # ---- the landing page and the setup page ----

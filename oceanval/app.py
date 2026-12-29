@@ -5717,6 +5717,13 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
             "global": matchups_global(path),
         }
 
+    def _listing_key(self, path, depth):
+        """What a listing is kept under: the directory, the directories down,
+        and how few files are used without looking for one still being written
+        (see oceanval.unfinished): unfinished.FEW in the visualizer, none
+        elsewhere, so a directory looked at in both is listed for each."""
+        return path, depth, unfinished.FEW if self.action == VIEWER else 0
+
     def _simulation_listing(self, path, depth, kept=LISTING_KEPT):
         """Every output file depth directories below path, before the file
         name filters, for the live check. The answer is kept, as the filters
@@ -5739,14 +5746,14 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
         out (see oceanval.unfinished) and kept apart, for the live check to name
         (_left_out): as the listing is kept, so is what was left out, and a step
         carried on from it reads the same files whatever the run has written
-        since."""
-        key = (path, depth)
+        since. The visualizer leaves none out of a few files (see _listing_key)."""
+        key = self._listing_key(path, depth)
         now = self._clock()
         with self._lock:
             found = (self._listing or {}).get(key)
             if found is not None and (kept is None or now - found["when"] < kept):
                 return found["paths"]
-        paths, left_out = unfinished.split(simulation_listing(path, depth))
+        paths, left_out = unfinished.split(simulation_listing(path, depth), few=key[2])
         with self._lock:
             listing = self._listing if self._listing is not None else {}
             listing[key] = {"paths": paths, "left_out": left_out, "when": self._clock()}
@@ -5761,7 +5768,7 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
         still being written (see _simulation_listing), or none if it has not
         been listed."""
         with self._lock:
-            found = (self._listing or {}).get((path, depth))
+            found = (self._listing or {}).get(self._listing_key(path, depth))
         return list(found.get("left_out", ())) if found is not None else []
 
     def _simulation_files(self, simdir, ndown, exclude=None, require=None, kept=LISTING_KEPT):
@@ -5785,7 +5792,8 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
         require, as words separated by spaces) - and how many there are
         without them - and the years their names cover. "unfinished" names the
         files left out as still being written (see _simulation_listing) that
-        the filters would use; the counts are without them. Also whether out_dir, where the
+        the filters would use; the counts are without them (the visualizer leaves
+        none out of a few files). Also whether out_dir, where the
         matchups are saved, is a directory, and the matchups it has already
         (see existing_matchups)."""
         filters = {

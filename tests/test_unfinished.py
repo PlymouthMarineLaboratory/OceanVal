@@ -146,6 +146,17 @@ class TestStreams:
         assert unfinished.split(sorted(paths)) == (sorted(paths), [])
         assert len(stats) == 2
 
+    def test_a_few_files_are_all_kept_and_none_is_looked_at(self, tmp_path, monkeypatch):
+        """What the visualizer asks for (unfinished.FEW); nothing else does."""
+        paths = stream(tmp_path, years=range(2000, 2011))
+        assert unfinished.FEW == 10
+        assert unfinished.split(paths, few=10) == (paths[:-1], paths[-1:])
+        assert simulation_paths(str(tmp_path), 0, few=10) == paths[:-1]
+        # one file alone is still looked at by default
+        assert unfinished.split(paths[:1]) == ([], paths[:1])
+        monkeypatch.setattr(unfinished, "is_unfinished", lambda *_: pytest.fail("a file was looked at"))
+        assert unfinished.split(paths[:10], few=10) == (paths[:10], [])
+
     def test_the_last_month_of_a_year_and_month_layout_is_left_out(self, tmp_path):
         paths = []
         for year in (2000, 2001):
