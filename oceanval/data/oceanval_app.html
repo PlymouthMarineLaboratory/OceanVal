@@ -6772,7 +6772,7 @@
   function renderSpotLevel() {
     $("spot-level-box").hidden = spotPlot().depths !== "one" || spot.levels.length < 2;
     const box = $("spot-level");
-    if (box.options.length !== spot.levels.length || spot.levels.some(({ level }, at) => box.options[at].value !== String(level))) {
+    if (box.options.length !== spot.levels.length || spot.levels.some(({ level, text }, at) => box.options[at].value !== String(level) || box.options[at].text !== text)) {
       box.replaceChildren(...spot.levels.map(({ level, text }) => el("option", { value: String(level), text })));
     }
     box.value = String(spot.level);

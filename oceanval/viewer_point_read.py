@@ -30,7 +30,12 @@ the times, "z" the depths, or the cell's index along it), "time_name" the
 variable the dates are read from, None if there is none, and "time_attributes"
 those of its attributes that say what its numbers mean. Where two of the
 dimensions are times (a forecast's runs and lead times), those of the second are
-next to each other: a file of 3 by 4 has 12. Each of the files is {"file": its
+next to each other: a file of 3 by 4 has 12. "beside", if given, is another
+variable to read at the same times, in the same opening of the file, which
+takes far less than one of its own ({"name", "places": its indices along its
+second and last dimension, rising}: FVCOM's zeta at the nodes of the cell, which
+says how deep its layers are); a file that has none is answered without. Each of
+the files is {"file": its
 number, "path", "start", "stop": the times wanted (stop None: all of them, and
 the answer then has the file's time axis), "levels": the depths wanted}.
 """
@@ -233,6 +238,21 @@ class Cell:
         self.levels = int(shape[self.level_axis]) if self.level_axis is not None else 1
         self.chunks = [self.file.chunks(variable) for variable in self.variables]
         self.whole = any(self.file.whole(name) for name in self.spec["names"])
+        self.beside = self._find_beside(self.spec.get("beside"))
+
+    def _find_beside(self, asked):
+        """The variable read beside the others, and the places in it, or None if there is none of the same times."""
+        if not asked:
+            return None
+        try:
+            variable = self.file.variable(asked["name"])
+        except ValueError:
+            return None
+        places = asked["places"]
+        if len(variable.shape) != 2 or variable.shape[0] != self.rows or places[-1] >= variable.shape[1]:
+            return None
+        # (one place is read quicker as a slice, and several of a block in one request, or it is unpacked for each)
+        return variable, slice(places[0], places[0] + 1) if len(places) == 1 else places
 
     def __enter__(self):
         return self
@@ -301,9 +321,16 @@ class Cell:
                 parts.append(got.reshape(-1, len(taken)))
             values.append(_packed(np.concatenate(parts) if parts else np.empty((0, len(taken)), variable.dtype)))
             attributes.append(self.file.attributes(variable, ATTRIBUTES))
-        return {
+        answer = {
             "start": start, "stop": stop, "rows": self.rows, "levels": taken, "values": values, "attributes": attributes,
         }
+        if self.beside is not None:
+            variable, places = self.beside
+            answer["beside"] = {
+                "values": _packed(np.asarray(variable[start:stop, places])),
+                "attributes": self.file.attributes(variable, ATTRIBUTES),
+            }
+        return answer
 
     def _times(self, start, stop):
         """The indices along each dimension of times that are the times start to stop: a slice of the last of them, for

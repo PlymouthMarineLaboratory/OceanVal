@@ -890,11 +890,12 @@ class ViewerSteps(LinkedSteps):
         }
         # (state.levels: they can have been found since the state was)
         if about["levels"] > 1 and data.depths is not None and want.plot.depths != "all" and state.levels is not None:
+            at = state.about or about
             if want.plot.depths == "some":
-                reply["chosen"] = viewer_point.from_surface(about, state.levels)
+                reply["chosen"] = viewer_point.from_surface(at, state.levels)
             reply["depths"] = [
-                {"level": level, "text": viewer_point.depth_text(about, level)}
-                for level in viewer_point.from_surface(about, range(data.depths[0], data.depths[1] + 1))
+                {"level": level, "text": viewer_point.depth_text(at, level)}
+                for level in viewer_point.from_surface(at, range(data.depths[0], data.depths[1] + 1))
             ]
         if query.get("seen") == seen and not complete:
             return reply
@@ -907,6 +908,8 @@ class ViewerSteps(LinkedSteps):
                 "colours": {int(level): int(slot) for level, slot in slots.items()},
             })
         reply.update(made or {}, took=time.perf_counter() - began)
+        if data.still and made:
+            reply["notes"] = [*reply["notes"], "The files have no sea surface height (zeta), so the depths are those of the water at rest."]
         if data.failed and complete:
             count = len(data.failed)
             reply["notes"] = [*reply["notes"], f"{count:,} file{'s' if count > 1 else ''} could not be read."]

@@ -197,6 +197,8 @@ class Look(NamedTuple):
 
 def depth_text(about, level):
     """What a level is called: its depth, or its number where it has none (GETM's levels, FVCOM's layers)."""
+    if about.get("level_texts"):
+        return about["level_texts"][level]
     names = about.get("level_labels")
     if names:
         return f"Level {names[level]}" if names[level][0].isdigit() else names[level]
@@ -204,6 +206,17 @@ def depth_text(about, level):
     if about.get("level_positive") is None:
         return f"Level {value:g}"
     return f"{value:.6g} {units}".strip()
+
+
+def at_depths(about, depths):
+    """What is known of a variable on FVCOM's layers (about), with the layers at these depths (m, from the surface down)
+    in place of their numbers."""
+    # to the cm near the surface, or as finely as it takes to tell them apart
+    fine = int(np.clip(np.ceil(-np.log10(np.diff(depths).min())), 0, 4)) if len(depths) > 1 else 0
+    return dict(
+        about, level_values=[float(depth) for depth in depths], level_units="m", level_positive="down", level_labels=None,
+        level_texts=[f"{depth:.{max(fine, 2 if depth < 10 else 1)}f} m" for depth in depths],
+    )
 
 
 def from_surface(about, levels):
@@ -284,6 +297,19 @@ class CellData:
             "time_name": record["time_name"] if about["timed"] else None,
             "time_attributes": viewer_times.DECODED_BY,
         }
+        # FVCOM's layers are at depths of their own at each place, which go up and down with the sea surface
+        # (viewer_mesh.Column; None: they have no depths): it is read with the values, at the same times
+        self.column = None
+        if about.get("mesh") and about["vertical"]:
+            place = self.cell[about["mesh"]]
+            self.column = catalogue.mesh(self.stream).column(about["vertical"], about["mesh"], place)
+        if self.column is not None:
+            self.spec["beside"] = {"name": "zeta", "places": self.column.nodes}
+        # the sea surface at every time read, in a column as the values are (NaN: not read), whether a file had none (it
+        # is taken as 0), and the depth of the water the layers are named by
+        self._surface = np.empty(0)
+        self.still = False
+        self._named_water = None
         # told of whatever is read (version counts it), and held to look at it
         self.changed = threading.Condition()
         self.version = 0
@@ -340,7 +366,11 @@ class CellData:
             if self._base[file] < 0:
                 self._base[file], self._rows[file] = self._size, answer["rows"]
                 self._size += answer["rows"]
-            stored = json.dumps([answer["levels"], [dtype for dtype, _ in answer["values"]], answer["attributes"]])
+            beside = answer.get("beside")
+            stored = json.dumps([
+                answer["levels"], [dtype for dtype, _ in answer["values"]], answer["attributes"],
+                beside and [beside["values"][0], beside["attributes"]],
+            ])
             alike.setdefault(stored, []).append(answer)
         for members in alike.values():
             levels = members[0]["levels"]
@@ -358,6 +388,46 @@ class CellData:
                 values, had = self._column(level)
                 values[at] = total[:, column]
                 had[at] = True
+            if self.column is not None:
+                self._add_surface(at, [answer.get("beside") for answer in members])
+
+    def _add_surface(self, at, answers):
+        """Put the sea surface read with some values in its column: the mean of its nodes', 0 where it is missing."""
+        if len(self._surface) < self._size:
+            grown = np.full(max(self._size, 2 * len(self._surface)), np.nan)
+            grown[:len(self._surface)] = self._surface
+            self._surface = grown
+        if answers[0] is None:
+            self.still = True
+            self._surface[at] = 0.0
+            return
+        raw = np.concatenate([_unpacked(answer["values"]) for answer in answers])
+        values = decoded(raw.reshape(len(at), -1), answers[0]["attributes"], [])
+        self._surface[at] = np.where(np.isfinite(values), values, 0.0).mean(axis=1)
+
+    def _water(self, files, rows):
+        """The mean depth of the water over those of the times that have been read, or None if there is none. A layer is
+        always the same share of it, so its mean depth is that share of this. Called holding changed, the answers settled."""
+        if self.column is None or not len(self._surface):
+            return None
+        base = self._base[files]
+        seen = (base >= 0) & (rows < self._rows[files])
+        water = self.column.h + self._surface[(base + rows)[seen]]
+        water = water[water > 0]
+        return float(water.mean()) if len(water) else None
+
+    def _about(self, want, steps, complete):
+        """What is known of the variable, for a plot (None: nothing more): FVCOM's layers are at their depths, at the time it is of or on
+        average over those read so far. Where the depths are only names (of a plot of one or several of them), they stay
+        as they are until all of it has been read, as a figure is drawn again for another name."""
+        water = self._water(steps.files, steps.rows)
+        if water is None:
+            return None
+        if want.plot.depths != "all":
+            if complete or self._named_water is None:
+                self._named_water = water
+            water = self._named_water
+        return at_depths(self.about, self.column.depths(water))
 
     def _column(self, level):
         """The values at a depth, and which of them have been read, of every file read so far."""
@@ -623,7 +693,8 @@ class CellData:
                 known[steps.files] = True
                 known[list(self.failed)] = True
                 waiting = np.flatnonzero(~known)
-            return State(want, levels, steps, values, had, waiting, len(self.paths), self.version)
+            state = State(want, levels, steps, values, had, waiting, len(self.paths), self.version)
+            return state if self.column is None else state._replace(about=self._about(want, steps, state.complete()))
 
     def request(self, state):
         """What is left to read of a plot, as the files of a viewer_point_read request: in the order of the times,
@@ -739,7 +810,8 @@ class _Here:
 class State(NamedTuple):
     """How far the reading of a plot has got: the plot, its depths (None: not known yet), its Steps, the values and
     whether each has been read (times by depths), the files whose times are not known yet, how
-    many files there are, and the version of the data."""
+    many files there are, the version of the data, and, for FVCOM's layers, what is known of the variable with the depths
+    they are at (None: as CellData.about has it)."""
 
     want: Want
     levels: list
@@ -749,6 +821,7 @@ class State(NamedTuple):
     waiting: np.ndarray
     files: int
     version: int
+    about: dict = None
 
     def complete(self):
         return self.levels is not None and bool(self.had.all()) and not len(self.waiting)

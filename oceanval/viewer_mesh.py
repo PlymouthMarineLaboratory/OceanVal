@@ -16,7 +16,13 @@ done here onto a regular grid (Raster) and drawn as an image, pixels outside
 the mesh missing. Which triangle each pixel
 is in, and its weights, are worked out once for a mesh, so each map after
 the first costs one weighted sum. Only numpy is needed.
+
+A sigma layer is a share of the depth of the water, so it is at a depth of its
+own at each place: Layers has the shares, and the bathymetry, which with the
+sea surface height (zeta) give the depths at one node or element.
 """
+
+from typing import NamedTuple
 
 import numpy as np
 
@@ -31,6 +37,8 @@ MESH_VARIABLES = {
 MAX_SIDE = 1000
 # triangle-pixel pairs looked at at once, as the raster is made
 PAIRS_AT_ONCE = 4_000_000
+# the layers of a mesh are kept in memory up to this many bytes, else those of a place are read when it is asked for
+LAYERS_MOST = 64 * 2**20
 
 
 def looks_like_fvcom(ds):
@@ -54,16 +62,89 @@ def _array(handle, name):
     return np.ma.filled(np.ma.asarray(variable[:]).astype("float64"), np.nan)
 
 
+class Column(NamedTuple):
+    """The layers (or their edges) at one place: how far down the water each is, from 0 at the surface to 1 at the
+    bottom; the depth of the undisturbed water (h), in m; and the nodes whose zeta, averaged, is the sea surface there."""
+
+    shares: np.ndarray
+    h: float
+    nodes: list
+
+    def depths(self, water):
+        """The depth of each below the sea surface, in m, where the water is so deep."""
+        return self.shares * water
+
+
+class Layers:
+    """Where the sigma layers of an FVCOM file are. The middle of a layer is siglay, and its edges are siglev, both
+    shares of the depth of the water, h + zeta. They can differ from place to place."""
+
+    # the variables they are told by: those ending in _center are the elements' own, which not every file has
+    NAMES = ("siglay", "siglev", "h", "siglay_center", "siglev_center", "h_center")
+
+    def __init__(self, path, handle):
+        self.path = path
+        self._kept, self._left = {}, set()
+        for name in self.NAMES:
+            variable = handle.variables.get(name)
+            if variable is None:
+                continue
+            if int(np.prod(variable.shape)) * 4 > LAYERS_MOST:
+                self._left.add(name)
+                continue
+            variable.set_auto_maskandscale(False)
+            self._kept[name] = np.asarray(variable[:], dtype="float32")
+
+    def _at(self, name, places):
+        """A variable at some nodes or elements, averaged over them, or None if the file has none."""
+        values = self._kept.get(name)
+        if values is None and name in self._left:
+            import netCDF4
+
+            from oceanval.netcdf_lock import LOCK
+
+            with LOCK, netCDF4.Dataset(self.path) as handle:
+                variable = handle.variables[name]
+                variable.set_auto_maskandscale(False)
+                return np.mean([np.asarray(variable[..., place], dtype="float64") for place in places], axis=0)
+        if values is None:
+            return None
+        # (a sigma that is the same everywhere can be written once)
+        if values.ndim == 1 and not name.startswith("h"):
+            return values.astype("float64")
+        return values[..., places].astype("float64").mean(axis=-1)
+
+    def column(self, vertical, location, place, corners):
+        """The Column of vertical ("siglay" or "siglev") at a place, the number of a node or an element (location:
+        "node" or "nele"), or None if the file does not say. corners: the nodes of an element."""
+        nodes = [int(place)] if location == "node" else sorted(int(node) for node in corners)
+
+        def found(name):
+            own = self._at(f"{name}_center", [int(place)]) if location == "nele" else None
+            return self._at(name, nodes) if own is None else own
+
+        h, shares = found("h"), found(vertical)
+        if shares is None and vertical == "siglay":
+            edges = found("siglev")
+            shares = None if edges is None else (edges[1:] + edges[:-1]) / 2
+        if h is None or shares is None or not np.isfinite(h) or not np.isfinite(shares).all():
+            return None
+        # (they are written below 0, from the surface down)
+        shares = np.abs(shares)
+        return Column(shares, float(h), nodes) if (np.diff(shares) > 0).all() and shares[-1] <= 1.001 else None
+
+
 class Mesh:
     """The mesh of an FVCOM file: where its nodes are (x, y: longitude and
-    latitude, or metres when the file has no longitudes), and its triangles
-    (nele, 3), 0-based."""
+    latitude, or metres when the file has no longitudes), its triangles
+    (nele, 3), 0-based, and its Layers (None if they were not read)."""
 
-    def __init__(self, x, y, triangles, cartesian=False):
+    def __init__(self, x, y, triangles, cartesian=False, layers=None):
         self.x = np.asarray(x, dtype="float64")
         self.y = np.asarray(y, dtype="float64")
         self.triangles = np.asarray(triangles, dtype="int64")
         self.cartesian = cartesian
+        self.layers = layers
         self._raster = None
 
     @classmethod
@@ -83,9 +164,16 @@ class Mesh:
                 x, y = _array(handle, "x"), _array(handle, "y")
             else:
                 x, y = np.where(lon > 180, lon - 360, lon), lat
+            layers = Layers(path, handle)
         # nv is (three, nele) and counts from 1
         triangles = (nv.T if nv.shape[0] == 3 else nv) - 1
-        return cls(x, y, triangles, cartesian)
+        return cls(x, y, triangles, cartesian, layers)
+
+    def column(self, vertical, location, place):
+        """The Column of the layers at a node or an element (see Layers.column), or None."""
+        if self.layers is None:
+            return None
+        return self.layers.column(vertical, location, place, self.triangles[place] if location == "nele" else ())
 
     @property
     def nodes(self):

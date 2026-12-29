@@ -378,7 +378,7 @@ def _lines(times, about, values, lines, log, complete, legend=None, order=None, 
     notes = ()
     if stop > POINTS_MOST and complete:
         notes = ("There are too many times to draw each one, so the lowest and highest of every few are drawn.",)
-    return Made(plot, [[colour for _, _, colour in lines]], log, notes=notes)
+    return Made(plot, [[(called, colour) for _, called, colour in lines]], log, notes=notes)
 
 
 # ---- months ----
@@ -544,7 +544,7 @@ def _down(state, about, mean, style, tooltips, more=None, span=None):
         _keep_axis(plot, span, log)
     axis.mark(plot.yaxis[0])
     _hover(plot, source, _named(about)[1], [("", "@depth"), *tooltips], along="y")
-    return Made(plot, [], log)
+    return Made(plot, [axis.label], log)
 
 
 def _profile(state, about, values, style):
@@ -631,7 +631,7 @@ def _section(state, about, values, style):
             "value": values[rows, columns], "when": list(when[rows]), "depth": list(depth[columns]),
         })
         _cells(plot, source, mapper, units, [("", "@when"), ("", "@depth"), (name, "@value{value}")])
-        return Made(plot, ["cells", *fits], log, clim)
+        return Made(plot, ["cells", axis.label, *fits], log, clim)
     # an image for each depth, one row high, of columns evenly spaced in time: each shows the time its middle is in
     span = right[-1] - left[0]
     count = int(np.clip(
@@ -653,7 +653,7 @@ def _section(state, about, values, style):
     notes = ()
     if state.complete() and len(times) > 1.5 * count:
         notes = (f"{count:,} of the {len(times):,} times are drawn, as there are too many to draw each one.",)
-    return Made(plot, ["images", *fits], log, clim, notes)
+    return Made(plot, ["images", axis.label, *fits], log, clim, notes)
 
 
 BUILDERS = {
@@ -833,7 +833,7 @@ def draw(state, data, style):
         return None
     # (a plot of one time is on an axis of all of them)
     span = data.span() if state.want.plot.times == "one" else None
-    made = BUILDERS[state.want.kind](state, data.about, values, dict(style, span=span))
+    made = BUILDERS[state.want.kind](state, state.about or data.about, values, dict(style, span=span))
     return _finished(made, state.want.kind, state.levels, style["log"])
 
 

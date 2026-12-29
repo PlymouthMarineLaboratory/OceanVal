@@ -128,7 +128,12 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   - Colours, log scale, missing values, sums and Select years follow the map. The heatmaps' limits start as the map's and are then the pop-out's own
     (`ViewerPanel.spotScales`, by variables, file type and plot): they never change the map.
   - Depths have the surface on top whichever way the file has them (`about["level_positive"]`, None for levels with no depths, which are
-    only numbered). `Times` keeps the file's calendar: a 30 February is placed as far through its month as it is in the file's.
+    only numbered). **FVCOM's layers are at real depths in these plots** (the user's choice, 2026-12-29), though the map's Select depth numbers them, as a
+    layer's depth differs from place to place: `siglay` (a layer's middle; `siglev` for a variable on the edges) x (`h` + `zeta`), below the sea surface, at a
+    profile's own time, and on average over the times plotted elsewhere (`CellData._about`, in `State.about`; None for any other output). It has to be fast:
+    `viewer_mesh.Layers` reads the layers and `h` once, with the mesh, and `zeta` comes in the answers of the values (`viewer_point_read`'s `"beside"`), from the same
+    opening of the file and in one request for an element's three nodes, about 0.7 ms a time. With no `zeta` the plot says that the depths are of the water at rest;
+    with no `h`, or no water, the layers keep their numbers. `Times` keeps the file's calendar: a 30 February is placed as far through its month as it is in the file's.
 - Tests: `tests/test_viewer_*.py` (simulations in `tests/viewer_simulations.py`, fixture `viewer_simulation`), spread over the CI groups.
   `test_viewer_app.py` reaches a panel as `app.viewers[n]` (`_view(app, sim, panel=n)`, `_wait_for(app, view, panel=n)`); `test_viewer_browser.py`
   drives the page by `[data-panel="n"] [data-vw="name"]`.
