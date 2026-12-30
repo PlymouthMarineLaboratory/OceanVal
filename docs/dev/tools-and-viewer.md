@@ -193,6 +193,11 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
     panel finds its parts by `this.parts`, kept when it is made, never by a query of its root. Its `requestPlot`, `fetchFrame` and `ensureScale` ask
     `/api/viewer/linked` for every map in one reply; a follower's `requestPlot` goes to the lead. `giveBack` returns all that was lent (columns, missing
     value boxes, titles) and must be called before a panel goes (`linked.leaving`). Unlinking goes on from where the maps were (`lend`).
+  - **Whose variables are listed** (`linked.listed`, 2026-12-30, the user's choice) is not who leads: it is changed only by the drop-down `#vw-link-list` ("Variables of"), or when its map is no longer on
+    show (`render`), and `handOver` leaves it be. `list` puts the panel's `picker` (search box and list) in the lead's column, and the lead's in the listed panel's, out of sight; `sendListsHome` undoes it.
+    A follower's list marks `namesOf(panel)`, never its `pick`, which is stale while its map has a problem. What is picked in it goes to `chose`: the lead maps it if it has it (so the time, units and
+    longitudes stay); else it is the answer to what was being asked of that panel; else the panel leads (`passTo`). An `answer` about a variable is kept both ways in `said`.
+    What must be answered is boxed in red: the questions in `#vw-link-asks` by `data-check-needed`, the file type (linked or not) by `needs-answer` on the panel's `streams`.
   - **`MapFigures`** is the two stacked figures of a box (drawing, fitting, letting go); `ViewerPanel` extends it, and the difference is one by itself.
   - **What goes with what is worked out in the page** (`match`: `asks` for the variable and file type, `stepOf`, `levelOf`). Times are matched by the text of
     their month, day or year (`TIME_PARTS`), never by `stepAt`, which pairs the wrong month where two models stamp months on different days. A time a run lacks is said,

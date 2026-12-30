@@ -266,7 +266,11 @@ def test_viewer(page, simulation):
     # in two file types: nothing is plotted until one is chosen
     assert "Which do you want?" in tab.text_content("[data-vw=streams]")
     assert tab.locator("[data-vw=plot-wrap] [class^=bk]").count() == 0
+    # it must be answered, so it is boxed in red until it is
+    boxed = "() => { const box = document.querySelector('[data-vw=streams]'); return [box.classList.contains('needs-answer'), getComputedStyle(box).borderTopWidth]; }"
+    assert tab.evaluate(boxed) == [True, "3px"]
     tab.click("[data-vw=streams] label.ptr-mode >> nth=1")
+    assert tab.evaluate(boxed) == [False, "0px"]
     tab.wait_for_selector("[data-vw=plot-wrap] [class^=bk]", timeout=30000)
     tab.wait_for_selector("[data-vw=plot-busy][hidden]", state="attached")
     # nothing is said at the bottom of the page (not the files, file types or directory)
@@ -635,7 +639,7 @@ def test_the_side_panel_layout(page, simulation):
     text = "Click a variable to map it. Use the + buttons to map the sum of several variables."
     assert tip.text_content() == "Variable selector" and tip.get_attribute("data-tip") == text and tip.get_attribute("title") is None
     assert text not in tab.text_content(side)
-    shown = "() => getComputedStyle(document.querySelector('.vw-tip'), '::after').display"
+    shown = "() => getComputedStyle(document.querySelector('[data-vw=side-body] .vw-tip'), '::after').display"
     assert tab.evaluate(shown) == "none"
     tip.hover()
     assert tab.evaluate(shown) == "block"

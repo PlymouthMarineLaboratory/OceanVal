@@ -876,6 +876,9 @@ html body .yes-no-question.needs-answer .g-label { color: var(--red); font-weigh
 /* so is a question answered with Yes and No tiles: the report's "Do you need to customize the validation output?" */
 html body .report-question.needs-answer { border: 3px solid var(--red); border-radius: var(--radius-md); }
 html body .report-question.needs-answer .report-question__title { color: var(--red); font-weight: 700; }
+/* and the viewer's question of which file type to map */
+html body .vw-streams.needs-answer { border: 3px solid var(--red); border-radius: var(--radius-md); padding: 10px 12px; }
+html body .vw-streams.needs-answer .vw-streams__ask { color: var(--red); font-weight: 700; }
 /* a tick that must be given (data-check-needed on it) is boxed in bold red until it is ticked */
 html body .tick-label:has(input.tick.is-needed) {
   border: 3px solid var(--red); border-radius: var(--radius-md); padding: 10px 12px; color: var(--red); font-weight: 700;

@@ -1067,7 +1067,7 @@
   .vw-info dd { margin: 0; overflow-wrap: anywhere; }
   .vw-info dd.is-mono { font-family: var(--font-mono); font-size: 12px; }
   .vw-streams { display: grid; gap: 8px; }
-  .vw-streams__ask { margin: 0; color: var(--coral-dark); font-weight: 600; font-size: 13px; }
+  .vw-streams__ask { margin: 0; font-size: 13px; }
   .vw-streams .ptr-mode { flex-wrap: nowrap; align-items: flex-start; padding: 10px 12px; font-size: 13px; }
   .vw-streams .ptr-mode > span { min-width: 0; }
   .vw-streams .ptr-mode code { font-size: 12px; overflow-wrap: anywhere; }
@@ -1147,6 +1147,9 @@
   .vw-shared__side { display: grid; gap: 12px; min-width: 0; }
   .vw-shared__side .vw-side { max-height: calc(var(--vw-room) + 60px); }
   .vw-shared__asks { display: grid; gap: 8px; }
+  /* whose variables are listed is said by the drop-down above them, in place of the list's own heading */
+  .vw-whose { margin-bottom: -6px; }
+  .vw-shared__side [data-vw="picker"] > .vw-head { display: none; }
   /* the tick takes a line above the panels that are not linked */
   .vw-link:not([hidden]) ~ .vw-shared:not(.is-linked) .vw-panels[data-count="2"] .vw-panel { min-height: calc(100vh - var(--masthead-h, 80px) - 154px); }
   .vw-link:not([hidden]) ~ .vw-shared:not(.is-linked) .vw-panels[data-count="2"] .vw-side { max-height: calc(100vh - var(--masthead-h, 80px) - 162px); }
@@ -2146,6 +2149,10 @@
     </div>
     <div class="vw-shared" id="vw-shared">
     <div class="vw-shared__side" id="vw-shared-side" hidden>
+      <div class="vw-whose" id="vw-link-whose">
+        <h2 class="vw-head vw-tip" tabindex="0" data-tip="Click a variable to map it. Use the + buttons to map the sum of several variables.">Variables of</h2>
+        <select class="s-select" id="vw-link-list" aria-label="The simulation whose variables are listed"></select>
+      </div>
       <div class="vw-shared__asks" id="vw-link-asks" hidden></div>
     </div>
     <div class="vw-panels" id="vw-panels" data-count="0">
@@ -2291,7 +2298,7 @@
       <header class="vw-panel__head">
         <div class="vw-panel__name">
           <h2 class="vw-panel__title" data-vw="title">Simulation</h2>
-          <span class="vw-panel__at" data-vw="at"></span>
+          <span class="vw-panel__at"><span data-vw="of"></span><span data-vw="at"></span></span>
           <button type="button" class="btn btn--ghost vw-tab-btn" data-vw="open-tab" title="Open this simulation in another tab. The two tabs follow each other." hidden><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>Open in another tab</button>
         </div>
         <div class="vw-panel__tools">
@@ -2309,7 +2316,7 @@
       <div class="vw" data-vw="body" hidden>
         <aside class="vw-side card" aria-label="What to plot">
           <div class="vw-side-body" data-vw="side-body">
-        <div>
+        <div data-vw="picker">
         <h2 class="vw-head vw-tip" tabindex="0" data-tip="Click a variable to map it. Use the + buttons to map the sum of several variables.">Variable selector</h2>
         <input class="s-input" data-vw="search" type="search" placeholder="Search by name or description, e.g. P*_Chl" spellcheck="false" autocapitalize="off" autocomplete="oceanval-none">
         <p class="vw-sum"><button type="button" class="link" data-vw="clear" hidden>Clear</button></p>
@@ -4941,12 +4948,7 @@
       });
       this.$("search").addEventListener("input", () => { this.listActive = 0; this.renderList(); });
       this.$("search").addEventListener("keydown", (event) => this.searchKey(event));
-      this.$("clear").addEventListener("click", () => {
-        const before = this.inStream();
-        this.pick.names = [];
-        this.pick.stream = null;
-        this.afterStream(before);
-      });
+      this.$("clear").addEventListener("click", () => this.pickNames([]));
       for (const key of ["first", "last"]) {
         const box = this.$(key);
         withChoices(box, []);
@@ -5310,15 +5312,20 @@
       return Object.entries(this.catalogue.variables).filter(([name, about]) => wanted.test([name, about.long_name, about.units]));
     }
 
+    // the variables its map is of: its own, or of a map that moves with another's, those that go with the other's (null: not known)
+    chosenNames() {
+      return linked.lead && linked.lead !== this ? linked.namesOf(this) || [] : this.pick.names;
+    }
+
     renderList() {
       if (!this.catalogue) return;
-      const found = this.matching();
+      const found = this.matching(), chosen = this.chosenNames();
       this.listActive = Math.min(this.listActive, found.length - 1);
       const items = found.map(([name, about], index) => {
-        const ticked = this.pick.names.includes(name);
+        const ticked = chosen.includes(name);
         // what cannot be added to the variables ticked: no file type has them all with the same dimensions
-        const why = !ticked && this.pick.names.length && !this.streamsFor([...this.pick.names, name]).length
-          ? `${name} cannot be added to ${this.pick.names.join(" + ")}: no file type holds them with the same dimensions.` : "";
+        const why = !ticked && chosen.length && !this.streamsFor([...chosen, name]).length
+          ? `${name} cannot be added to ${chosen.join(" + ")}: no file type holds them with the same dimensions.` : "";
         // + adds it to the sum (greyed out when it cannot be added), - takes it out
         const box = el("button", {
           type: "button", class: "vw-pm", text: ticked ? "-" : "+", disabled: Boolean(why),
@@ -5332,7 +5339,7 @@
           // a click on the row chooses it alone (it is never disabled: only its + button is greyed out)
           onclick: () => {
             if (String(window.getSelection() || "")) return;
-            if (this.pick.names.length === 1 && this.pick.names[0] === name) return;
+            if (chosen.length === 1 && chosen[0] === name) return;
             this.choose(name);
           },
         },
@@ -5349,7 +5356,7 @@
       const kept = list.scrollTop;
       list.replaceChildren(...(items.length ? items : [el("li", { class: "vw-list__none", text: none })]));
       list.scrollTop = kept;
-      this.$("clear").hidden = !this.pick.names.length;
+      this.$("clear").hidden = !chosen.length;
     }
 
     searchKey(event) {
@@ -5401,31 +5408,35 @@
       this.pick.stream = holders.includes(this.pick.stream) ? this.pick.stream : (holders.length === 1 ? holders[0] : null);
     }
 
+    // the variables picked in the list (when: the time to go to, if not the one shown). A simulation whose map moves with
+    // another's has them settled with it: see LinkedMaps.chose
+    pickNames(names, when = "") {
+      if (linked.lead && linked.lead !== this) { linked.chose(this, names); return; }
+      const before = this.inStream();
+      this.pick.names = names;
+      this.settle();
+      this.afterStream(before, when);
+    }
+
     // one variable alone
     choose(name) {
-      const before = this.inStream();
-      this.pick.names = [name];
-      this.settle();
-      this.afterStream(before);
+      this.pickNames([name]);
     }
 
     // adds a variable to the sum, or takes it out (the only way to more than one: a row's + button, or Shift+Enter)
     toggle(name) {
-      const before = this.inStream();
-      this.pick.names = this.pick.names.includes(name) ? this.pick.names.filter((other) => other !== name) : [...this.pick.names, name];
-      this.settle();
-      if (!this.pick.names.length) this.pick.stream = null;
-      this.afterStream(before);
+      const chosen = this.chosenNames();
+      this.pickNames(chosen.includes(name) ? chosen.filter((other) => other !== name) : [...chosen, name]);
     }
 
-    afterStream(before) {
+    afterStream(before, when = "") {
       this.stopPlay();
       this.scale = null;
       const now = this.inStream();
       if (now) {
         if (!before || before.stream !== now.stream) {
           // the time as near the one shown as the new file type has
-          const shown = before ? this.streamOf(before.stream).times[this.pick.step] : null;
+          const shown = before ? this.streamOf(before.stream).times[this.pick.step] : when;
           this.pick.step = shown ? stepAt(this.streamOf(now.stream), shown) : 0;
         }
         const span = this.windowOf(this.streamOf(now.stream));
@@ -5466,6 +5477,8 @@
         if (now.thickness !== null) info.push(["Cell thickness", now.thickness || "not found: its depths are nominal", Boolean(now.thickness)]);
         if (stream.pending > 0) info.push(["Time resolution", "being read"]);
       }
+      // under the list of another simulation, whose these are is said
+      if (linked.lead === this && linked.listed !== this) info.unshift(["Simulation", linked.title(this)]);
       this.$("info").replaceChildren(...info.filter(([, value]) => value).flatMap(([key, value, mono]) => [
         el("dt", { text: key }), el("dd", { class: mono ? "is-mono" : "", text: value }),
       ]));
@@ -5475,7 +5488,7 @@
       const box = this.$("streams");
       if (holders.length > 1) {
         box.replaceChildren(...[
-          el("h2", { class: "vw-head", text: "File type" }),
+          el("h2", { class: "vw-head", text: linked.lead === this ? `File type of ${linked.title(this)}` : "File type" }),
           this.pick.stream === null ? el("p", { class: "vw-streams__ask", text: `${sum ? this.pick.names.join(" and ") + " are both" : this.pick.names[0] + " is"} in ${holders.length} file types. Which do you want?` }) : null,
         ].filter(Boolean),
           ...holders.map((id) => {
@@ -5494,6 +5507,7 @@
         box.replaceChildren();
         box.hidden = true;
       }
+      box.classList.toggle("needs-answer", !box.hidden && this.pick.stream === null);
       if (!now) return;
       this.renderControls(now);
     }
@@ -6256,10 +6270,14 @@
       super({ values: "vw-read-values", stats: "vw-read-stats" });
       // the panel whose column is shared (null: the maps are not linked)
       this.lead = null;
+      // the panel whose variables are listed in the column, which the user picks: the one that leads, or another (see chose)
+      this.listed = null;
+      this.listKey = "";
       this.view = "side";
       // the two panels compared, by number
       this.pair = [];
-      // what the user said goes with the lead's variable or file type in another simulation: "number|lead's" -> name or id
+      // what the user said goes with the lead's variable or file type in another simulation: "number|lead's" -> name or id.
+      // Of a variable it is kept both ways, whichever of the two leads (see answer)
       this.said = new Map();
       this.share = 0.5;
       this.limit = "";
@@ -6295,6 +6313,7 @@
         this.render();
         this.lead.requestPlot(0);
       }));
+      $("vw-link-list").addEventListener("change", () => this.list(panels.get(Number($("vw-link-list").value))));
       $("vw-diff-limit").addEventListener("input", () => {
         const text = $("vw-diff-limit").value.trim(), bad = text !== "" && !(Number(text) > 0);
         $("vw-diff-limit").classList.toggle("is-invalid", bad);
@@ -6346,18 +6365,101 @@
       $("vw-shared-side").append(panel.side);
       panel.scale = null;
       panel.forgetFrames();
-      panel.renderList();
-      panel.renderSide();
+      this.list(this.listed || panel);
+    }
+
+    // The variables of a panel are listed in the column. Nothing else changes until one is chosen (see chose)
+    list(panel) {
+      const lead = this.lead, body = lead.$("side-body"), whose = $("vw-link-whose");
+      this.sendListsHome();
+      this.listed = panel;
+      // the lead's own list is out of sight meanwhile, in the column of the one listed
+      if (panel !== lead) panel.$("side-body").prepend(lead.$("picker"));
+      // (the drop-down is not moved when it is what was used, or it would lose the keyboard)
+      if (whose.parentElement !== body) body.prepend(whose);
+      whose.after(panel.$("picker"), $("vw-link-asks"));
+      this.listKey = "";
+      this.renderListed();
+      lead.renderSide();
+      const list = panel.$("list"), row = list.querySelector(".is-chosen");
+      if (row) list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientHeight / 3;
+    }
+
+    // each list in the column of its own panel
+    sendListsHome() {
+      for (const panel of panels.values()) panel.$("side-body").prepend(panel.$("picker"));
+    }
+
+    // Another panel leads, from what lend gave it (act: what is done once it does). The list stays as far down as it was, and
+    // a box of it that was typed in is typed in still
+    passTo(panel, act = () => {}) {
+      const list = this.listed.$("list"), top = list.scrollTop, typed = document.activeElement;
+      this.giveBack();
+      this.take(panel);
+      act();
+      this.sync();
+      list.scrollTop = top;
+      if (list.parentElement.contains(typed)) typed.focus({ preventScroll: true });
+    }
+
+    // the list is drawn again if what its simulation's map is of has changed (this is asked at every move of the slider), and
+    // the drop-down of whose it is if the simulations have
+    renderListed() {
+      const panel = this.listed, key = JSON.stringify([panel.number, panel.shown, this.namesOf(panel)]);
+      if (key !== this.listKey) { this.listKey = key; panel.renderList(); }
+      const box = $("vw-link-list"), names = this.shown().map((one) => [String(one.number), this.title(one)]);
+      if (JSON.stringify(names) !== JSON.stringify([...box.options].map((one) => [one.value, one.textContent]))) box.replaceChildren(...names.map(([value, text]) => el("option", { value, text })));
+      box.value = String(panel.number);
+      box.title = panelTitle(panel.slot);
+    }
+
+    // Variables picked in the list of a panel that does not lead: every map changes to them. If the lead has them it leads still,
+    // so the time, units and longitudes stay as they are. If it does not, and the panel was being asked which of its variables
+    // goes with the lead's, that is the answer. Only if neither does the panel lead
+    chose(panel, names) {
+      const lead = this.lead, wanted = lead.pick.names, has = (one) => one in lead.catalogue.variables;
+      if (!names.length || (names.every(has) && lead.streamsFor(names).length)) { lead.pickNames(names); return; }
+      if (names.length === 1 && wanted.length === 1 && !this.namesOf(panel)) { this.answer(panel, wanted[0], names[0]); return; }
+      const known = names.length === 1 ? this.told(lead, names[0]) : undefined;
+      if (known !== undefined && has(known) && !(known in panel.catalogue.variables) && this.told(panel, known) === names[0]) { lead.pickNames([known]); return; }
+      // from the time and depth its map is at, or if it has none, from the time of the lead's
+      const now = lead.inStream(), map = now ? this.match(panel, lead.pick.step) : { problem: true };
+      this.lend(panel, map.problem ? { vars: [], stream: null, step: 0, level: 0 } : map);
+      if (!map.problem && this.byMonth(panel)) Object.assign(panel.pick, { first: "", last: "" });
+      this.passTo(panel, () => panel.pickNames(names, now ? lead.streamOf(now.stream).times[lead.pick.step] : ""));
+    }
+
+    // what the user said of a panel: which of its variables, or file types, goes with what
+    told(panel, what) {
+      return this.said.get(`${panel.number}|${panel.shown}|${what}`);
+    }
+
+    // value is the variable (or the file type) of a panel that goes with the lead's
+    answer(panel, what, value) {
+      const lead = this.lead, key = (one, of) => `${one.number}|${one.shown}|${of}`;
+      if (what === lead.pick.names[0]) {
+        // (one that was wrong is forgotten)
+        const before = this.told(panel, what);
+        if (before !== undefined && this.told(lead, before) === what) this.said.delete(key(lead, before));
+        this.said.set(key(lead, value), what);
+      }
+      this.said.set(key(panel, what), value);
+      lead.stopPlay();
+      lead.scale = null;
+      lead.requestPlot(0);
     }
 
     // everything a panel lent goes back to it
     giveBack() {
       this.leaveSpot();
+      this.sendListsHome();
+      $("vw-shared-side").prepend($("vw-link-whose"), $("vw-link-asks"));
       for (const panel of panels.values()) {
         panel.linkedMap = false;
         panel.root.classList.remove("is-aside", "is-swiped");
         panel.$("plot-wrap").style.clipPath = "";
-        panel.$("at").textContent = panel.$("title").title = "";
+        this.head(panel, null);
+        panel.$("title").title = "";
         if (panel.slot) panel.$("title").textContent = panelTitle(panel.slot);
         const missing = panel.missingBox;
         if (missing) { missing.firstElementChild.textContent = "Set to missing value"; panel.missingHome.append(missing); }
@@ -6383,6 +6485,7 @@
       if (!this.on) return;
       this.giveBack();
       this.on = false;
+      this.listed = null;
       this.view = "side";
       this.render();
       for (const panel of this.loaded()) {
@@ -6398,7 +6501,11 @@
 
     // the panels numbers are all that are left with a simulation
     leaving(numbers) {
-      if (this.on && this.lead && !numbers.includes(this.lead.number)) this.giveBack();
+      if (!this.on || !this.lead) return;
+      const gone = (panel) => !numbers.includes(panel.number), listed = gone(this.listed);
+      if (gone(this.lead)) this.giveBack();
+      else if (listed) this.list(this.lead);
+      if (listed && !this.lead) this.listed = null;
     }
 
     // after any change of the panels: who leads, who is compared, and whether there is anything to link
@@ -6446,6 +6553,9 @@
       for (const panel of all) panel.$("open-tab").hidden = this.on || Boolean(MIRROR) || !mirrorChannel;
       if (!this.on) return;
       const shown = this.shown();
+      // the variables listed are those of a map on show
+      if (shown.includes(this.listed)) this.renderListed();
+      else this.list(shown.includes(this.lead) ? this.lead : shown[0]);
       $("vw-panels").dataset.maps = String(shown.length + (this.view === "difference" ? 1 : 0));
       for (const panel of all) {
         panel.root.classList.toggle("is-aside", !shown.includes(panel));
@@ -6534,9 +6644,7 @@
       say(`type ${names.join("+")}`, stream);
       this.lend(panel, { ...goes, step: Math.max(0, theirs.months.indexOf(month)) });
       Object.assign(panel.pick, { first: "", last: "" });
-      this.giveBack();
-      this.take(panel);
-      this.sync();
+      this.passTo(panel);
       return true;
     }
 
@@ -6553,22 +6661,24 @@
       return level.problem ? level : { stream: found.stream, vars: found.names, level: level.level };
     }
 
+    // the variables of a panel that are the lead's: of the same names, or what the user said is the lead's (null: not known)
+    namesOf(panel) {
+      const wanted = this.lead.pick.names, has = (one) => one in panel.catalogue.variables;
+      if (panel === this.lead || wanted.every(has)) return wanted;
+      const one = wanted.length === 1 ? this.told(panel, wanted[0]) : undefined;
+      return one !== undefined && has(one) ? [one] : null;
+    }
+
     // the variables and file type of a panel that are the lead's, as far as they can be told, and what must be asked
     asks(panel) {
       const lead = this.lead, wanted = lead.pick.names, resolution = lead.streamOf(lead.pick.stream).resolution;
-      const said = (what) => this.said.get(`${panel.number}|${panel.shown}|${what}`);
-      const out = { names: null, stream: null, variable: false, holders: [] };
-      if (wanted.every((one) => one in panel.catalogue.variables)) out.names = wanted;
-      else if (wanted.length === 1) {
-        out.variable = true;
-        const one = said(wanted[0]);
-        out.names = one && one in panel.catalogue.variables ? [one] : null;
-      }
+      const out = { names: this.namesOf(panel), stream: null, holders: [] };
+      out.variable = wanted.length === 1 && !(wanted[0] in panel.catalogue.variables);
       if (!out.names) return out;
       const holders = panel.streamsFor(out.names);
       const alike = holders.filter((id) => panel.streamOf(id).resolution === resolution);
       const same = (alike.length ? alike : holders).filter((id) => panel.streamOf(id).pattern === lead.streamOf(lead.pick.stream).pattern);
-      const told = said(`type ${out.names.join("+")}`);
+      const told = this.told(panel, `type ${out.names.join("+")}`);
       if (holders.includes(told)) out.stream = told;
       else if (holders.length === 1) out.stream = holders[0];
       else if (alike.length === 1) out.stream = alike[0];
@@ -6582,9 +6692,9 @@
     renderAsks() {
       const box = $("vw-link-asks"), rows = [];
       if (this.lead.inStream()) {
-        const say = (panel, what, value) => { this.said.set(`${panel.number}|${panel.shown}|${what}`, value); this.lead.stopPlay(); this.lead.scale = null; this.lead.requestPlot(0); };
         const row = (panel, text, options, chosen, change) => {
-          const list = el("select", { class: "s-select" }, el("option", { value: "", text: "Choose" }), ...options.map(([value, label]) => el("option", { value: String(value), text: label })));
+          // (its map waits for it, so it is boxed in red until it is given)
+          const list = el("select", { class: "s-select", "data-check-needed": "" }, el("option", { value: "", text: "Choose" }), ...options.map(([value, label]) => el("option", { value: String(value), text: label })));
           list.value = chosen === null || chosen === undefined ? "" : String(chosen);
           list.addEventListener("change", () => { if (list.value !== "") change(list.value); });
           rows.push(el("label", {}, el("span", { class: "g-label", text }), list));
@@ -6595,11 +6705,11 @@
           if (found.variable) {
             row(panel, `Which variable of ${this.title(panel)} is ${wanted}?`,
               Object.entries(panel.catalogue.variables).map(([name, about]) => [name, about.long_name ? `${name} (${about.long_name})` : name]),
-              found.names && found.names[0], (value) => say(panel, wanted, value));
+              found.names && found.names[0], (value) => this.answer(panel, wanted, value));
           }
           if (found.holders.length) {
             row(panel, `Which file type of ${this.title(panel)}?`, found.holders.map((id) => [id, [panel.streamOf(id).pattern, panel.streamOf(id).resolution].filter(Boolean).join(" · ")]),
-              found.stream, (value) => say(panel, `type ${found.names.join("+")}`, Number(value)));
+              found.stream, (value) => this.answer(panel, `type ${found.names.join("+")}`, Number(value)));
           }
         }
       }
@@ -6644,6 +6754,13 @@
       const down = Math.abs(level - (now.surface_level || 0));
       if (down === 0 || now.levels === entry.levels) return { level: entry.surface_level ? entry.surface_level - down : down };
       return { problem: `${name} has other levels, with no depths to match them by.` };
+    }
+
+    // the heading of a panel says what its map is of (null: it has none), as each can have its own name for the variable
+    head(panel, map) {
+      const at = map ? this.atText(panel, map) : "";
+      panel.$("at").textContent = at;
+      panel.$("of").textContent = map ? map.vars.join(" + ") + (at ? " · " : "") : "";
     }
 
     // a map's time and depth, in words
@@ -6785,6 +6902,7 @@
       // (the one that took over has asked)
       if (this.handOver()) return false;
       this.renderAsks();
+      this.renderListed();
       if (this.lead.inStream()) return true;
       this.clear();
       return false;
@@ -6802,8 +6920,9 @@
       this.statsNumber += 1;
       $("vw-read-stats").textContent = $("vw-read-values").textContent = $("vw-read-notes").textContent = "";
       $("vw-link-asks").hidden = true;
+      this.renderListed();
       for (const panel of this.loaded()) {
-        panel.$("at").textContent = "";
+        this.head(panel, null);
         if (panel !== this.lead) this.say(panel, this.lead.pick.names.length ? "Choose the file type on the left." : "Choose a variable on the left.");
       }
       this.say(this.diff, "");
@@ -6828,12 +6947,12 @@
       for (const panel of this.shown()) {
         const map = maps.get(panel), got = reply.maps[panel.number];
         if (map.problem || !got || !got.ok) {
-          panel.$("at").textContent = "";
+          this.head(panel, null);
           this.say(panel, map.problem || (got && got.error) || "There is no map.");
           continue;
         }
         if (panel !== this.lead) this.lend(panel, map);
-        panel.$("at").textContent = this.atText(panel, map);
+        this.head(panel, map);
         got.params = { stream: String(map.stream), vars: JSON.stringify(map.vars), step: String(map.step), level: String(map.level) };
         drawn[panel.number] = got.drawn;
         centres[panel.number] = got.centre;

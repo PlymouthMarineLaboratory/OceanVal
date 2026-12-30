@@ -336,6 +336,241 @@ def test_three_simulations_and_the_lead_removed(page, tmp_path):
     tab.wait_for_selector("#menu-viewer", state="visible")
 
 
+# ---- whose variables are listed, and what must be answered ----
+def _several(folder, *names, files=("model.nc",), **how):
+    """A directory whose files have a variable of each of names, each of them its place in names warmer than the first."""
+    for file in files:
+        parts = []
+        for at, name in enumerate(names):
+            model(folder, name=name, offset=at, **how)
+            with xr.open_dataset(os.path.join(folder, "model.nc"), decode_times=False) as ds:
+                parts.append(ds.load())
+        os.remove(os.path.join(folder, "model.nc"))
+        xr.merge(parts).to_netcdf(os.path.join(folder, f"made_{file}"))
+    for file in files:
+        os.replace(os.path.join(folder, f"made_{file}"), os.path.join(folder, file))
+    return str(folder)
+
+
+def _asked(tab):
+    """What is asked, and of each question's drop-down: what is chosen, whether it is boxed in red, and its border."""
+    tab.wait_for_timeout(100)
+    return tab.evaluate("""() => [...document.querySelectorAll("#vw-link-asks:not([hidden]) label")].map((one) => {
+        const box = one.querySelector("select"), style = getComputedStyle(box), probe = document.createElement("i");
+        probe.style.color = "var(--red)";
+        document.body.append(probe);
+        const red = style.borderTopColor === getComputedStyle(probe).color;
+        probe.remove();
+        return [one.querySelector(".g-label").textContent, box.value, box.classList.contains("is-needed") && red ? style.borderTopWidth : ""];
+      })""")
+
+
+def _listed(tab):
+    """Whose variables are listed, which they are, and those marked."""
+    assert tab.locator("#vw-shared-side [data-vw=list]:visible").count() == 1
+    names = tab.locator("#vw-shared-side [data-vw=list] li")
+    return (tab.evaluate("() => document.getElementById('vw-link-list').selectedOptions[0].textContent"),
+            names.evaluate_all("(all) => all.map((one) => one.dataset.name)"),
+            names.evaluate_all("(all) => all.filter((one) => one.classList.contains('is-chosen')).map((one) => one.dataset.name)"))
+
+
+def _of(tab, number):
+    """What the heading of a map says that it is of."""
+    return tab.inner_text(f"[data-panel='{number}'] .vw-panel__at")
+
+
+def _list(tab, name):
+    tab.select_option("#vw-link-list", label=name)
+    tab.wait_for_timeout(100)
+
+
+def _figures(tab):
+    return tab.evaluate("() => Object.values(Bokeh.index).map((view) => view.model.id).sort()")
+
+
+SHARED = "#vw-shared-side"
+
+
+def test_whose_variables_are_listed(page, tmp_path):
+    tab, app = page
+    one, two = _several(tmp_path / "one", "thetao", "so", "uo"), _several(tmp_path / "two", "votemper", "so")
+    _open(tab, app, one, two)
+    _choose(tab)
+    # by itself a panel's list has its own heading
+    assert tab.locator(f"{part(1, 'picker')} > .vw-head").is_visible() and tab.is_hidden("#vw-link-list")
+    tab.locator("[data-panel='1']").dispatch_event("pointerdown")
+    _link(tab)
+    assert tab.inner_text("#vw-link-whose .vw-head").lower() == "variables of" and tab.is_hidden(f"{SHARED} [data-vw=picker] > .vw-head")
+    # with the tip of the list's own
+    tab.hover("#vw-link-whose .vw-tip")
+    assert tab.evaluate("() => getComputedStyle(document.querySelector('#vw-link-whose .vw-tip'), '::after').display") == "block"
+    assert tab.get_attribute("#vw-link-whose .vw-tip", "data-tip") == tab.get_attribute(f"{part(2, 'picker')} > .vw-tip", "data-tip")
+    assert tab.locator("#vw-link-list option").all_text_contents() == ["one", "two"]
+    assert _listed(tab) == ("one", ["so", "thetao", "uo"], ["thetao"])
+    # what must be answered is in bold red, under the list, until it is
+    assert _asked(tab) == [["Which variable of two is thetao?", "", "4px"]]
+    assert tab.evaluate("() => document.getElementById('vw-link-asks').previousElementSibling.dataset.vw") == "picker"
+    assert (_of(tab, 1), _of(tab, 2)) == ("thetao · 1990-01-16 12:00:00 · 0 m", "")
+    tab.click(f"{SHARED} [data-vw=next]")
+    _settled(tab)
+    tab.select_option("#vw-link-asks select", "votemper")
+    _settled(tab)
+    assert _asked(tab) == [["Which variable of two is thetao?", "votemper", ""]]
+    assert (_of(tab, 1), _of(tab, 2)) == ("thetao · 1990-02-15 00:00:00 · 0 m", "votemper · 1990-02-15 00:00:00 · 0 m")
+    # the other's list, with the variable its map is of; no map is drawn again, and the drop-down keeps the keyboard
+    drawn = _figures(tab)
+    tab.focus("#vw-link-list")
+    _list(tab, "two")
+    assert _listed(tab) == ("two", ["so", "votemper"], ["votemper"])
+    assert tab.evaluate("() => document.activeElement.id") == "vw-link-list"
+    tab.wait_for_timeout(500)
+    assert _figures(tab) == drawn
+    # whose the units are is said, as they are not those of the list
+    assert "Simulation\none" in tab.inner_text(f"{SHARED} [data-vw=info]")
+    # one that both have is on both maps, at the time they were at
+    _choose(tab, "so", SHARED)
+    assert _listed(tab) == ("two", ["so", "votemper"], ["so"]) and _asked(tab) == []
+    assert (_of(tab, 1), _of(tab, 2)) == ("so · 1990-02-15 00:00:00 · 0 m",) * 2
+    # what was said is known the other way about
+    _choose(tab, "votemper", SHARED)
+    assert (_of(tab, 1), _of(tab, 2)) == ("thetao · 1990-02-15 00:00:00 · 0 m", "votemper · 1990-02-15 00:00:00 · 0 m")
+    assert _listed(tab)[2] == ["votemper"] and _asked(tab) == [["Which variable of two is thetao?", "votemper", ""]]
+    # nothing chosen is nothing on either map
+    tab.click(f"{SHARED} [data-vw=clear]")
+    _settled(tab)
+    assert _maps(tab) == {} and _listed(tab)[2] == [] and (_of(tab, 1), _of(tab, 2)) == ("", "")
+    # each has its own list back, and its heading
+    _choose(tab, "so", SHARED)
+    tab.uncheck("#vw-linked")
+    _settled(tab)
+    for number, names in ((1, ["so", "thetao", "uo"]), (2, ["so", "votemper"])):
+        inside = tab.locator(f"{part(number, 'side-body')} > :first-child [data-vw=list] li")
+        assert inside.evaluate_all("(all) => all.map((one) => one.dataset.name)") == names
+        assert tab.locator(f"{part(number, 'picker')} > .vw-head").is_visible()
+        assert tab.locator(f"{part(number, 'list')} li.is-chosen").get_attribute("data-name") == "so"
+    assert tab.is_hidden("#vw-link-list") and tab.locator(".vw-panel__at:visible").count() == 0
+
+
+def test_choosing_from_the_list_of_the_other(page, tmp_path):
+    tab, app = page
+    one, two = _several(tmp_path / "one", "thetao", "uo", "so"), _several(tmp_path / "two", "votemper", "vomecrty", "so")
+    _open(tab, app, one, two)
+    _choose(tab)
+    tab.locator("[data-panel='1']").dispatch_event("pointerdown")
+    _link(tab)
+    tab.click(f"{SHARED} [data-vw=next]")
+    tab.select_option(f"{SHARED} [data-vw=level]", "2")
+    _settled(tab)
+    # it answers what is being asked: the maps stay where they are
+    _list(tab, "two")
+    assert _listed(tab)[2] == []
+    _choose(tab, "vomecrty", SHARED)
+    assert (_of(tab, 1), _of(tab, 2)) == ("thetao · 1990-02-15 00:00:00 · 100 m", "vomecrty · 1990-02-15 00:00:00 · 100 m")
+    # an answer that was wrong is put right, and forgotten
+    tab.select_option("#vw-link-asks select", "votemper")
+    _settled(tab)
+    assert _listed(tab) == ("two", ["so", "vomecrty", "votemper"], ["votemper"])
+    # one that only it has: the first is asked for its own, in red, and the time and depth are as they were
+    tab.fill(f"{SHARED} [data-vw=search]", "vomec")
+    tab.keyboard.press("Enter")
+    _settled(tab)
+    assert _asked(tab) == [["Which variable of one is vomecrty?", "", "4px"]]
+    assert tab.evaluate("() => document.activeElement.dataset.vw") == "search" and tab.input_value(f"{SHARED} [data-vw=search]") == "vomec"
+    tab.fill(f"{SHARED} [data-vw=search]", "")
+    assert _listed(tab) == ("two", ["so", "vomecrty", "votemper"], ["vomecrty"])
+    assert (_of(tab, 1), _of(tab, 2)) == ("", "vomecrty · 1990-02-15 00:00:00 · 100 m")
+    tab.select_option("#vw-link-asks select", "uo")
+    _settled(tab)
+    assert (_of(tab, 1), _of(tab, 2)) == ("uo · 1990-02-15 00:00:00 · 100 m", "vomecrty · 1990-02-15 00:00:00 · 100 m")
+    # both are known from the list of either now
+    _choose(tab, "votemper", SHARED)
+    assert _of(tab, 1).startswith("thetao ·") and _of(tab, 2).startswith("votemper ·")
+    _list(tab, "one")
+    assert _listed(tab) == ("one", ["so", "thetao", "uo"], ["thetao"])
+    _choose(tab, "uo", SHARED)
+    assert _of(tab, 1).startswith("uo ·") and _of(tab, 2).startswith("vomecrty ·")
+    assert all(red == "" for _, _, red in _asked(tab))
+    # a sum is named in full, and those of the one without them cannot be told
+    tab.click(f"{SHARED} li[data-name=so] .vw-pm")
+    _settled(tab)
+    assert _of(tab, 1).startswith("uo + so ·") and _of(tab, 2) == "" and _listed(tab)[2] == ["so", "uo"]
+    assert "two does not have all of uo, so." in tab.inner_text(part(2, "plot-empty"))
+
+
+def test_which_file_type_is_asked_in_red(page, tmp_path):
+    tab, app = page
+    # the second has the variable in two file types, alike in everything but their names
+    one, two = _several(tmp_path / "one", "thetao"), _several(tmp_path / "two", "thetao", "vomecrty", files=("means.nc", "snapshots.nc"))
+    _open(tab, app, one, two)
+    _choose(tab)
+    tab.locator("[data-panel='1']").dispatch_event("pointerdown")
+    _link(tab)
+    question = [["Which file type of two?", "", "4px"]]
+    assert _asked(tab) == question
+    # of the one that leads it is asked as in a panel by itself, with its name, and also in red
+    _list(tab, "two")
+    _choose(tab, "vomecrty", SHARED)
+    streams = f"{SHARED} [data-vw=streams]"
+    assert tab.inner_text(f"{streams} .vw-head").lower() == "file type of two" and "Which do you want?" in tab.inner_text(streams)
+    assert tab.locator(f"{streams}.needs-answer").count() == 1 and _maps(tab) == {}
+    tab.click(f"{streams} label.ptr-mode >> nth=0")
+    _settled(tab)
+    assert tab.locator(f"{streams}.needs-answer").count() == 0 and sorted(_maps(tab)) == [2]
+    assert _asked(tab) == [["Which variable of one is vomecrty?", "", "4px"]]
+    # and its drop-down is plain once it is given
+    tab.uncheck("#vw-linked")
+    _settled(tab)
+    tab.locator("[data-panel='1']").dispatch_event("pointerdown")
+    _link(tab)
+    assert _listed(tab)[0] == "one" and _asked(tab) == question
+    tab.select_option("#vw-link-asks select", index=2)
+    _settled(tab)
+    assert _asked(tab)[0][2] == "" and sorted(_maps(tab)) == [1, 2]
+
+
+def test_the_simulation_listed_is_one_on_show(page, tmp_path):
+    tab, app = page
+    _open(tab, app, *(_several(tmp_path / name, "thetao", f"only_{name}") for name in "abc"))
+    _choose(tab, inside="[data-panel='3']")
+    _link(tab)
+    assert _listed(tab) == ("c", ["only_c", "thetao"], ["thetao"])
+    assert tab.locator("#vw-link-list option").all_text_contents() == ["a", "b", "c"]
+    # its map is not on show in the difference of the others
+    _link(tab, "difference")
+    assert _listed(tab) == ("a", ["only_a", "thetao"], ["thetao"])
+    assert tab.locator("#vw-link-list option").all_text_contents() == ["a", "b"]
+    _list(tab, "b")
+    # the listed one goes, and then the one that leads
+    tab.click("[data-panel='2'] [data-vw=remove]")
+    tab.wait_for_selector("[data-panel='2']", state="detached")
+    _settled(tab)
+    assert _listed(tab) == ("c", ["only_c", "thetao"], ["thetao"])
+    assert tab.locator("[data-vw=search]").count() == 2 and tab.locator("#vw-link-list option").all_text_contents() == ["a", "c"]
+    _list(tab, "a")
+    tab.click("[data-panel='3'] [data-vw=remove]")
+    tab.wait_for_selector("[data-panel='3']", state="detached")
+    tab.wait_for_selector("#vw-link", state="hidden")
+    _settled(tab)
+    names = tab.locator(f"{part(1, 'list')} li").evaluate_all("(all) => all.map((one) => one.dataset.name)")
+    assert names == ["only_a", "thetao"] and tab.locator(f"{part(1, 'picker')} > .vw-head").is_visible()
+
+
+def test_a_single_year_is_listed_while_the_other_steers(page, tmp_path):
+    from test_viewer_linked_point import dated
+
+    tab, app = page
+    one, long = dated(tmp_path / "one", ("1995-01-01", "1995-12-20", "MS"), offset=2), dated(tmp_path / "long", ("2000-01-01", "2002-12-20", "MS"))
+    _open(tab, app, one, long)
+    _choose(tab)
+    tab.locator("[data-panel='1']").dispatch_event("pointerdown")
+    _link(tab)
+    # the times are those of the one with several years, but the list has not changed under the user's hand
+    assert _listed(tab) == ("one", ["thetao"], ["thetao"])
+    assert tab.inner_text(f"{SHARED} [data-vw=when]").startswith("2000-01") and "Simulation\nlong" in tab.inner_text(f"{SHARED} [data-vw=info]")
+    _list(tab, "long")
+    assert _listed(tab) == ("long", ["thetao"], ["thetao"]) and "Simulation" not in tab.inner_text(f"{SHARED} [data-vw=info]")
+
+
 def test_other_time_resolutions_have_no_difference(page, tmp_path):
     from viewer_simulations import regular_file
 
