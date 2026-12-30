@@ -1143,7 +1143,7 @@
   .vw-link .tick-label input { accent-color: var(--teal-600); }
   .vw-link__pair { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; color: var(--ink-soft); }
   .vw-link__pair .s-select { width: auto; max-width: 260px; }
-  .vw-shared.is-linked { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 16px; align-items: start; --vw-room: calc(100vh - var(--masthead-h, 80px) - 230px); }
+  .vw-shared.is-linked { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 16px; align-items: start; --vw-room: calc(100vh - var(--masthead-h, 80px) - 254px); }
   .vw-shared__side { display: grid; gap: 12px; min-width: 0; }
   .vw-shared__side .vw-side { max-height: calc(var(--vw-room) + 60px); }
   .vw-shared__asks { display: grid; gap: 8px; }
@@ -1195,6 +1195,8 @@
   #mg-values:empty::before { content: "Click the map for plots of that location"; color: var(--muted); }
   .vw-read .identify__spinner { display: inline-block; width: 13px; height: 13px; border-width: 2px; vertical-align: -2px; margin-right: 7px; }
   #vw-read-stats { font-weight: 600; }
+  #vw-read-how { display: flex; align-items: flex-start; gap: 7px; }
+  #vw-read-how .icon { flex: none; width: 16px; height: 16px; margin-top: 2px; }
   #vw-read-notes { color: var(--muted); font-size: 13px; }
   .vw-hint { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; text-align: center; }
 
@@ -2143,6 +2145,7 @@
       <div class="vw-link__pair" id="vw-link-pair" hidden><select class="s-select" id="vw-link-one" aria-label="The first simulation"></select><span id="vw-link-word">minus</span><select class="s-select" id="vw-link-two" aria-label="The second simulation"></select></div>
     </div>
     <div class="vw-read" id="vw-read" hidden>
+      <p id="vw-read-how" role="note"></p>
       <p id="vw-read-stats" role="status" aria-live="polite" hidden></p>
       <p id="vw-read-values"></p>
       <p id="vw-read-notes" hidden></p>
@@ -6570,7 +6573,18 @@
         this.lead.missingBox && this.lead.missingHome && this.lead.missingHome.append(missing);
       }
       $("vw-diff").querySelector("[data-diff=title]").textContent = shown.length > 1 ? `${this.title(shown[0])} minus ${this.title(shown[1])}` : "";
+      this.renderHow();
       this.placeBar();
+    }
+
+    // How the maps on show were made, at the top: whether anything was regridded. Nothing is said while there are no maps, or
+    // of a difference until it is there: the reply can be of the view or the pair before
+    renderHow() {
+      const reply = this.reply;
+      let text = "";
+      if (reply && this.view !== "difference") text = "Each map is on its simulation's own grid. Nothing is regridded.";
+      else if (reply && reply.hasDifference && reply.pair === JSON.stringify(this.pair)) text = reply.note || "Both simulations are on the same grid, so nothing is regridded.";
+      $("vw-read-how").replaceChildren(...(text ? [icon("info"), el("span", { text })] : []));
     }
 
     // ---- what goes with what ----
@@ -6919,6 +6933,7 @@
       this.reply = null;
       this.statsNumber += 1;
       $("vw-read-stats").textContent = $("vw-read-values").textContent = $("vw-read-notes").textContent = "";
+      this.renderHow();
       $("vw-link-asks").hidden = true;
       this.renderListed();
       for (const panel of this.loaded()) {
@@ -6939,7 +6954,7 @@
 
     // every map of a reply, put where the others are
     async draw(reply) {
-      const maps = this.maps(this.lead.pick.step), lead = this.lead;
+      const maps = this.maps(this.lead.pick.step), lead = this.lead, pair = JSON.stringify(this.pair);
       this.reply = null;
       const items = Object.values(reply.maps).filter((map) => map.ok && map.item.axes === "lonlat").map((map) => map.item);
       this.settleExtent(items);
@@ -6985,9 +7000,10 @@
         box.$("plot-empty").hidden = true;
       }));
       if (!this.on) return;
-      this.reply = { ...reply, maps: null, drawn, centres, asked: this.asked(maps), hasDifference: "difference" in drawn, note: reply.difference && reply.difference.note };
+      this.reply = { ...reply, maps: null, drawn, centres, asked: this.asked(maps), hasDifference: "difference" in drawn, pair, note: reply.difference && reply.difference.note };
       for (const box of this.boxes()) if (box.view) this.follow(box.view.model);
-      const notes = [...this.shown().map((panel) => this.byMonth(panel)), ...reply.notes, this.reply.note].filter(Boolean);
+      const notes = [...this.shown().map((panel) => this.byMonth(panel)), ...reply.notes].filter(Boolean);
+      this.renderHow();
       $("vw-read-notes").textContent = notes.join(" ");
       $("vw-read-notes").hidden = !notes.length;
       this.placeBar();

@@ -93,13 +93,37 @@ def test_the_finer_goes_on_the_coarser_whichever_is_first(tmp_path, side, differ
     coarse = side(grid_file(tmp_path / "coarse", step=2, lon=(340, 370), values=lambda x, y: x - 360, nan=nan), label="Coarse")
     for first, second, sign in ((fine, coarse, 1), (coarse, fine, -1)):
         found = differences.get(first, second)
-        assert found.note == "Fine is put on Coarse's grid, the coarser of the two."
+        assert found.note == (
+            "Fine is regridded to Coarse's grid, the coarser of the two, by bilinear interpolation. "
+            f"The difference is then {first.label} minus {second.label}. The maps of each simulation are on their own grids."
+        )
         assert found.data.shape == (10, 15)
         x, y = np.meshgrid(found.data.lon - 360, found.data.lat)
         there = np.isfinite(found.data.values)
         assert there.sum() > 130
         # a plane is regridded exactly by the bilinear method
         np.testing.assert_allclose(found.data.values[there], sign * (x + y)[there], atol=2e-3)
+
+
+def test_grids_as_fine_as_each_other(tmp_path, side, differences):
+    one = side(grid_file(tmp_path / "a", step=2), label="A")
+    two = side(grid_file(tmp_path / "b", step=2, lon=(-19, 11)), label="B")
+    # neither is called the coarser
+    assert differences.get(one, two).note.startswith("B is regridded to A's grid by bilinear interpolation. ")
+
+
+def test_cells_along_one_dimension_go_by_the_nearest(tmp_path, side, differences):
+    os.makedirs(tmp_path / "cells")
+    x, y = (one.ravel() for one in np.meshgrid(np.arange(-19.75, 10, 0.5), np.arange(40.25, 60, 0.5)))
+    xr.Dataset(
+        {"sst": (("time", "cell"), (x + y)[None], {"units": "degC", "coordinates": "lon lat"})},
+        coords={"time": ("time", [15.0], {"units": "days since 1990-01-01"}),
+                "lon": ("cell", x, {"units": "degrees_east", "standard_name": "longitude"}),
+                "lat": ("cell", y, {"units": "degrees_north", "standard_name": "latitude"})},
+    ).to_netcdf(tmp_path / "cells" / "model.nc")
+    coarse = side(grid_file(tmp_path / "coarse", step=2), label="Coarse")
+    found = differences.get(side(str(tmp_path / "cells"), label="Cells"), coarse)
+    assert found.note.startswith("Cells is regridded to Coarse's grid, the coarser of the two, by the nearest cell. ")
 
 
 def test_an_area_across_the_dateline(tmp_path, side, differences):
@@ -169,7 +193,8 @@ def test_fvcom_on_one_mesh_and_on_a_grid(tmp_path, side, differences):
     # on a grid whose cells are the mesh's nodes: temp is 10 + lon at the surface
     grid = side(grid_file(tmp_path / "grid", step=0.1, lon=(-5.55, -3.45), lat=(49.55, 51.45), values=lambda x, y: x, units="degrees_C"), label="grid")
     found = differences.get(a, grid)
-    assert found.mesh is None and "nearest node" in found.note
+    assert found.mesh is None
+    assert found.note.startswith("a is regridded to grid's grid by the nearest node. The difference is then a minus grid. ")
     np.testing.assert_allclose(np.nanmin(found.data), 10, atol=1e-3)
     np.testing.assert_allclose(np.nanmax(found.data), 10, atol=1e-3)
     # nothing where there is no mesh: its north-east corner, and all round it

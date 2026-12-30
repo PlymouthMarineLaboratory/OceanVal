@@ -207,6 +207,12 @@ class _Difference(NamedTuple):
     note: str
 
 
+def _regridded(moved, onto, method, coarser=False):
+    """How a side was put on another's grid, in words."""
+    which = ", the coarser of the two," if coarser else ""
+    return f"{moved.label} is regridded to {onto.label}'s grid{which} by {method}."
+
+
 def _subtract(one, two, convert):
     """The _Difference of two sides (see difference)."""
     fields = [field(one), field(two)]
@@ -239,7 +245,7 @@ def _subtract(one, two, convert):
                     fields[moved], meshes[moved], lambda ds: ds.regrid(grid, method=grid_align.FVCOM_METHOD)
                 )
             fields[moved].rename({grid_align.NAME: NAME})
-            note = f"{sides[moved].label} is put on {sides[1 - moved].label}'s grid, by the nearest node."
+            note = _regridded(sides[moved], sides[1 - moved], "the nearest node")
         elif not sim_unify.same_lonlat(*places):
             sizes = [spacing(side, place) for side, place in zip(sides, places)]
             # the finer is moved to the coarser
@@ -252,7 +258,12 @@ def _subtract(one, two, convert):
             method = "nn" if sides[moved].about.get("cells") else sim_unify.DEFAULT_METHOD
             surface.finite_missing(fields[moved])
             fields[moved].regrid(target, method=method)
-            note = f"{sides[moved].label} is put on {sides[1 - moved].label}'s grid, the coarser of the two."
+            note = _regridded(
+                sides[moved], sides[1 - moved], "the nearest cell" if method == "nn" else "bilinear interpolation",
+                coarser=sizes[1 - moved] > sizes[moved] and not np.isclose(*sizes, rtol=1e-3),
+            )
+    if note:
+        note += f" The difference is then {one.label} minus {two.label}. The maps of each simulation are on their own grids."
     out = fields[0]
     out.run()
     fields[1].run()

@@ -204,6 +204,8 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
     not replaced. Depths are matched by the nearest, in metres (CESM's are in centimetres), never interpolated.
   - **The difference** is on the coarser grid (`viewer_compare.spacing`), by nctoolkit, with `finite_missing` before regridding and before the means; `Differences` keeps the
     last few as files, so a zoom asks only for `statistics` (`sellonlatbox`, then `robust_spatial_mean`). One is worked out at a time (`_working`).
+  - **How the maps were made** is always said, in `#vw-read-how` above them (`renderHow`, 2026-12-30, the user's choice): on their own grids, or for a difference `Difference.note` ("" on one grid,
+    which the page words; the matchup viewer shows none). It is empty until the difference of the pair picked is there. `#vw-read-notes` has only units and times.
   - **Longitudes**: `viewer_plots.moved_to` puts a map about the lead's middle longitude, and its cells become `viewer_cells.MovedCells`, so a click still finds
     the file's own cell. The page sends `centre` back with a click, for a map whose cells are no longer kept.
   - `Points.value_at` gives the value under the pointer from the last `VALUES_KEPT` maps drawn. The layers `vw-mark` (the ring) and `vw-cross` are in every viewer map.

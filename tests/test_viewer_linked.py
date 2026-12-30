@@ -201,11 +201,17 @@ def test_the_difference_and_its_numbers(page, tmp_path):
     _link(tab, "difference")
     assert "Which variable of two is thetao?" in tab.inner_text("#vw-link-asks")
     assert "which variable of two is thetao" in tab.inner_text("#vw-diff")
+    # there is no difference to say anything of
+    assert tab.inner_text("#vw-read-how") == ""
     tab.select_option("#vw-link-asks select", "votemper")
     _settled(tab)
     assert sorted(_maps(tab)) == [0, 1, 2]
     assert _stats(tab) == "In the area shown: mean difference +3.00 °C, RMSD 3.00 °C"
-    assert "two is put on one's grid, the coarser of the two." in tab.inner_text("#vw-read-notes")
+    assert tab.inner_text("#vw-read-how") == (
+        "two is regridded to one's grid, the coarser of the two, by bilinear interpolation. "
+        "The difference is then one minus two. The maps of each simulation are on their own grids."
+    )
+    assert "regridded" not in tab.inner_text("#vw-read-notes")
     assert tab.inner_text("#vw-diff [data-diff=title]") == "one minus two"
     _values(tab, 0, 1, 51, "difference 3")
     # its colours are its own
@@ -297,6 +303,36 @@ def test_swipe(page, tmp_path):
     tab.click("#vw-link-views [data-view=side]")
     _settled(tab)
     assert tab.evaluate("() => document.querySelector(\"[data-panel='2'] [data-vw=plot-wrap]\").style.clipPath") == ""
+
+
+OWN_GRIDS = "Each map is on its simulation's own grid. Nothing is regridded."
+
+
+def test_how_the_maps_are_made_is_said(page, tmp_path):
+    tab, app = page
+    _open(tab, app, model(tmp_path / "one"), model(tmp_path / "two", offset=5), model(tmp_path / "fine", step=1.0))
+    how = lambda: tab.inner_text("#vw-read-how")  # noqa: E731
+    _link(tab)
+    # no variable is chosen, so there are no maps
+    assert how() == ""
+    _choose(tab, inside="#vw-shared-side")
+    assert how() == OWN_GRIDS
+    _link(tab, "difference")
+    assert how() == "Both simulations are on the same grid, so nothing is regridded."
+    # of another pair, nothing is said until its difference is there
+    assert tab.evaluate("""() => {
+        const box = document.getElementById("vw-link-two");
+        box.value = "3";
+        box.dispatchEvent(new Event("change"));
+        return document.getElementById("vw-read-how").textContent;
+    }""") == ""
+    _settled(tab)
+    assert how().startswith("fine is regridded to one's grid, the coarser of the two, by bilinear interpolation.")
+    # at once: nothing regridded is on show
+    tab.click("#vw-link-views [data-view=swipe]")
+    assert how() == OWN_GRIDS
+    _settled(tab)
+    assert how() == OWN_GRIDS
 
 
 def test_three_simulations_and_the_lead_removed(page, tmp_path):
