@@ -28,8 +28,8 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   other functions use it, with `subprocess`'s own constants and exceptions. The installed nctoolkit and the global `subprocess` are not
   changed, and off macOS nothing is. So import nctoolkit through `quiet_nc`; a figure's script or a notebook that imports it itself still
   forks. A module nctoolkit only imports later would be missed: `TestNctoolkit` checks every file of its that imports `subprocess`.
-- Still forking in the window's process: `viewer_times.Reading` (so `viewer_point.CellReading`). `recipes_gui._open_in_vscode`, and what
-  nctoolkit starts as it is imported (its Manager servers, `cdo --operators`), fork too, but only as the window opens, before PROJ is used.
+- Still forking in the window's process: `recipes_gui._open_in_vscode`, and what nctoolkit starts as it is imported (its Manager
+  servers, `cdo --operators`), but only as the window opens, before PROJ is used.
   nctoolkit's pools fork as well, but only with more than one core, which the window's process never sets. Its `os.system` calls (`split`,
   `distgrid`) do not: macOS's `system()` runs no fork handlers.
 - To test for it: register libc's `pause` with `pthread_atfork` in a process of its own, so that every fork hangs (`TestNoFork`).

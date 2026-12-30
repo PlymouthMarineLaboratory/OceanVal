@@ -529,10 +529,12 @@ class Reading:
         """The script's answers to request, as they come. The process goes
         with this: closed part way (contextlib.closing), or by an error, it is
         stopped."""
+        from oceanval import processes
+
         with self._lock:
             if self.cancelled:
                 return
-            self.process = subprocess.Popen(
+            self.process = processes.Popen(
                 [sys.executable, "-I", self.script],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,

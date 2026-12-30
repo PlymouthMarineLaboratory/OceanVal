@@ -563,9 +563,18 @@ def test_play_keeps_the_zoom_and_the_scale(page, simulation):
     tab.click("[data-vw=play]")
     tab.wait_for_function("() => window.__seen.length >= 3", timeout=30000)
     tab.click("[data-vw=play]")
+    # only the figure on show is kept, not one for every frame: the next may still be being drawn, out of sight, as
+    # Play stops, so it is the only one once nothing has changed for a while (Bokeh.index cannot be listed as one is added)
+    tab.wait_for_function("""() => {
+        let count = 0;
+        try {
+            count = Object.values(Bokeh.index).filter((v) => v.model && v.model.type === "Figure").length;
+        } catch (error) { /* one is being added */ }
+        if (count !== 1) window.__alone = null;
+        else window.__alone = window.__alone || performance.now();
+        return window.__alone !== null && performance.now() - window.__alone > 500;
+    }""", timeout=10000)
     assert _figure_ranges(tab) == pytest.approx(zoomed)
-    # only the figure on show is kept, not one for every frame
-    assert tab.evaluate("() => Object.values(Bokeh.index).filter((v) => v.model && v.model.type === 'Figure').length") == 1
     # the scale of the animation is kept after it, so the map does not change under the user (it is not put
     # in the Minimum and Maximum boxes), until Automatic is chosen again
     assert tab.input_value("[data-vw=vmin]") == ""

@@ -21,7 +21,7 @@ from oceanval.quiet_nc import nc
 on_a_mac = pytest.mark.skipif(sys.platform != "darwin", reason="only macOS starts processes another way")
 
 # the modules whose processes are started by the window's own
-WINDOW = ("app", "cdo_check", "compat_check", "model_check", "output_years", "recipe_checks")
+WINDOW = ("app", "cdo_check", "compat_check", "model_check", "output_years", "recipe_checks", "viewer_times")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(oceanval.__file__)))
 
 
@@ -81,6 +81,31 @@ class TestNoFork:
             *paths,
         )
         assert lines[-2:] == ["check True ['ok', 'ok', 'ok']", "fork True"], err
+
+    @on_a_mac
+    def test_the_viewer_reads_times_when_what_is_run_after_a_fork_never_does(self, tmp_path):
+        path = str(tmp_path / "a.nc")
+        times = xr.Dataset({"x": ("time", [1.0, 2.0])}, {"time": ("time", [0, 1], {"units": "days since 2000-01-01"})})
+        times.to_netcdf(path)
+        lines, err = in_a_process_of_its_own(
+            """
+            import ctypes, os, sys, threading
+            from oceanval import viewer_times
+
+            libc = ctypes.CDLL(None)
+            assert libc.pthread_atfork(None, None, libc.pause) == 0
+            found = {}
+            reading = threading.Thread(
+                target=lambda: viewer_times.Reading(workers=1).run(sys.argv[1:], found.__setitem__), daemon=True
+            )
+            reading.start()
+            reading.join(30)
+            print(reading.is_alive(), [len(each["times"]) for each in found.values()], flush=True)
+            os._exit(0)
+            """,
+            path,
+        )
+        assert lines[-1:] == ["False [2]"], err
 
     @pytest.mark.skipif(sys.platform == "darwin", reason="macOS has its own")
     def test_anywhere_else_it_is_that_of_subprocess(self):
