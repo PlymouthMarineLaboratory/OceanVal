@@ -30,7 +30,7 @@ import tempfile
 import threading
 import time
 
-from oceanval import file_workers
+from oceanval import file_workers, processes
 
 MARKER = "\x1eoceanval-check "
 
@@ -548,7 +548,7 @@ class ModelCheck:
             if self._stopped:
                 return
         try:
-            self.process = subprocess.Popen(
+            self.process = processes.Popen(
                 [sys.executable, "-u", "-c", code],
                 cwd=self.folder,
                 env=dict(os.environ, PYTHONUNBUFFERED="1"),

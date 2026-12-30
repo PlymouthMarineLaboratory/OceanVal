@@ -41,7 +41,7 @@ import threading
 import time
 import warnings
 
-from oceanval import cdo_check
+from oceanval import cdo_check, processes
 
 MARKER = "OCEANVAL-COMPAT-CHECK "
 
@@ -735,7 +735,7 @@ class Compat:
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         code = f"import sys; sys.path.insert(0, {root!r}); from oceanval.compat_check import main; main()"
         try:
-            self.process = subprocess.Popen(
+            self.process = processes.Popen(
                 [sys.executable, "-u", "-c", code],
                 env=dict(os.environ, PYTHONUNBUFFERED="1"),
                 stdin=subprocess.PIPE,

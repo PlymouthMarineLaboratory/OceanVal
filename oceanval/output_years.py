@@ -402,12 +402,14 @@ class Reading:
         self.done(result)
 
     def _read(self, mtimes):
+        from oceanval import processes
+
         request = json.dumps({
             "streams": group(self.paths),
             "mtimes": mtimes,
             "workers": self.workers,
         })
-        self.process = subprocess.Popen(
+        self.process = processes.Popen(
             [sys.executable, "-I", os.path.abspath(__file__)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

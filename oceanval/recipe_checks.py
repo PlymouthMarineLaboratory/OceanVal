@@ -22,6 +22,7 @@ import subprocess
 import sys
 import threading
 
+from oceanval import processes
 from oceanval.quiet_nc import nc
 
 from oceanval.parsers import gridded_files, point_files, read_point
@@ -322,7 +323,7 @@ class RemoteCheck:
     def _run(self, code):
         reply = None
         try:
-            self.process = subprocess.Popen(
+            self.process = processes.Popen(
                 [sys.executable, "-u", "-c", code],
                 cwd=self.cwd,
                 env=dict(os.environ, PYTHONUNBUFFERED="1"),

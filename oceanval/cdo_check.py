@@ -20,7 +20,7 @@ import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from oceanval import file_workers, prompts
+from oceanval import file_workers, processes, prompts
 
 # where to find other versions of CDO
 LINK = "https://anaconda.org/conda-forge/cdo"
@@ -147,7 +147,7 @@ class Check:
             return
         result = {"status": UNKNOWN, "returncode": None, "stderr": ""}
         try:
-            process = subprocess.Popen(
+            process = processes.Popen(
                 ["cdo", "sinfo", path],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,

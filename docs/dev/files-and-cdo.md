@@ -14,6 +14,26 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   used by `output_years.signature`, `model_check.save_times_index`/`load_times_index` and the bank's size sum. A new loop of `os.stat`/`getsize`
   over a simulation's files must use it.
 
+### Starting a process from the window's own (`oceanval/processes.py`)
+
+- **What the window's process starts is started with `processes.Popen`, never `subprocess.Popen`** (2026-12-29;
+  `tests/test_processes.py` checks the modules that do). On macOS `subprocess` forks, and the forked copy first runs what libraries have
+  registered with `pthread_atfork`: PROJ's closes `proj.db`, which waits for ever for SQLite's memory lock if another thread was in
+  SQLite at the fork. The copy never gets to CDO and `Popen()` never returns, so no timeout helps. `processes.Popen` takes the same
+  arguments (`shell=True` too) and calls macOS's `posix_spawn` with its flags for a session of its own (Stop and Cancel use `os.killpg`), a
+  directory and closed files. `pass_fds`, `preexec_fn` and the like are left to `subprocess`, which forks. Off macOS it **is**
+  `subprocess.Popen` (Linux uses `vfork`, which runs no such handlers).
+- **nctoolkit's own CDO calls do not fork either** (2026-12-29): on macOS `quiet_nc.py`, once nctoolkit is imported, gives each of its
+  modules that holds `subprocess` (12 in 1.4.0) `processes.as_subprocess()`, a copy whose `Popen` is `processes.Popen` and whose `run` and
+  other functions use it, with `subprocess`'s own constants and exceptions. The installed nctoolkit and the global `subprocess` are not
+  changed, and off macOS nothing is. So import nctoolkit through `quiet_nc`; a figure's script or a notebook that imports it itself still
+  forks. A module nctoolkit only imports later would be missed: `TestNctoolkit` checks every file of its that imports `subprocess`.
+- Still forking in the window's process: `viewer_times.Reading` (so `viewer_point.CellReading`). `recipes_gui._open_in_vscode`, and what
+  nctoolkit starts as it is imported (its Manager servers, `cdo --operators`), fork too, but only as the window opens, before PROJ is used.
+  nctoolkit's pools fork as well, but only with more than one core, which the window's process never sets. Its `os.system` calls (`split`,
+  `distgrid`) do not: macOS's `system()` runs no fork handlers.
+- To test for it: register libc's `pause` with `pthread_atfork` in a process of its own, so that every fork hangs (`TestNoFork`).
+
 ### `cdo sinfo` on every model file (`oceanval/cdo_check.py`)
 
 - `cdo sinfo file.nc` must never segfault; a file it crashes on means OceanVal **cannot work with the data** (everything reads model files
