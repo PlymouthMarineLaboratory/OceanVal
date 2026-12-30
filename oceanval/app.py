@@ -78,7 +78,7 @@ from oceanval import sim_monitor
 from oceanval import analysis
 from oceanval import analysis_report
 from oceanval import data_store, store_view, stratification, thinning
-from oceanval import cdo_check, depths, file_workers, model_check, option_profiles, output_years, own_data, pattern_checks, recipe_checks, recipe_forms, release_figures, report_examples, report_items, selection, time_res, time_stamps, transects, unfinished, units, user_cache, user_recipes, user_settings
+from oceanval import cdo_check, depths, file_workers, model_check, option_profiles, output_years, own_data, pattern_checks, processes, recipe_checks, recipe_forms, release_figures, report_examples, report_items, selection, time_res, time_stamps, transects, unfinished, units, user_cache, user_recipes, user_settings
 from oceanval.create_recipes import (
     POINT_RECIPE_CATALOGUE,
     RECIPE_CATALOGUE,
@@ -1689,7 +1689,7 @@ class Run:
             f"import sys; sys.path.insert(0, {root!r}); "
             "from oceanval.app_child import main; main()"
         )
-        self.process = subprocess.Popen(
+        self.process = processes.Popen(
             [sys.executable, "-u", "-c", code, *self.args],
             cwd=self.cwd,
             env=dict(os.environ, PYTHONUNBUFFERED="1"),

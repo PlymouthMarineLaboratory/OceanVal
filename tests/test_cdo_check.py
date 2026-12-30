@@ -81,6 +81,26 @@ class TestCheck:
         check.cancel()
         assert check.wait(10) and time.time() - start < 10
 
+    def test_cancel_kills_what_cdo_started(self, tmp_path, monkeypatch):
+        # as a cdo that is a shell script running the real one
+        script = tmp_path / "bin" / "cdo"
+        script.parent.mkdir()
+        script.write_text(f"#!/bin/sh\nsleep 60 &\necho $! > {tmp_path}/pid.txt\nwait\n")
+        script.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{script.parent}{os.pathsep}{os.environ['PATH']}")
+        check = cdo_check.Check(files(tmp_path, "a.nc")).start()
+        deadline = time.time() + 10
+        while not ((tmp_path / "pid.txt").exists() and (tmp_path / "pid.txt").read_text()) and time.time() < deadline:
+            time.sleep(0.05)
+        started = int((tmp_path / "pid.txt").read_text())
+        os.kill(started, 0)
+        check.cancel()
+        assert check.wait(10)
+        with pytest.raises(ProcessLookupError):
+            while time.time() < deadline + 10:
+                os.kill(started, 0)
+                time.sleep(0.05)
+
     def test_a_path_is_checked_once(self, tmp_path, fake_cdo):
         paths = files(tmp_path, "a.nc")
         check = finished(cdo_check.Check(paths + paths).start())
