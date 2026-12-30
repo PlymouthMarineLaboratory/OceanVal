@@ -1,13 +1,14 @@
 """The difference between two simulations' maps in the viewer (oceanval.viewer_compare), checked by xarray and numpy."""
 
 import os
+import threading
 
 import numpy as np
 import pytest
 import xarray as xr
 from viewer_simulations import fvcom_file, levels_file
 
-from oceanval import viewer_catalogue
+from oceanval import viewer_catalogue, viewer_compare
 from oceanval.viewer_compare import Differences, Side, conversion
 
 
@@ -174,3 +175,29 @@ def test_fvcom_on_one_mesh_and_on_a_grid(tmp_path, side, differences):
     # nothing where there is no mesh: its north-east corner, and all round it
     assert np.isnan(found.data.sel(lon=-4.1, lat=50.9, method="nearest"))
     assert np.isfinite(found.data.sel(lon=-4.8, lat=50.4, method="nearest"))
+
+
+def test_the_numbers_of_a_difference_while_others_are_made(tmp_path, side, differences, monkeypatch):
+    """Steps gone through quickly make more differences than are kept: the file of the one being averaged stays till it is."""
+    folders = grid_file(tmp_path / "a"), grid_file(tmp_path / "b", values=lambda x, y: 2 * x + y + 3)
+    real, going = viewer_compare.Difference.statistics, threading.Event()
+
+    def slowly(self, box=None):
+        going.set()
+        # (which wait for it: it is given long enough for one to be made)
+        others.join(5)
+        return real(self, box)
+
+    another = side(folders[0], step=1), side(folders[1], step=1)
+
+    def make_others():
+        going.wait(30)
+        differences.get(*another)
+
+    monkeypatch.setattr(viewer_compare, "KEPT", 1)
+    monkeypatch.setattr(viewer_compare.Difference, "statistics", slowly)
+    others = threading.Thread(target=make_others)
+    others.start()
+    found = differences.statistics(side(folders[0]), side(folders[1]))
+    others.join()
+    assert found == {"mean": pytest.approx(-3), "rmsd": pytest.approx(3)}

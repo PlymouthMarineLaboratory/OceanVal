@@ -86,7 +86,7 @@ oceanval
 
 ```
 
-**View simulation output**, on the first page, maps a simulation's netCDF files, or an existing validation: the model beside the observations it was matched with. Maps are images, each point with the value of the grid cell it is in, whatever the model's grid (regular, curvilinear, in tiles, or an unstructured mesh such as those of FVCOM, SCHISM, Delft3D-FM, FESOM, ICON and MPAS-Ocean). On its map of point matchups, tick the months and zoom to an area, then save the matchups there as a csv file.
+**View simulation output**, on the first page, maps a simulation's netCDF files, or an existing validation: the model beside the observations it was matched with. Maps are images, each point with the value of the grid cell it is in, whatever the model's grid (regular, curvilinear, in tiles, or an unstructured mesh such as those of FVCOM, SCHISM, Delft3D-FM, FESOM, ICON and MPAS-Ocean). The colour scale follows the area you zoom to, unless you fix it. Click a place to plot its depth profile and time series, with every simulation in each plot when the maps move together (a single year, or a climatology, is matched by month with a run of other years); NEMO and FVCOM output is at its real depths there, from the thickness of its cells. On its map of point matchups, tick the months and zoom to an area, then save the matchups there as a csv file.
 
 **View the observational datastore** maps the observations OceanVal has kept in your data store, says which datasets are complete, partial or not downloaded and how large the downloaded data is, adds to them, and removes datasets or single years you no longer need.
 

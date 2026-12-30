@@ -78,6 +78,12 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   pixels take the cell they are in (`viewer_cells.even_pixels`, `PixelCells`; more than `ENOUGH` pixels along an axis only if a cell would have none, as twice the pixels take twice as long). Only a strip one cell wide is a mesh.
 - **Colours**: `colour_limits` is symmetric about 0 only if the lesser side reaches `SLIGHT` (1%) as far as the other (AMM15's depths, 3 cells of 1.3 million
   above the sea, were red and blue).
+- **The automatic scale is of the area shown** (the user's choice, 2026-12-29: simulation maps, linked or not; a matchup's and the data store's keep theirs).
+  The page sets it, with nothing asked of the server: `valuesShown` reads the pixels in the figure's ranges, `colourLimits` is a port of `colour_limits`
+  (change both; a test compares them), `paintMap` sets the mapper, before a new map is shown (`MapFigures.draw`'s `before`) and `RECOLOUR` ms after a move.
+  Linked maps wait for each other (`arrived`), as their scale is of all of them. With no colour map picked the reply has the two `palettes` to change between.
+  Nothing in the area: the last scale stays. A strip one cell wide is no image and keeps the server's limits. Play's scale is of the run in the area
+  (`/api/viewer/limits` and `/linked/limits` with `box`: `Catalogue.ends`, `viewer_plots.values_in`), is not in the frames' requests, and is renewed behind them after a zoom (`renewScale`).
 - **Grids drawn on a raster** (`oceanval/viewer_grid.py`, `viewer_plots.cells_image`/`needs_raster`): an unstructured grid (one horizontal
   dim with 1-D lon/lat on it, `about["cells"]`, which `mappable` accepts: ICON, FESOM) and every other one with 2-D lon/lat (rotated, uneven,
   with a seam, |Δlon| > 180, or a north fold) are drawn as an image on a regular lon-lat grid: each pixel takes the
@@ -150,6 +156,9 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
     no keys, as those are the plots'. The plots of one depth (`depths` is "one" in `PLOTS`) share a drop-down of the depths with data, which are looked for after the
     plot is drawn. Both are the pop-out's own (the page's `spot.step`, `spot.when` and `spot.level`) and never move the map: what there is to plot is judged by the click. A
     profile is read in the window's process if that is quick (`read_profile`), about 0.1 s a step, and its axis is of all that has been read (`CellData.span`).
+  - **Which depths have data** is found by halving (`find_depths`), as a model's go from the surface to the sea bed. A mean of observations (the World Ocean
+    Atlas's `n_mn`) can have gaps and a value below them: for a plot of every depth the levels past those found are looked at too, where that unpacks no
+    more than `PAST_BYTES`, and wherever the plot has a gap in it (`gaps`, `past_gaps`).
   - Colours, log scale, missing values, sums and Select years follow the map. The heatmaps' limits start as the map's and are then the pop-out's own
     (`ViewerPanel.spotScales`, by variables, file type and plot): they never change the map.
   - Depths have the surface on top whichever way the file has them (`about["level_positive"]`, None for levels with no depths, which are
@@ -158,7 +167,14 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
     profile's own time, and on average over the times plotted elsewhere (`CellData._about`, in `State.about`; None for any other output). It has to be fast:
     `viewer_mesh.Layers` reads the layers and `h` once, with the mesh, and `zeta` comes in the answers of the values (`viewer_point_read`'s `"beside"`), from the same
     opening of the file and in one request for an element's three nodes, about 0.7 ms a time. With no `zeta` the plot says that the depths are of the water at rest;
-    with no `h`, or no water, the layers keep their numbers. `Times` keeps the file's calendar: a 30 February is placed as far through its month as it is in the file's.
+    with no `h`, or no water, the layers keep their numbers. **NEMO's cells are at real depths too** (the user's choice, 2026-12-29), as its levels' own (`deptht`)
+    are nominal: the middle of each cell is the thickness (`e3t`) above it and half its own (`viewer_nemo.Cells`; a variable on W is on the cells' edges). What NEMO
+    output is, and which variable is the thickness, are told by `oceanval/nemo.py` alone, from the headers: by name and description (`signs`, `thickness`; the names by
+    NEMO version, and those refused, such as `O3_c_e3t`, are in `tests/test_nemo.py`). `viewer_nemo.source` looks in the variable's file, then another file type on the
+    same grid (its file at the nearest time), then a file beside the output (`mesh_mask.nc`, `domain_cfg.nc`, `e3t.nc`; old meshes' partial steps, `e3t_ps`). Every cell of
+    a column stretches by the same ratio, so a column is read once and then only the top cell's `e3t` at each time, `"beside"` the values if it is in their file; the
+    ratio is checked at two other times, and if it does not hold (z-tilde) columns are read. Nothing of it is read on the click (`find_depths`). `CellData.notes` says
+    when only `e3t_0`, or nothing, was found, and the info panel has "Model: NEMO" and "Cell thickness". `Times` keeps the file's calendar: a 30 February is placed as far through its month as it is in the file's.
 - Tests: `tests/test_viewer_*.py` (simulations in `tests/viewer_simulations.py`, fixture `viewer_simulation`), spread over the CI groups.
   `test_viewer_app.py` reaches a panel as `app.viewers[n]` (`_view(app, sim, panel=n)`, `_wait_for(app, view, panel=n)`); `test_viewer_browser.py`
   drives the page by `[data-panel="n"] [data-vw="name"]`.
@@ -187,7 +203,26 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
     the file's own cell. The page sends `centre` back with a click, for a map whose cells are no longer kept.
   - `Points.value_at` gives the value under the pointer from the last `VALUES_KEPT` maps drawn. The layers `vw-mark` (the ring) and `vw-cross` are in every viewer map.
   - A swipe is two panels in one grid cell, the upper with no background and its plot clipped (`clip-path`, which also cuts off its pointer events).
-  - Tests: `tests/test_viewer_compare.py` (xarray and numpy check it), `test_viewer_linked_app.py` (HTTP), `test_viewer_linked.py` (browser).
+  - **A click plots every simulation shown** (2026-12-29, the user's choices: a line for each; heatmaps as a panel for each and their difference; a panel per depth; averages
+    over the years they share; a click on the difference does the same). While linked, `ViewerPanel.clicked` hands over to `LinkedMaps.clicked`, which owns the pop-out as `MatchupMaps`
+    does; `spotAsked` sends the maps with every request. The server is `viewer_linked_point.py` (routes `/api/viewer/linked/point`, `/plot`, `/close`), the figures
+    `viewer_point_together.py`, which also draws a matchup's model and observations.
+    - A plot over time has each simulation whether or not it has output at the time of the maps ("absent": its cell is found with another step); only the depth profile needs that time.
+    - The page's levels are nominal, so depths are matched again on the server (`matched`), at the depths each has there (`CellData.known`: FVCOM's layers, NEMO's cells). The list is
+      that of the simulation `ref`: the lead, unless it has no data there.
+    - Times of a difference are paired by `same_times`, a port of the page's `stepOf`: change both. Finer depths are interpolated to the coarser's (`at_depths_of`); nothing else is ever interpolated.
+    - The panels' figures are named `panel …`, not `pt-…`: the page refills everything named `pt-`. It keeps the zoom of each by its name (`spotFigures`).
+    - Heatmaps share one time axis unless more than half of it would be empty in all (`_panel_ranges`: control runs centuries apart), when each has its own.
+    - With nothing to plot, "value" is a list, a name and a value for each, on rows of their own in the pop-out.
+    - Names are directories', and long: `fitted` cuts what they share and then their middles. Values whose units cannot be converted are drawn with their own units in the legend, and have no difference.
+    - **A single year is matched by the month** (2026-12-29, the user's choices: only with no year in common, repeated in every year of the others, on the maps and the plots).
+      `LinkedMaps.byMonth(panel)` alone decides, from whole records (not the years typed), and gives the sentence that says so, which goes with the simulation as `"by_month"`; the
+      server never decides again. The one with several years leads (`handOver`). `stepInYear` picks the map's step: by month and day if both are daily, else by month; 29 February goes with 28.
+      In the plots `in_every_year` gives a `Model` with its times and values set in each year of the others (nothing more is read), so lines, panels and `same_times` work as they are.
+      A year both have is compared as itself, a climatology's stamped year included. Months of no year are `"months"` in a stream (`viewer_times._steps`: a variable named month, or units of
+      months with whole numbers 1 to 12); bare numbers, and ROMS's seconds of a repeating year, are not known. A difference of daily and monthly output is allowed only here.
+    - Checked on 2026-12-29 with every netCDF file on the user's Mac (`netcdf_data/`, CMIP6, FVCOM, NEMO and others), each with a copy of itself and with other models.
+  - Tests: `tests/test_viewer_compare.py` (xarray and numpy check it), `test_viewer_linked_app.py` and `test_viewer_linked_point.py` (HTTP), `test_viewer_linked.py` (browser).
 
 - `viewer_remove` (`/api/viewer/remove`): panel 1's × empties it (a fresh `ViewerSlot(1)`, its box reopens blank via `ViewerPanel.justEmptied` in `renderViewers`); panels 2–4 are removed. Panel 1's × shows only while it has a simulation.
 
@@ -207,7 +242,7 @@ Mixin `MatchupSteps` of `App`.
   and has the linked zoom, the cross (simulations only: `crossed` is false for a matchup, the user's choice, 2026-12-27), the values and the statistics (simulations only too); `MatchupMap` is a map's box. Its boxes are put on the page when it is first opened, as the viewer's are found by the same `data-vw`.
   A logarithmic scale keeps a lower limit above 0 as given (`viewer_plots.draw_map`), so that both maps have the same.
 - **One scale for all times** (`GriddedMatchup.scale`) is of every time, or of `SCALE_TIMES` evenly spaced ones when there are more.
-- **A click** is `viewer_point.Points`/`CellData` for each of the two, drawn on one figure by `viewer_point_plots.draw_pair` in the report's colours (`plotnine_figures.LINES`). The pop-out is the viewer's (`#spot-dialog`),
+- **A click** is `viewer_point.Points`/`CellData` for each of the two, drawn on one figure by `viewer_point_together.draw` in the report's colours (`plotnine_figures.LINES`). The pop-out is the viewer's (`#spot-dialog`),
   asked for at `spot.panel.pointPath`. A click on the difference map (`of=difference`) has one plot, the bias over time (`draw_bias`: `series`, or `seasonal` for a climatology), never logarithmic.
 - **Point**: `matchup_map.write_matchup` writes the matchup's scripts to a temporary folder, removed when the page is left, and `data/matchup_map.js` draws them. (The validation report had a page with this map, removed 2026-12-27, as this one made it redundant.) A matchup is given
   a new name each time (`m01`, `m02`...), as the page keeps the data it has loaded by name. Only the names written are served (`/api/matchup/points/file`).

@@ -398,7 +398,11 @@ class TestWhatIsWorkedOut:
             )
 
     @needs_to_transect
-    def test_a_vertical_transect_needs_the_thickness(self, monthly, tmp_path, no_report):
+    def test_a_vertical_transect_needs_the_thickness(self, monthly, tmp_path, no_report, monkeypatch):
+        from oceanval import nemo
+
+        # as for output that is not NEMO's, whose thickness is found (tests/test_nemo_thickness.py)
+        monkeypatch.setattr(nemo, "look", lambda *args, **kwargs: None)
         with pytest.raises(ValueError, match="needs the cell thickness"):
             oceanval.analyze(
                 monthly, {"Temperature": "thetao"}, transects={"Temperature": [line(NORTH_SOUTH, vertical=ALL_YEARS)]},

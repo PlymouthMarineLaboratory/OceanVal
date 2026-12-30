@@ -431,8 +431,6 @@ def _seasonal(state, about, values, style):
 
 def _month_by_year(state, about, values, style):
     """The mean of each month of each year."""
-    from bokeh.models import BasicTicker, NumeralTickFormatter
-
     times = state.steps.times
     years, months, means = monthly(times, values[:, 0])
     name, units = _named(about)
@@ -441,15 +439,23 @@ def _month_by_year(state, about, values, style):
         y_range=_range("pt-y", 12.5, 0.5),
     )
     mapper, clim, log, fits = _colours(plot, means, style)
-    source = _source("pt-cells", {
+    _month_cells(plot, "pt-cells", years, months, means, mapper, units, name)
+    return Made(plot, fits, log, clim)
+
+
+def _month_cells(plot, called, years, months, means, mapper, units, name, written="value"):
+    """The mean of each month of each year as cells of a figure of years across and months down, and its axes. written: how
+    the tooltip has them (_hovering)."""
+    from bokeh.models import BasicTicker, NumeralTickFormatter
+
+    source = _source(called, {
         "left": years - 0.5, "right": years + 0.5, "top": months - 0.5, "bottom": months + 0.5, "value": means,
         "month": [f"{MONTHS[month - 1]} {year}" for year, month in zip(years, months)],
     })
-    _cells(plot, source, mapper, units, [("", "@month"), (name, "@value{value}")])
+    _cells(plot, source, mapper, units, [("", "@month"), (name, f"@value{{{written}}}")])
     plot.xaxis.ticker = BasicTicker(min_interval=1, num_minor_ticks=0)
     plot.xaxis.formatter = NumeralTickFormatter(format="0")
     _month_axis(plot.yaxis[0])
-    return Made(plot, fits, log, clim)
 
 
 # ---- depths ----
@@ -569,10 +575,10 @@ def _mean_profile(state, about, values, style):
 
 # ---- heatmaps ----
 
-def _colours(plot, values, style):
-    """The colours of a heatmap and its colour bar: (the mapper, its limits, whether it is logarithmic, what has to be
-    the same for another's limits to be given to it)."""
-    from bokeh.models import ColorBar, LinearColorMapper, LogColorMapper, LogTicker
+def _mapper(values, style, name="pt-colours"):
+    """The colours of a heatmap: (the mapper, its limits, whether it is logarithmic, what has to be the same for another's
+    limits to be given to it)."""
+    from bokeh.models import LinearColorMapper, LogColorMapper
     from holoviews.plotting.util import process_cmap
 
     log = _logarithmic(style["log"], values)
@@ -582,8 +588,15 @@ def _colours(plot, values, style):
         high = max(low, high)
     colours = style["cmap"] or ("RdBu_r" if symmetric else "viridis")
     mapper = (LogColorMapper if log else LinearColorMapper)(
-        palette=process_cmap(colours, 256), low=float(low), high=float(high), nan_color=BLANK, name="pt-colours",
+        palette=process_cmap(colours, 256), low=float(low), high=float(high), nan_color=BLANK, name=name,
     )
+    return mapper, [float(low), float(high)], log, [colours]
+
+
+def _colour_bar(plot, mapper, log):
+    """The colour bar of a heatmap, and its background where there is nothing."""
+    from bokeh.models import ColorBar, LogTicker
+
     # (its units are in the heading of the plot, as the map's are on its panel)
     bar = ColorBar(
         color_mapper=mapper, width=14, label_standoff=8, bar_line_color=None, major_tick_line_color=None,
@@ -594,7 +607,13 @@ def _colours(plot, values, style):
     # where there is nothing: missing, or not read yet
     plot.background_fill_color = BLANK
     plot.grid.grid_line_color = None
-    return mapper, [float(low), float(high)], log, [colours]
+
+
+def _colours(plot, values, style):
+    """The colours of a heatmap and its colour bar, as _mapper gives them."""
+    made = _mapper(values, style)
+    _colour_bar(plot, made[0], made[2])
+    return made
 
 
 def _cells(plot, source, mapper, units, tooltips):
@@ -611,49 +630,63 @@ def _cells(plot, source, mapper, units, tooltips):
 def _section(state, about, values, style):
     """The values at every depth over time."""
     times, axis = state.steps.times, _Depths(about, state.levels)
-    name, units = _named(about)
-    # each time's cell reaches half way to the next, but a hole in the output is one in the plot
-    holes, usual = _gaps(times)
-    half = np.where(holes, usual, np.diff(times.at)) / 2
-    first, last = (half[0], half[-1]) if len(half) else (usual / 2, usual / 2)
-    left, right = times.at - np.r_[first, half], times.at + np.r_[half, last]
+    left, right = _reach(times)
     plot = _figure(None, axis.label, x_range=_range("pt-x", left[0], right[-1]), y_range=axis.range(), when=times.dated)
     _mark_steps(plot.xaxis[0], times)
     mapper, clim, log, fits = _colours(plot, values, style)
     axis.mark(plot.yaxis[0])
     # as many as there will be, not as there are so far
     each = state.files / max(1, state.files - len(state.waiting))
+    way, notes = _section_cells(plot, "pt-cells", times, axis, values, mapper, _named(about), state.complete(), each)
+    return Made(plot, [way, axis.label, *fits], log, clim, notes)
+
+
+def _reach(times):
+    """Where the cell of each time starts and ends on the axis."""
+    # each time's cell reaches half way to the next, but a hole in the output is one in the plot
+    holes, usual = _gaps(times)
+    half = np.where(holes, usual, np.diff(times.at)) / 2
+    first, last = (half[0], half[-1]) if len(half) else (usual / 2, usual / 2)
+    return times.at - np.r_[first, half], times.at + np.r_[half, last]
+
+
+def _section_cells(plot, called, times, axis, values, mapper, named, complete, each=1.0, written="value"):
+    """The values (times by the depths of axis, a _Depths) as cells of a figure of time across and depth down: (the way they
+    are drawn, "cells" or "images", what to say of them). each: how many times as many there will be as there are; written:
+    how the tooltip has them (_hovering)."""
+    left, right = _reach(times)
+    name, units = named
     if values.size * each <= CELLS_MOST:
         when, depth = np.array(_called(times), dtype=object), axis.text()
         rows, columns = np.nonzero(np.isfinite(values))
-        source = _source("pt-cells", {
+        source = _source(called, {
             "left": left[rows], "right": right[rows], "top": axis.high[columns], "bottom": axis.low[columns],
             "value": values[rows, columns], "when": list(when[rows]), "depth": list(depth[columns]),
         })
-        _cells(plot, source, mapper, units, [("", "@when"), ("", "@depth"), (name, "@value{value}")])
-        return Made(plot, ["cells", axis.label, *fits], log, clim)
+        _cells(plot, source, mapper, units, [("", "@when"), ("", "@depth"), (name, f"@value{{{written}}}")])
+        return "cells", ()
     # an image for each depth, one row high, of columns evenly spaced in time: each shows the time its middle is in
     span = right[-1] - left[0]
     count = int(np.clip(
-        np.ceil(span / (right - left)[right > left].min()), 1000, COLUMNS_MOST if state.complete() else COLUMNS_READING,
+        np.ceil(span / (right - left)[right > left].min()), 1000, COLUMNS_MOST if complete else COLUMNS_READING,
     ))
     middles = left[0] + (np.arange(count) + 0.5) * span / count
     which = np.clip(np.searchsorted(left, middles, side="right") - 1, 0, len(left) - 1)
     images = np.where((middles < right[which])[:, None], values[which], np.nan).astype("float32")
     alike = images.shape[1]
-    source = _source("pt-cells", {
+    source = _source(called, {
         "image": [images[:, column][None, :] for column in range(alike)], "x": [left[0]] * alike, "dw": [span] * alike,
         "y": axis.low, "dh": axis.high - axis.low, "depth": list(axis.text()),
     })
     drawn = plot.image("image", x="x", y="y", dw="dw", dh="dh", source=source, color_mapper=mapper)
     when, formatter = _when_there(times)
     plot.add_tools(_hovering(
-        units, [drawn], [("", when), ("", "@depth"), (name, "@image{value}")], formatters={"$x": formatter},
+        units, [drawn], [("", when), ("", "@depth"), (name, f"@image{{{written}}}")], formatters={"$x": formatter},
     ))
     notes = ()
-    if state.complete() and len(times) > 1.5 * count:
+    if complete and len(times) > 1.5 * count:
         notes = (f"{count:,} of the {len(times):,} times are drawn, as there are too many to draw each one.",)
-    return Made(plot, ["images", axis.label, *fits], log, clim, notes)
+    return "images", notes
 
 
 BUILDERS = {
@@ -662,123 +695,11 @@ BUILDERS = {
 }
 
 
-# ---- the model and the observations of a matchup ----
-
-def _pair_names():
-    """The two lines of a matchup's plots, in the order they are drawn: {key: (its name, its colour)}, as in the report's
-    figures."""
-    from oceanval.plotnine_figures import LINES
-
-    return {"observation": ("Observations", LINES["Observations"]), "model": ("Model", LINES["Model"])}
-
-
-def _both(plot, at, index, found, log, along, small=False):
-    """Draw found, {key: (the values, their "low" and "high", if they have ranges)}, at places along an axis ("x" or "y")
-    which are next to each other if the numbers of index are. Returns the renderers and the lines, by key."""
-    shown, lines = [], {}
-    across = "y" if along == "x" else "x"
-    for key, (values, ends) in found.items():
-        colour = _pair_names()[key][1]
-        has = np.flatnonzero(np.isfinite(values))
-        places, values = np.asarray(at, dtype="float64")[has], values[has]
-        breaks = np.abs(np.diff(np.asarray(index)[has])) > 1
-        if ends is not None and len(has):
-            band = _band(places, values, ends[0][has], ends[1][has], breaks, log, f"pt-band-{key}", colour)
-            shown.append(plot.patches(*(("along", "across") if along == "x" else ("across", "along")), **band))
-        drawn = _source(f"pt-drawn-{key}", {along: _broken(places, breaks), across: _broken(values, breaks)})
-        dots = _source(f"pt-dots-{key}", {along: places, across: values})
-        lines[key] = _line(plot, drawn, "x", "y", colour)
-        shown += [lines[key], _dots(plot, dots, "x", "y", colour, small=small)]
-    return shown, lines
-
-
-def _pair_hover(plot, at, found, log, words, units, along):
-    """The tooltip of a plot of both: the words of the place, and each one's value there."""
-    values = np.concatenate([values for values, _ in found.values()])
-    source = _source("pt-line", {
-        along: np.asarray(at, dtype="float64"), "flat": _flat(values, len(at), log), "place": list(words),
-        **{key: values for key, (values, _) in found.items()},
-    })
-    tooltips = [(name, f"@{key}{{value}}") for key, (name, _) in _pair_names().items()]
-    _hover(plot, source, units, [("", "@place"), *tooltips], along=along)
-
-
-def _pair_seasonal(states, about, values, log):
-    """The mean of each month of the year over the years, and the range of the years' means if there are several."""
-    made = {key: monthly(states[key].steps.times, values[key][:, 0]) for key in values}
-    found = np.unique(np.concatenate([months for _, months, _ in made.values()]))
-    several = any(len(np.unique(months)) < len(months) for _, months, _ in made.values())
-    both = {}
-    for key, (_, months, means) in made.items():
-        these = [means[months == month] for month in found]
-        mean, low, high = (
-            np.array([pick(some) if len(some) else np.nan for some in these]) for pick in (np.mean, np.min, np.max)
-        )
-        both[key] = mean, (low, high) if several else None
-    log = _logarithmic(log, np.concatenate([mean for mean, _ in both.values()]))
-    plot = _figure(None, _titled(about), x_range=_range("pt-x", 0.6, 12.4), log="y" if log else None)
-    shown, lines = _both(plot, found, found, both, log, "x")
-    _fit(plot, "y", np.concatenate([mean for mean, _ in both.values()]), log, *shown)
-    _month_axis(plot.xaxis[0])
-    _pair_hover(plot, found, both, log, [MONTHS[month - 1] for month in found], _named(about)[1], "x")
-    return Made(plot, [], log), lines
-
-
-def _pair_down(states, about, values, log, spans):
-    """The values at each depth, at one time, or their mean over time with their range."""
-    # the depths of either, in the order the file has them
-    levels = sorted(set().union(*(state.levels for state in states.values())))
-    both = {}
-    for key, table in values.items():
-        wide = np.full((len(table), len(levels)), np.nan)
-        wide[:, [levels.index(level) for level in states[key].levels]] = table
-        has = np.isfinite(wide)
-        count = has.sum(axis=0)
-        mean = np.where(count, np.where(has, wide, 0).sum(axis=0) / np.where(count, count, 1), np.nan)
-        ends = np.where(has, wide, np.inf).min(axis=0), np.where(has, wide, -np.inf).max(axis=0)
-        both[key] = mean, ends if len(table) > 1 else None
-    axis = _Depths(about, levels)
-    log = _logarithmic(log, np.concatenate([mean for mean, _ in both.values()]))
-    plot = _figure(_titled(about), axis.label, y_range=axis.range(room=0.02), log="x" if log else None)
-    shown, lines = _both(plot, axis.at, levels, both, log, "y", small=len(levels) > DEPTH_DOTS_MOST)
-    _fit(plot, "x", np.concatenate([mean for mean, _ in both.values()]), log, *shown)
-    if spans:
-        above = [span[2] for span in spans if span[2] is not None]
-        _keep_axis(plot, [min(span[0] for span in spans), max(span[1] for span in spans), min(above) if above else None], log)
-    axis.mark(plot.yaxis[0])
-    _pair_hover(plot, axis.at, both, log, axis.text(), _named(about)[1], "y")
-    return Made(plot, [], log), lines
-
-
-def draw_pair(states, read, log):
-    """The figure of a plot of a matchup's model and observations together, as draw gives one: states, the viewer_point.State
-    of each, and read, its CellData, by "model" and "observation"."""
-    names = _pair_names()
-    states = {key: states[key] for key in names}
-    if any(state.levels is None or not len(state.steps.files) for state in states.values()):
-        return None
-    values = {key: state.drawn() for key, state in states.items()}
-    if not any(np.isfinite(table).any() for table in values.values()):
-        return None
-    first, about = states["model"], read["model"].about
-    if first.want.kind == "series":
-        lines = [(key, *names[key]) for key in names]
-        table = np.column_stack([values[key][:, 0] for key in names])
-        complete = all(state.complete() for state in states.values())
-        made = _lines(first.steps.times, about, table, lines, log, complete, "above")
-    else:
-        if first.want.kind == "seasonal":
-            made, lines = _pair_seasonal(states, about, values, log)
-        else:
-            spans = [read[key].span() for key in names] if first.want.plot.times == "one" else []
-            made, lines = _pair_down(states, about, values, log, [span for span in spans if span is not None])
-        _legend(made.plot, [(names[key][0], line) for key, line in lines.items()], "above")
-    return _finished(made, first.want.kind, [state.levels for state in states.values()], log)
-
+# ---- the difference of a matchup's model and observations ----
 
 def draw_bias(states, read):
     """The figure of the model less the observations of a matchup's cell over time, as draw gives one: states and read are
-    those of draw_pair, of a "series" or, for a climatology, of the months ("seasonal"). It is never logarithmic."""
+    those the viewer_point.State of each, and its CellData, by "model" and "observation", of a "series" or, for a climatology, of the months ("seasonal"). It is never logarithmic."""
     from bokeh.models import Span
 
     model, observed = states["model"], states["observation"]

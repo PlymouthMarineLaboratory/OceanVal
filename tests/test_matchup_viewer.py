@@ -96,7 +96,11 @@ def _array(value):
         return np.frombuffer(raw, dtype=value["dtype"]).reshape(value["shape"])
     if isinstance(value, dict) and value.get("type") == "number":
         return float(value["value"])
-    return np.array([_array(one) if isinstance(one, dict) else one for one in value]) if isinstance(value, list) else value
+    if not isinstance(value, list):
+        return value
+    every = [_array(one) if isinstance(one, dict) else one for one in value]
+    # (the pieces of a shaded range with gaps in it are of different lengths)
+    return every if len({np.shape(one) for one in every}) > 1 else np.array(every)
 
 
 def _sources(item):

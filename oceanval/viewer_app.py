@@ -43,8 +43,8 @@ import threading
 import time
 import traceback
 
-from oceanval import user_cache, viewer_catalogue, viewer_cells, viewer_point
-from oceanval.viewer_linked import LinkedSteps
+from oceanval import user_cache, viewer_catalogue, viewer_cells, viewer_linked, viewer_point
+from oceanval.viewer_linked_point import LinkedPointSteps
 
 # the action of these steps, which the netCDF files tile of the page before them chooses
 VIEWER = "viewer"
@@ -320,7 +320,7 @@ def _panel_number(value):
     return number if 1 <= number <= VIEWERS_MOST else None
 
 
-class ViewerSteps(LinkedSteps):
+class ViewerSteps(LinkedPointSteps):
     """The View simulation output steps of oceanval.app.App: its lock,
     _notify, view, action and the rest are the App's own. The viewer's
     panels (ViewerSlot) are kept in self.viewers by number."""
@@ -763,7 +763,12 @@ class ViewerSteps(LinkedSteps):
         names = parse_names(query.get("vars"))
         about = found.combined(stream, names)
         data, when = found.field(stream, names, step, level, slot.missing)
-        return self._viewer_map(slot, found, stream, step, about, data, when, query)
+        reply = self._viewer_map(slot, found, stream, step, about, data, when, query)
+        if not query.get("cmap"):
+            from oceanval import viewer_plots
+
+            reply["palettes"] = viewer_plots.palettes()
+        return reply
 
     def _viewer_map(self, slot, found, stream, step, about, data, when, query, centre=None, keep=False, frame=None):
         """The reply of viewer_plot for a slice read (see Catalogue.field) of a panel's simulation. centre: the longitude
@@ -814,6 +819,31 @@ class ViewerSteps(LinkedSteps):
             tuple(sorted(level for level in depths if level is not None and 0 <= level < levels))[:viewer_point.DEPTHS_MOST],
         )
 
+    def _viewer_cell(self, slot, found, stream, names, query):
+        """The cell at x and y of a panel's map (the query's, with the number of the map, "drawn", its "step" and "level", and the
+        "centre" it is about): (where the cells of the map are, the cell, where the ring round it goes), or None if there is
+        none."""
+        from oceanval import viewer_plots
+
+        x, y = _number(query.get("x")), _number(query.get("y"))
+        if x is None or y is None:
+            return None
+        cells = slot.points.cells_of(_whole(query.get("drawn")))
+        if cells is None:
+            # a map drawn too long ago for its cells to be kept: laid out again
+            about = found.combined(stream, names)
+            data, _ = found.field(stream, names, _whole(query.get("step")) or 0, _whole(query.get("level")) or 0, slot.missing)
+            cells = viewer_plots.cells_of(
+                data, about, about["name"], found.mesh_under(stream, about), _number(query.get("centre")),
+            )
+        cell = cells.at(x, y)
+        if cell is None:
+            return None
+        # (the others know it themselves)
+        kind = getattr(cells, "inner", cells)
+        lon, lat = found.position(stream, names, cell) if isinstance(kind, viewer_cells.RasterCells) else (None, None)
+        return cells, cell, cells.centre(cell, lon, lat)
+
     @_answered
     def viewer_point(self, slot, found, query):
         """What a click at x and y of a panel's map finds: {"ok", "found": False, "text"} where there is no data, or
@@ -821,24 +851,13 @@ class ViewerSteps(LinkedSteps):
         map has it), "place" (where it is, in words), "title", "units", "plots" (those there can be: their "kind" and what
         else viewer_point.Plot has), "value" (the one there is, in words, if there is nothing to plot), "depths_most" (how
         many a plot of several can have), "pending" (whether there may be more once the times of all the files are read)}."""
-        from oceanval import viewer_plots
-
         nothing = {"ok": True, "found": False, "text": "There is no data there."}
         stream, names = query.get("stream", "0"), parse_names(query.get("vars"))
         about = found.combined(stream, names)
-        x, y = _number(query.get("x")), _number(query.get("y"))
-        if x is None or y is None:
+        clicked = self._viewer_cell(slot, found, stream, names, query)
+        if clicked is None:
             return nothing
-        cells = slot.points.cells_of(_whole(query.get("drawn")))
-        if cells is None:
-            # a map drawn too long ago for its cells to be kept: laid out again
-            data, _ = found.field(stream, names, _whole(query.get("step")) or 0, _whole(query.get("level")) or 0, slot.missing)
-            cells = viewer_plots.cells_of(
-                data, about, about["name"], found.mesh_under(stream, about), _number(query.get("centre")),
-            )
-        cell = cells.at(x, y)
-        if cell is None:
-            return nothing
+        cells, cell, mark = clicked
         data = slot.points.data(found, stream, names, cell, slot.missing)
         want = self._viewer_want(data, query)
         look = data.look(want)
@@ -847,10 +866,6 @@ class ViewerSteps(LinkedSteps):
         pending = data.pending()
         if pending:
             data.read_ends()
-        # (the others know it themselves)
-        kind = getattr(cells, "inner", cells)
-        lon, lat = found.position(stream, names, cell) if isinstance(kind, viewer_cells.RasterCells) else (None, None)
-        mark = cells.centre(cell, lon, lat)
         return {
             "ok": True, "found": True, "cell": cell, "mark": mark,
             "place": viewer_point.place_text(cells, cell, *mark),
@@ -908,8 +923,9 @@ class ViewerSteps(LinkedSteps):
                 "colours": {int(level): int(slot) for level, slot in slots.items()},
             })
         reply.update(made or {}, took=time.perf_counter() - began)
-        if data.still and made:
-            reply["notes"] = [*reply["notes"], "The files have no sea surface height (zeta), so the depths are those of the water at rest."]
+        # (of the depths, where they are of any)
+        if made and (want.plot.depths != "one" or data.still):
+            reply["notes"] = [*reply["notes"], *data.notes()]
         if data.failed and complete:
             count = len(data.failed)
             reply["notes"] = [*reply["notes"], f"{count:,} file{'s' if count > 1 else ''} could not be read."]
@@ -965,14 +981,13 @@ class ViewerSteps(LinkedSteps):
     @_answered
     def viewer_limits(self, slot, found, query):
         """The range of the variable (or sum) over the whole run, or the years
-        chosen, so an animation can keep one colour scale: {"ok", "vmin",
-        "vmax", "symmetric"}."""
+        chosen, so an animation can keep one colour scale
+        (viewer_linked.limits_reply). "box": in the area shown only."""
         names = parse_names(query.get("vars"))
         found.combined(query.get("stream", "0"), names)
-        got = found.limits(
+        box = json.loads(query.get("box") or "null")
+        ends = found.ends(
             query.get("stream", "0"), names, int(query.get("level") or 0), slot.missing,
-            first=int(query.get("first") or 0), last=int(query["last"]) if query.get("last") else None,
+            first=int(query.get("first") or 0), last=int(query["last"]) if query.get("last") else None, box=box,
         )
-        if got is None:
-            return {"ok": False, "error": "Every cell is missing, so there is nothing to show. Check the missing values."}
-        return {"ok": True, "vmin": got[0], "vmax": got[1], "symmetric": got[2]}
+        return viewer_linked.limits_reply(ends, query.get("log") == "1", box)

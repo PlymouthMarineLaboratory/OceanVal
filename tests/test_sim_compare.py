@@ -281,7 +281,11 @@ class TestArguments:
             oceanval.compare_simulations(**given(sims, unify={"baseline": "Nobody"}, out_dir=str(tmp_path)))
         assert not os.path.exists(os.path.join(str(tmp_path), sim_compare.FOLDER))
 
-    def test_the_water_column_needs_a_thickness_in_every_simulation(self, sims, tmp_path):
+    def test_the_water_column_needs_a_thickness_in_every_simulation(self, sims, tmp_path, monkeypatch):
+        from oceanval import nemo
+
+        # as for output that is not NEMO's, whose thickness is found (tests/test_nemo_thickness.py)
+        monkeypatch.setattr(nemo, "look", lambda *args, **kwargs: None)
         columns = {"Temperature": {"start": 2012, "end": 2014, "water_column": "mean"}}
         with pytest.raises(ValueError, match="thickness"):
             oceanval.compare_simulations(**given(sims, climatology=columns, out_dir=str(tmp_path)))

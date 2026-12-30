@@ -63,7 +63,7 @@ from oceanval import (
     viewer_catalogue,
 )
 from oceanval import time_res as time_resolution
-from oceanval.analysis_app import community_rows, split_community_errors
+from oceanval.analysis_app import community_rows, look_for_nemo, split_community_errors
 
 # the id the check of the dates of a simulation's files is made for (see model_check.ModelCheck)
 CHECK_ID = "simcompare"
@@ -178,6 +178,7 @@ class SimCompareSteps:
         the lock held."""
         self.sc_placed = None
         self.analyze_placed = None
+        self.analyze_nemo = {}
         self._sc_missing_forget()
         self.sc_unit_rows = None
         self.sc_unit_boxes = {}
@@ -285,6 +286,7 @@ class SimCompareSteps:
             self.sc_rows = sim_compare_forms.clean_rows(rows, names)
             rows = list(self.sc_rows)
             streams = {name: self.sc_found[name]["streams"] for name in names}
+            simdirs = {sim["name"]: sim["simdir"] for sim in self.sc_sims}
             section, community_errors = self._community_section(community)
         added, numbers = community_rows(section, lambda variable: {"models": {name: variable for name in names}})
         # outside the lock: choosing between streams reads their times
@@ -311,6 +313,7 @@ class SimCompareSteps:
         for sim_rows in placed.values():
             for number, row in enumerate(sim_rows):
                 row["community"] = number >= len(sim_rows) - len(added)
+        nemos = {name: look_for_nemo(placed[name], simdirs[name], streams[name]) for name in names}
         with self._lock:
             if self.view != "simcompare_variables":
                 return 409, {"ok": False, "error": "This step is over."}
@@ -318,6 +321,7 @@ class SimCompareSteps:
             self._keep_community(section)
             self.sc_placed = placed
             self.analyze_placed = sim_compare_forms.combined(placed)
+            self._keep_nemo(nemos)
             # a formula's units are shown for the user to check, but FVCOM output cannot be converted
             unit_rows = sim_compare_forms.unit_rows(placed, formulas=not all_fvcom)
             if unit_rows != self.sc_unit_rows:

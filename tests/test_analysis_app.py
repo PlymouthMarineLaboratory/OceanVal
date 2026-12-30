@@ -364,7 +364,9 @@ class TestOptions:
             "climatology": None, "phenology": None, "long_term": None, "seasonal": None, "map_changes": None,
             "transects": None, "community": None,
         }
-        assert state["thickness_suggested"] == "e3t"
+        # NEMO output's own, which the box starts with (see tests/test_nemo_thickness.py)
+        assert state["nemo_thickness"] == "e3t"
+        assert state["nemo_note"] == "OceanVal thinks this is NEMO output, with its cell thickness in e3t."
         assert state["placed"][0]["default_years"] == [2013, 2014]
 
     def test_an_ersem_simulation_is_assumed_to_have_zeros_as_missing(self, app, sim, monkeypatch):

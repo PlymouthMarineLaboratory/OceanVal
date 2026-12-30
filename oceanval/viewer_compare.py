@@ -385,6 +385,11 @@ class Differences:
                             os.remove(gone)
         return made
 
+    def statistics(self, one, two, box=None):
+        """Difference.statistics of the Difference one - two, whose file is not removed for later ones meanwhile."""
+        with _working:
+            return self.get(one, two).statistics(box)
+
     def close(self):
         with _working, self._lock:
             self._kept.clear()

@@ -16,6 +16,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import pytest  # noqa: E402
 import xarray as xr  # noqa: E402
+from test_app import leftover_dir  # noqa: E402, F401 (autouse)
 
 import oceanval  # noqa: E402
 from oceanval import app, figure_code, gridded_plots  # noqa: E402

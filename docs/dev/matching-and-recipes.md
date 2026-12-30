@@ -123,6 +123,13 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
 - **User gridded data** (`obs_path`): a directory is searched recursively for `.nc` files by `parsers.gridded_files` (nctoolkit's `glob` on
   `dir/**/*.nc`; a path with a wildcard is expanded by `glob.glob`, never `nc.glob`, and the matchup gets that list); `recipe_checks._disk`, `own_data.check_entry`, `add_gridded_comparison` and `gridded.py` (`_obs_files`) all use it. The own data
   step's gridded model variable box uses `variableBox(keepSearch)` like Analyze's rows.
+- **NEMO's thickness is found if it is left out** (the user's choice, 2026-12-29): `matchup()` asks `nemo.look` of one file of each file type it sampled
+  (`raw_options`) and the folders above, prints "OceanVal thinks this is NEMO output: using e3t as the cell thickness", and goes on as if it had been given; for any other
+  model it still stops. The recipes window is told the same by `create_recipes._look_for_nemo` (`context["nemo_note"]`, `["nemo_thickness"]`), which fills in `#s-thickness`.
+  `thickness_in(path)` reads a thickness file: NEMO's can have other variables in it, and a mesh file's (`mesh_mask.nc`, `domain_cfg.nc`) is a copy made with nco of the
+  thickness alone, at its first time, with its longitudes and latitudes, and **without the cells below the sea bed** (`tmask`, else `bottom_level`/`mbathy`), which would
+  otherwise count as water. `is_z_up` takes NEMO's first level as the surface when the file does not say (no `positive`, or no vertical coordinate), unless its depths run the
+  other way (`nemo.bottom_first`). `tests/test_nemo_thickness.py`.
 - **Raw FVCOM output** (the user's design, 2026-11-13: nctoolkit 1.4.0's `open_fvcom`) is found from its files, never said:
   `fvcom.is_fvcom` (the mesh: `node`, `nele` and `nv`, from the header) in `parsers.generate_mapping`, which sets `session_info["fvcom"]`
   (reset to False at the start of each `matchup`). It is then opened by `fvcom.open_model(paths, names, thickness=)` - nctoolkit's

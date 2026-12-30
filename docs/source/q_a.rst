@@ -164,6 +164,8 @@ if it is a file containing the thicknesses. If the thickness variable is stored 
 
 OceanVal will then search for the variable and extract the thicknesses for you.
 
+For NEMO output you can leave `thickness` out: OceanVal finds it (`e3t`) and says which it uses.
+
 
 
 I would like a new feature in OceanVal. How can I request this?

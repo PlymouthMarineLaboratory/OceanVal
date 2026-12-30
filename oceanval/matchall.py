@@ -59,6 +59,7 @@ from oceanval import live
 from oceanval import surface
 from oceanval import model_check
 from oceanval import model_expr
+from oceanval import nemo
 from oceanval import prompts
 from oceanval import selection
 from oceanval import server_trouble
@@ -170,7 +171,9 @@ def is_z_up(ff, variable=None):
     Whether the first vertical level of variable (the file's first variable
     if None) is at the bottom, as its vertical coordinate's positive
     attribute says: True for "up", False for "down". The variable can have
-    a time dimension or not, as a static cell thickness has none.
+    a time dimension or not, as a static cell thickness has none. NEMO output
+    whose levels do not say has the surface first, as NEMO writes it, unless
+    their depths run the other way (nemo.bottom_first).
     """
     import netCDF4 as nc4
 
@@ -181,9 +184,22 @@ def is_z_up(ff, variable=None):
             var = variable
         coords = _vertical_coordinates(ff, var)
     except Exception:
+        found = None if variable is None else nemo.bottom_first(ff, variable)
+        if found is not None:
+            return found
         raise ValueError(
             f"Could not read the vertical axis of {variable or 'the first variable'} in {ff}."
         )
+
+    said = None
+    if len(coords) == 1:
+        with nc4.Dataset(ff) as ds:
+            said = getattr(ds.variables[coords[0]], "positive", None)
+    if said not in ("up", "down"):
+        # (NEMO without XIOS writes "unknown")
+        found = nemo.bottom_first(ff, var)
+        if found is not None:
+            return found
 
     if len(coords) == 0:
         raise ValueError(
@@ -195,16 +211,14 @@ def is_z_up(ff, variable=None):
             f"{var} in {ff} has more than one possible vertical coordinate "
             f"({', '.join(coords)}), so OceanVal cannot tell whether its first level is the surface."
         )
-    with nc4.Dataset(ff) as ds:
-        z = ds.variables[coords[0]]
-        if not hasattr(z, "positive"):
-            raise ValueError(
-                f"The vertical coordinate {coords[0]} of {var} in {ff} has no positive "
-                "attribute, so OceanVal cannot tell whether its first level is the surface. "
-                'Add one: "down" if depths increase downwards, as in NEMO, e.g. '
-                f"ncatted -a positive,{coords[0]},c,c,down {ff}"
-            )
-        return z.positive != "down"
+    if said is None:
+        raise ValueError(
+            f"The vertical coordinate {coords[0]} of {var} in {ff} has no positive "
+            "attribute, so OceanVal cannot tell whether its first level is the surface. "
+            'Add one: "down" if depths increase downwards, as in NEMO, e.g. '
+            f"ncatted -a positive,{coords[0]},c,c,down {ff}"
+        )
+    return said != "down"
 
 
 def _levels_are_heights(ff, variable):
@@ -259,6 +273,54 @@ def _thickness_from_file(path):
         "OceanVal cannot tell which is the cell thickness. Give a file with only the thickness "
         f"in it, e.g. made with: ncks -v e3t {path} thickness.nc"
     )
+
+
+def thickness_in(path):
+    """
+    (a file CDO can read, the name of the cell thickness in it) for a thickness
+    file: the one given, its variable as _thickness_from_file tells it. A file
+    of NEMO's with other variables in it (output, or a mesh_mask.nc or
+    domain_cfg.nc) has it by what its variables are called and described as
+    (see oceanval.nemo), and if CDO leaves it out (see _thickness_from_file),
+    or it does not say where its cells are or has them below the sea bed too,
+    as in a mesh file, the file is a copy with it alone, of the water, at its
+    first time, kept as long as this Python runs.
+    """
+    found = nemo.thickness_of(path)
+    try:
+        name = _thickness_from_file(path)
+        if found is None or "cell_thickness" in name:
+            return path, name
+    except ValueError:
+        if found is None:
+            raise
+    placed, places, time, water = nemo.whereabouts(path, found.name)
+    if placed and water is None and found.name in nc.open_data(path, checks=False).variables:
+        return path, found.name
+    if (path, found.name) not in _cut_down:
+        ds = nc.open_data(path, checks=False)
+        first = f"-d {time},0 " if time else ""
+        ds.nco_command(f"ncks -C {first}-v {','.join([found.name, *places, *(water[1] if water else [])])}")
+        if time:
+            # a time CDO may not know as one
+            ds.nco_command(f"ncwa -a {time}")
+        if len(places) > 1:
+            lon, lat = places[:2]
+            ds.nco_command(
+                f"ncatted -a coordinates,{found.name},o,c,'{lon} {lat}' "
+                f"-a units,{lon},o,c,degrees_east -a units,{lat},o,c,degrees_north"
+            )
+        if water:
+            ds.cdo_command(f"expr,'{found.name}={found.name}*({water[0]})'")
+            ds.as_missing(0)
+        ds.run()
+        nc.session.append_safe(ds[0])
+        _cut_down[path, found.name] = ds
+    return _cut_down[path, found.name][0], found.name
+
+
+# (path, variable) -> the copy of a mesh file made by thickness_in
+_cut_down = {}
 
 
 def _thickness_and_depths(ds_selected, as_missing, invert):
@@ -1805,7 +1867,8 @@ def index_times(paths, fvcom=False, times=None, progress=None, workers=None):
     if not fvcom:
         # times are not decoded: only the name of their dimension is wanted
         with xr.open_dataset(todo[0], decode_times=False) as ds:
-            time_name = [x for x in list(ds.dims) if "time" in x][0]
+            # (None, for the file's main time axis, if no dimension is called that: some have time(t), as the Met Office's NEMO)
+            time_name = next((x for x in ds.dims if "time" in str(x)), None)
 
     total = len(todo)
     found = dict()
@@ -2150,9 +2213,11 @@ def matchup(
         The cell thickness, as the name of the thickness variable in the model output or the path to a thickness file,
         or "z_level" for output on fixed depth levels. It must be given whenever a matchup needs the water column: a vertical
         gridded comparison, a gridded depth mean (depth_mean) or point observations through the water column; matchup raises otherwise.
+        For NEMO output it can be left out: OceanVal finds it (e3t, or its other names; see oceanval.nemo) and says which it uses.
         A name must be the variable's exact name in the model output, e.g. "e3t": a variable that only has it in its name, such as O3_c_e3t, is not used.
-        A thickness file must hold only the thickness variable (or one with cell_thickness in its name). The thickness can have a time dimension or not,
-        and its vertical coordinate needs a positive attribute ("down" for NEMO), to tell whether its first level is the surface.
+        A thickness file must hold only the thickness variable (or one with cell_thickness in its name), unless it is NEMO's (its output, or a mesh_mask.nc
+        or domain_cfg.nc). The thickness can have a time dimension or not, and its vertical coordinate needs a positive attribute ("down" or "up"), to tell
+        whether its first level is the surface; NEMO's is taken to be if it does not say.
         With "z_level", the model's levels must be depths (positive down); output on heights (positive up) needs the cell thickness instead.
         Raw FVCOM output needs none: it is found from its files, and the thickness of its sigma layers is worked out
         from them by nctoolkit's open_fvcom, so thickness is ignored for it.
@@ -2593,6 +2658,20 @@ def matchup(
                     )
         thick_check = False
 
+    nemo_found = None
+    if thick_check and not fvcom and thickness is None:
+        from oceanval.create_recipes import _file_pattern, filter_paths
+
+        # one file of each file type that was looked at
+        looked = filter_paths(sorted(raw_options), exclude, session_info["require"])
+        nemo_found = nemo.look(
+            {_file_pattern(path): path for path in looked}.values(),
+            folders=[*dict.fromkeys(os.path.dirname(path) for path in raw_options), sim_dir], anywhere=True,
+        )
+        if nemo_found is not None and nemo_found.thickness:
+            print(nemo_found.using())
+            thickness = nemo_found.thickness
+
     if thick_check:
         print("Sorting out thickness")
         ds_depths = False
@@ -2611,8 +2690,8 @@ def matchup(
                 thickness_label = f"the thickness of the sigma layers of {name} in {ff}"
                 cell_thickness_found = True
             elif thickness is not None and os.path.exists(thickness):
-                ds_thickness = nc.open_data(thickness, checks=False)
-                thickness_variable = _thickness_from_file(thickness)
+                thickness_path, thickness_variable = thickness_in(thickness)
+                ds_thickness = nc.open_data(thickness_path, checks=False)
                 invert_thickness = is_z_up(ds_thickness[0], thickness_variable)
                 ds_thickness.rename({thickness_variable: "cell_thickness"})
                 thickness_label = f"{thickness_variable} in {thickness}"
@@ -2626,6 +2705,7 @@ def matchup(
                 if thickness is None:
                     raise ValueError(
                         "Please provide the name of the thickness variable"
+                        + ("" if nemo_found is None else f". {nemo_found.sentence()}")
                     )
                 ff = _thickness_file(raw_options, thickness)
                 ds_thickness = nc.open_data(ff, checks=False)

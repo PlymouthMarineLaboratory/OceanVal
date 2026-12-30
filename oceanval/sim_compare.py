@@ -51,6 +51,7 @@ from oceanval.analysis import (
     community_page,
     first_step_of,
     locate_rows,
+    nemo_thickness,
     require_thickness,
     second_step_of,
     save_info,
@@ -640,7 +641,7 @@ def compare_simulations(
     tell_stage("files", "working")
     for sim in sims:
         try:
-            locate_rows(
+            firsts = locate_rows(
                 rows_by_sim[sim["name"]],
                 sim["sim_dir"],
                 sim["n_dirs_down"],
@@ -650,6 +651,7 @@ def compare_simulations(
                 sim["times_index"],
                 skip_unfinished=bool(skip_unfinished),
             )
+            sim["thickness"] = nemo_thickness(rows_by_sim[sim["name"]], sim["thickness"], sim["sim_dir"], firsts, sim["name"])
             require_thickness([row for row in rows_by_sim[sim["name"]] if not row.get("fvcom")], sim["thickness"])
         except ValueError as error:
             problems.extend(f"{sim['name']}: {line}" for line in str(error).splitlines())

@@ -32,9 +32,10 @@ those of its attributes that say what its numbers mean. Where two of the
 dimensions are times (a forecast's runs and lead times), those of the second are
 next to each other: a file of 3 by 4 has 12. "beside", if given, is another
 variable to read at the same times, in the same opening of the file, which
-takes far less than one of its own ({"name", "places": its indices along its
-second and last dimension, rising}: FVCOM's zeta at the nodes of the cell, which
-says how deep its layers are); a file that has none is answered without. Each of
+takes far less than one of its own ({"name", "axes": as those of the others, an
+index, or some of them, rising, along each dimension but the times}: what says how
+deep the levels are, FVCOM's zeta at the nodes of the cell, or the thickness of
+NEMO's top cell); a file that has none is answered without. Each of
 the files is {"file": its
 number, "path", "start", "stop": the times wanted (stop None: all of them, and
 the answer then has the file's time axis), "levels": the depths wanted}.
@@ -181,6 +182,20 @@ def is_address(path):
     return str(path).lower().startswith(("http://", "https://"))
 
 
+def opened(path, names):
+    """The file at path, open to read some variables of it: through h5py if it can read them all, or else netCDF4."""
+    if h5py is not None and not is_address(path):
+        try:
+            file = _H5File(path)
+        except OSError:
+            # not HDF5
+            return _NC4File(path)
+        if file.readable(names):
+            return file
+        file.close()
+    return _NC4File(path)
+
+
 def _levels_read(levels, chunk, size, rows):
     """The depths to read for the depths wanted: those, and the others in the same blocks (each chunk depths)."""
     if chunk <= 1:
@@ -203,17 +218,8 @@ class Cell:
     def __init__(self, path, spec):
         self.path = path
         self.spec = spec
-        self.file = None
-        if h5py is not None and not is_address(path):
-            try:
-                self.file = _H5File(path)
-            except OSError:
-                # not HDF5
-                pass
-        if self.file is not None and not self.file.readable([*spec["names"], *filter(None, [spec["time_name"]])]):
-            self.file.close()
-            self.file = None
-        self.file = self.file or _NC4File(path)
+        beside = (spec.get("beside") or {}).get("name")
+        self.file = opened(path, [*spec["names"], *filter(None, [spec["time_name"], beside])])
         try:
             self._find()
         except BaseException:
@@ -241,18 +247,22 @@ class Cell:
         self.beside = self._find_beside(self.spec.get("beside"))
 
     def _find_beside(self, asked):
-        """The variable read beside the others, and the places in it, or None if there is none of the same times."""
+        """The variable read beside the others, and what is read of it but for the times, or None if there is none of the same
+        times."""
         if not asked:
             return None
         try:
             variable = self.file.variable(asked["name"])
         except ValueError:
             return None
-        places = asked["places"]
-        if len(variable.shape) != 2 or variable.shape[0] != self.rows or places[-1] >= variable.shape[1]:
+        axes, shape = asked["axes"], variable.shape
+        if len(shape) != len(axes) or axes[0] != "t" or shape[0] != self.rows:
+            return None
+        places = [axis if isinstance(axis, list) else [axis] for axis in axes[1:]]
+        if any(some[-1] >= size for some, size in zip(places, shape[1:])):
             return None
         # (one place is read quicker as a slice, and several of a block in one request, or it is unpacked for each)
-        return variable, slice(places[0], places[0] + 1) if len(places) == 1 else places
+        return variable, tuple(slice(some[0], some[0] + 1) if len(some) == 1 else some for some in places)
 
     def __enter__(self):
         return self
@@ -327,7 +337,7 @@ class Cell:
         if self.beside is not None:
             variable, places = self.beside
             answer["beside"] = {
-                "values": _packed(np.asarray(variable[start:stop, places])),
+                "values": _packed(np.asarray(variable[(slice(start, stop), *places)])),
                 "attributes": self.file.attributes(variable, ATTRIBUTES),
             }
         return answer

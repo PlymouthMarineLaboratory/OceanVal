@@ -33,6 +33,7 @@ import os
 import shutil
 import tempfile
 import threading
+import traceback
 
 import pandas as pd
 
@@ -43,6 +44,7 @@ from oceanval import (
     missing_probe,
     model_types,
     model_check,
+    nemo,
     recipes_gui,
     sim_compare_forms,
     time_stamps,
@@ -88,6 +90,15 @@ FVCOM_NOTE = (
 def _same_simulation(old, new):
     keys = ("simdir", "ndown", "exclude", "require")
     return old is not None and all(old.get(key) == new.get(key) for key in keys)
+
+
+def look_for_nemo(placed, simdir, streams):
+    """What there is of NEMO in a simulation (see analysis.look_for_nemo), its variables placed among its streams."""
+    try:
+        return analysis.look_for_nemo(placed, simdir, [stream["files"][0] for stream in streams])
+    except Exception:  # noqa: BLE001 - a help, not a check
+        traceback.print_exc()
+        return None
 
 
 def _placed_key(placed):
@@ -169,6 +180,8 @@ class AnalyzeSteps:
         # the variables page's community composition section, once added: {"rows", "ersem", "types"}, or None
         self.analyze_community = None
         self.analyze_thickness = None
+        # what there is of NEMO in each simulation, {name: nemo.Found or None}, with the thickness of the variables chosen
+        self.analyze_nemo = {}
         # the regions, lon/lat box and stations of the time series, as the
         # boxes last left, and what they were checked to
         self.analyze_area = analysis_forms.default_area()
@@ -228,6 +241,7 @@ class AnalyzeSteps:
         # the variables page's community composition section, once added: {"rows", "ersem", "types"}, or None
         self.analyze_community = None
         self.analyze_thickness = None
+        self.analyze_nemo = {}
         self.analyze_area = analysis_forms.default_area()
         self.analyze_times_dir = None
         self.analyze_missing = {"from": "", "to": ""}
@@ -337,6 +351,25 @@ class AnalyzeSteps:
         self.analyze_refilled = any(row.get("filled") for row in self.analyze_rows) or bool(refilled)
         self.analyze_rows = kept + refilled
 
+    def _keep_nemo(self, nemos):
+        """Keep what there is of NEMO in the simulations, {name: nemo.Found or None}. A pop-out whose cell thickness was the
+        one found before has the one found now, as another variable's can be in another file. Called with the lock held."""
+        before = self._nemo_thickness()
+        self.analyze_nemo = nemos
+        now = self._nemo_thickness()
+        if before and now and before != now:
+            for kept in (self.analyze_forms, self.analyze_chosen):
+                for kind, each in kept.items():
+                    if each and each.get("thickness") == before:
+                        kept[kind] = dict(each, thickness=now)
+
+    def _nemo_thickness(self):
+        """The cell thickness found in NEMO output, or "": one for all the simulations of a comparison that need one (those
+        that are not FVCOM output), each with the same. Called with the lock held."""
+        needing = self._sc_thickness_sims() if self.action == SIMCOMPARE else list(self.analyze_nemo)
+        each = {found.thickness if found is not None else "" for found in map(self.analyze_nemo.get, needing)}
+        return each.pop() if len(each) == 1 else ""
+
     # ---- the variables ----
 
     def analyze_variables(self, rows, community=None):
@@ -351,6 +384,7 @@ class AnalyzeSteps:
             self.analyze_rows = analysis_forms.clean_rows(rows)
             rows = list(self.analyze_rows)
             streams = found["streams"]
+            simdir = self.analyze_setup["simdir"]
             section, community_errors = self._community_section(community)
         added, numbers = community_rows(section)
         # outside the lock: choosing between streams reads their times
@@ -364,9 +398,11 @@ class AnalyzeSteps:
             # the types of phytoplankton: their files and dates are checked as the variables' are, and
             # they are the community composition's only, not a variable of the other analyses
             row["community"] = row["index"] >= len(rows)
+        nemos = {"": look_for_nemo(placed, simdir, streams)}
         with self._lock:
             if self.view != "analyze_variables":
                 return 409, {"ok": False, "error": "This step is over."}
+            self._keep_nemo(nemos)
             self._keep_community(section)
             changed = _placed_key(placed) != _placed_key(self.analyze_placed)
             self.analyze_placed = placed
@@ -1120,7 +1156,7 @@ class AnalyzeSteps:
             "z_level": analysis.Z_LEVEL,
             # what the info buttons of the pop-outs say (see oceanval.analysis_examples)
             "examples": analysis_examples.describe() if self.view == "analyze_options" else {},
-            "thickness_suggested": (
-                "e3t" if found and found.get("picker") and "e3t" in found["picker"]["available"] else ""
-            ),
+            # NEMO output: what the user is told of it, and its cell thickness, which its box starts with (see oceanval.nemo)
+            "nemo_note": nemo.sentence_of(self.analyze_nemo),
+            "nemo_thickness": self._nemo_thickness(),
         }

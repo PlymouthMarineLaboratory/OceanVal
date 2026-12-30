@@ -739,8 +739,9 @@ class TestThicknessFile:
         )
 
 
-def _thickness_nc(path, name, time=True, positive="down", levels=3, vertical_coordinate=True):
-    """A small cell thickness file, with or without a time dimension"""
+def _thickness_nc(path, name, time=True, positive="down", levels=3, vertical_coordinate=True, vertical="deptht"):
+    """A small cell thickness file, with or without a time dimension. vertical: the name of
+    its levels, with another than NEMO's for output that is not NEMO's"""
     import numpy as np
     import xarray as xr
 
@@ -758,6 +759,8 @@ def _thickness_nc(path, name, time=True, positive="down", levels=3, vertical_coo
         ds.time_counter.attrs.update(units="seconds since 2000-01-01", standard_name="time")
     if vertical_coordinate and positive:
         ds.deptht.attrs["positive"] = positive
+    if vertical != "deptht":
+        ds = ds.rename({"deptht": vertical})
     ds.to_netcdf(path)
     return str(path)
 
@@ -792,16 +795,21 @@ class TestStaticThickness:
         assert matchall.is_z_up(path, "e3t_0") is False
 
     def test_no_positive_attribute_says_so(self, tmp_path):
-        path = _thickness_nc(tmp_path / "e3t.nc", "e3t_0", time=False, positive=None)
+        path = _thickness_nc(tmp_path / "hnt.nc", "hnt", time=False, positive=None, vertical="level")
 
-        with pytest.raises(ValueError, match="vertical coordinate deptht of e3t_0 .* has no positive attribute"):
-            matchall.is_z_up(path, "e3t_0")
+        with pytest.raises(ValueError, match="vertical coordinate level of hnt .* has no positive attribute"):
+            matchall.is_z_up(path, "hnt")
 
     def test_no_vertical_coordinate_says_so(self, tmp_path):
-        path = _thickness_nc(tmp_path / "e3t.nc", "e3t_0", time=False, vertical_coordinate=False)
+        path = _thickness_nc(tmp_path / "hnt.nc", "hnt", time=False, vertical_coordinate=False, vertical="level")
 
         with pytest.raises(ValueError, match="has no vertical coordinate"):
-            matchall.is_z_up(path, "e3t_0")
+            matchall.is_z_up(path, "hnt")
+
+    @pytest.mark.parametrize("asked", [{"positive": None}, {"vertical_coordinate": False}])
+    def test_nemo_output_that_does_not_say_has_the_surface_first(self, tmp_path, asked):
+        # as NEMO writes it (oceanval.nemo.bottom_first)
+        assert matchall.is_z_up(_thickness_nc(tmp_path / "e3t.nc", "e3t_0", time=False, **asked), "e3t_0") is False
 
     def test_a_single_level_is_not_selected(self, tmp_path):
         # an empty selection would leave CDO waiting for ever

@@ -124,6 +124,8 @@ class GriddedMatchup:
         self.written = self.files_written(folder, record)
         paths = [path for path in (surface, vertical) if os.path.exists(path)]
         self.catalogue = viewer_catalogue.scan(os.path.dirname(surface), 0, paths=paths)
+        # (the matchups are at the depths they say, whatever model they are of)
+        self.catalogue.nemo = False
         self.surface = self._stream(surface)
         self.vertical = self._stream(vertical) if vertical in paths else None
         self._name(stem)
@@ -568,7 +570,7 @@ class MatchupSteps:
     @_answered
     def matchup_point_plot(self, found, query):
         """A plot of the model and the observations of a cell, or of their difference (matchup_point's "of"), as viewer_point_plot: "depths" are the page's."""
-        from oceanval import viewer_point_plots
+        from oceanval import viewer_point_plots, viewer_point_together
 
         kind, page = query.get("kind"), query.get("page", "")
         bias = query.get("of") == "difference"
@@ -586,27 +588,19 @@ class MatchupSteps:
             stream, at, depth = found.at(step, level)
         if stream not in there:
             raise ValueError("There is no data there.")
-        states, read, complete, problems, seen = {}, {}, True, [], []
-        for name in NAMES:
-            data = found.data(name, stream, there[stream])
-            state, over, error = found.points.follow(f"{page} {name}", data, viewer_point.Want(kind, data.shown(at), depth))
-            states[name], read[name] = state, data
-            complete = complete and over
-            seen.append(str(state.version))
-            problems += [error] if error else []
-        progress = [state.progress() for state in states.values()]
-        reply = {
-            "ok": True, "complete": complete, "seen": " ".join(seen), "error": problems[0] if problems else None,
-            "item": None, "notes": [], "clim": None, "unit": progress[0]["unit"] or progress[1]["unit"],
-            "done": sum(one["done"] for one in progress), "total": sum(one["total"] for one in progress),
-            "share": sum(one["share"] for one in progress) / len(progress),
-        }
+        read = {name: found.data(name, stream, there[stream]) for name in NAMES}
+        states, reached = viewer_point.follow_all({
+            name: (found.points, f"{page} {name}", data, viewer_point.Want(kind, data.shown(at), depth)) for name, data in read.items()
+        })
+        reply = {"ok": True, "item": None, "notes": [], "clim": None, **reached}
         if plot.depths == "one" and found.vertical in there:
             reply["depths"] = self._matchup_depths(found, there, at if stream == found.vertical else found._deep[step])
-        if query.get("seen") == reply["seen"] and not complete:
+        if query.get("seen") == reply["seen"] and not reply["complete"]:
             return reply
         with self._viewer_drawing:
-            drawn = viewer_point_plots.draw_bias(states, read) if bias else viewer_point_plots.draw_pair(states, read, query.get("log") == "1")
+            drawn = viewer_point_plots.draw_bias(states, read) if bias else viewer_point_together.draw(
+                viewer_point_together.pair_of(states, read), {"log": query.get("log") == "1"},
+            )
         reply.update(drawn or {})
         return reply
 

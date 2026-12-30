@@ -271,9 +271,9 @@ def test_viewer(page, simulation):
     tab.wait_for_selector("[data-vw=plot-busy][hidden]", state="attached")
     # nothing is said at the bottom of the page (not the files, file types or directory)
     assert tab.text_content("#summary") == ""
-    # the only thing said about the variable is its units: the name and description are in the list above,
+    # the only things said about the variable are its units, and, for NEMO output, that it is and its cells' thickness: the name and description are in the list above,
     # and the dates, time resolution, calendar and files are not shown (the slider and the year boxes give the times)
-    assert tab.locator("[data-vw=info] dt").all_text_contents() == ["Units"]
+    assert tab.locator("[data-vw=info] dt").all_text_contents() == ["Units", "Model", "Cell thickness"]
     # nothing is written under the map
     assert tab.locator("#plot-notes, .stage__notes").count() == 0
     # the map fills its box, not a strip of axes
@@ -481,6 +481,21 @@ def _watch_play(tab):
         const when = document.querySelector('[data-vw=when]');
         new MutationObserver(() => window.__seen.push(when.textContent.slice(0, 10)))
             .observe(when, {childList: true, characterData: true, subtree: true});
+        // the limits of the map on show, from the first of the animation's
+        const scales = new Set();
+        const look = () => {
+          let views = [];
+          try { views = window.__seen.length ? Object.values(Bokeh.index) : []; } catch (error) { /* a figure is being added */ }
+          for (const view of views) {
+            let node = view.el;
+            while (node && !(node.classList && node.classList.contains("is-back"))) node = node.parentNode || node.host;
+            const bar = view.model.right && view.model.right.find((one) => one.type === "ColorBar");
+            if (!node && bar) scales.add(`${bar.color_mapper.low} ${bar.color_mapper.high}`);
+          }
+          window.__scales = [...scales];
+          requestAnimationFrame(look);
+        };
+        look();
     }""")
 
 
@@ -499,9 +514,9 @@ def test_play_is_an_animation(page, simulation):
     # each date is the next one in the run
     seen = tab.evaluate("() => window.__seen")
     assert seen[:2] == ["2000-02-15", "2000-03-16"]
-    # one colour scale for every frame that was asked for
-    scales = {tuple(url.split(name + "=")[1].split("&")[0] for name in ("vmin", "vmax")) for url in plots[1:]}
-    assert len(scales) == 1 and "" not in next(iter(scales))
+    # one colour scale for every frame shown, which the page sets: none is asked for
+    assert all("vmin=&" in url for url in plots)
+    assert len(tab.evaluate("() => window.__scales")) == 1
     # pausing stops it
     tab.click("[data-vw=play]")
     assert tab.get_attribute("[data-vw=play]", "aria-pressed") == "false"
@@ -1082,3 +1097,40 @@ def test_the_cross_of_a_plot_goes_back_to_the_choice_of_plots(page, simulation):
     tab.click("#spot-close")
     tab.click("#spot-close")
     assert tab.is_hidden("#spot-dialog")
+
+
+def test_nemo_output_is_at_the_depths_of_its_cells(page, tmp_path):
+    """The page says that it is NEMO's and where the thickness of its cells is, and a plot down the depths is at their
+    middles, not at the nominal depths (2 to 4,000 m)."""
+    import numpy as np
+    from viewer_simulations import nemo_cells, nemo_column
+
+    tab, app = page
+    days = np.arange(4) + 0.5
+    nemo_cells(tmp_path / "a_1d_ptrc_T.nc", {"chl": "tzyx"}, days)
+    nemo_cells(tmp_path / "a_1d_grid_T.nc", {"ssh": "tyx"}, days, "moves")
+    _open_viewer(tab, str(tmp_path))
+    _times_in(tab, app)
+    tab.fill("[data-vw=search]", "chl")
+    tab.keyboard.press("Enter")
+    tab.wait_for_selector("[data-vw=plot-wrap] [class^=bk]", timeout=30000)
+    tab.wait_for_selector("[data-vw=plot-busy][hidden]", state="attached")
+    told = dict(zip(*(tab.locator(f"[data-vw=info] {part}").all_text_contents() for part in ("dt", "dd"))))
+    assert told["Model"] == "NEMO" and told["Cell thickness"] == "e3t, in a_1d_grid_T.nc"
+    box = tab.locator("[data-vw=plot-wrap]").bounding_box()
+    tab.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    tab.wait_for_selector("#spot-choices .choice", timeout=30000)
+    tab.click("#spot-choices [data-kind=depths]")
+    tab.wait_for_selector("#spot-levels li.is-chosen", timeout=30000)
+    # (each has the sign of what a click does with it)
+    named = [float(text.split()[0].lstrip("+-")) for text in tab.locator("#spot-levels li").all_text_contents()]
+    # (where was clicked: the column of the grid whose depth the lowest cell says)
+    cell = next(iter(app.viewers[1].points._cells.values())).cell
+    thickness = nemo_column(days)[2][:, :, cell["y"], cell["x"]].mean(axis=0)
+    np.testing.assert_allclose(sorted(named), np.cumsum(thickness) - thickness / 2, rtol=0.02)
+    # one with no thickness of its cells says so
+    tab.click("#spot-close")
+    tab.click("#spot-close")
+    tab.fill("[data-vw=search]", "ssh")
+    tab.keyboard.press("Enter")
+    tab.wait_for_function("() => !document.querySelector('[data-vw=info]').textContent.includes('Cell thickness')")

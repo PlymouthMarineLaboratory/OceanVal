@@ -395,6 +395,9 @@ input.tick { cursor: pointer; }
 .s-input.is-invalid, .s-select.is-invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(192, 57, 43, 0.12); }
 .s-input:disabled, .s-select:disabled { background-color: var(--bg-alt); color: var(--muted); cursor: not-allowed; }
 .s-select.is-default { color: var(--muted); }
+/* a box OceanVal has filled in, while what it holds is what it was given */
+.s-input.is-assumed { color: var(--amber); font-weight: 600; }
+#nemo-note, .analyze-thickness .group__line { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
 .group__msg { display: grid; gap: 4px; margin: 10px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
 .group__line { display: flex; gap: 6px; align-items: flex-start; }
 .group__line.is-ok .icon { box-sizing: border-box; padding: 2px; width: 17px; height: 17px; margin-top: 0; }

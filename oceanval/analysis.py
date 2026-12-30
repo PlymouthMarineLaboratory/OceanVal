@@ -39,7 +39,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from oceanval import cdo_check, domain_mask, model_expr, netcdf_lock, prompts, regions, sim_unify, surface, unfinished, z_levels
+from oceanval import cdo_check, domain_mask, model_expr, nemo, netcdf_lock, prompts, regions, sim_unify, surface, unfinished, z_levels
 from oceanval import time_res as time_resolution
 from oceanval.create_recipes import _file_pattern, _looks_like_fvcom, filter_paths, simulation_listing, simulation_paths
 from oceanval import fvcom as fvcom_mod
@@ -337,22 +337,43 @@ def check_arguments(
     return [row for row in rows if any(row[kind] for kind in KINDS)]
 
 
+def _needs_thickness(row):
+    """Whether one of the rows of check_arguments needs the cell thickness: for the water column, or a vertical transect."""
+    return any(
+        layer in WATER_COLUMN
+        for kind in LAYERED + ("map_changes",)
+        if row[kind]
+        for layer in row[kind]["layers"]
+    ) or bool(row["transects"]) and any(line["vertical"] or line["vertical_trends"] for line in row["transects"]["lines"])
+
+
+def look_for_nemo(rows, sim_dir, firsts):
+    """What there is of NEMO in the simulation in sim_dir (nemo.Found), with the cell thickness for rows (each with its
+    "files"), or None if it is not NEMO's. firsts: the first file of each of its file types."""
+    folders = [*dict.fromkeys(os.path.dirname(path) for path in firsts), sim_dir]
+    needed = [row["files"][0] for row in rows if not row.get("fvcom") and row.get("levels", 2) > 1]
+    with _FILE_READ_LOCK:
+        return nemo.look(firsts, folders, needed=needed)
+
+
+def nemo_thickness(rows, thickness, sim_dir, firsts, name=None):
+    """thickness, or, if it is not given and any of rows (located: see locate_rows) needs it, that of NEMO output, told to
+    the user (see oceanval.nemo). firsts: the first file of each file type of the simulation, called name in a comparison."""
+    needing = [row for row in rows if not row.get("fvcom") and _needs_thickness(row)]
+    if not needing or (thickness is not None and (not isinstance(thickness, str) or thickness.strip())):
+        return thickness
+    found = look_for_nemo(needing, sim_dir, firsts)
+    if found is None:
+        return thickness
+    _say(("" if name is None else f"{name}: ") + (found.using() if found.thickness else found.sentence()))
+    return found.thickness or thickness
+
+
 def require_thickness(rows, thickness):
     """Raise ValueError if any of rows (check_arguments's) needs the cell
     thickness, for the water column or a vertical transect, and thickness
     does not give it."""
-    if any(
-        layer in WATER_COLUMN
-        for row in rows
-        for kind in LAYERED + ("map_changes",)
-        if row[kind]
-        for layer in row[kind]["layers"]
-    ) or any(
-        line["vertical"] or line["vertical_trends"]
-        for row in rows
-        if row["transects"]
-        for line in row["transects"]["lines"]
-    ):
+    if any(_needs_thickness(row) for row in rows):
         if not isinstance(thickness, str) or not thickness.strip():
             raise ValueError(
                 "The water column, and a vertical transect, needs the cell thickness: give thickness as the name of "
@@ -733,10 +754,10 @@ def _labelled(ds, row, units, what):
 def _thickness_source(thickness, files):
     """(path, name): the file the cell thickness is read from and its
     variable, for thickness as thickness_data takes it."""
-    from oceanval.matchall import _thickness_file, _thickness_from_file
+    from oceanval.matchall import _thickness_file, thickness_in
 
     if os.path.isfile(thickness):
-        return thickness, _thickness_from_file(thickness)
+        return thickness_in(thickness)
     return _thickness_file(files, thickness), thickness
 
 
@@ -1448,7 +1469,8 @@ def locate_rows(rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_
     nctoolkit's open_fvcom (see oceanval.fvcom), on its own mesh. With
     skip_unfinished, the files still being written by a simulation that is
     running are left out, and said so (see oceanval.unfinished). Raises
-    ValueError saying everything that is wrong."""
+    ValueError saying everything that is wrong. Returns the first file of each
+    of the simulation's file types."""
     from oceanval import time_stamps
     from oceanval.matchall import index_times
     from oceanval.model_check import files_in_years, load_times_index
@@ -1677,6 +1699,7 @@ def locate_rows(rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_
             )
     if problems:
         raise ValueError("\n".join(problems))
+    return [stream["files"][0] for stream in found]
 
 
 @_restores_nctoolkit_options
@@ -1749,6 +1772,8 @@ def analyze(
         transects (to place each cell at its depth): the name of the
         thickness variable in the output (e.g. "e3t"), a file with the
         thickness in it, or "z_level" for output on fixed depth levels.
+        For NEMO output it can be left out: OceanVal finds it (e3t, or its
+        other names; see oceanval.nemo) and says which it uses.
         Raw FVCOM output needs none: the thickness of its layers is worked
         out from its sigma levels (siglev), bathymetry (h) and surface
         elevation (zeta), at each time.
@@ -1916,10 +1941,11 @@ def analyze(
         times_index = os.path.abspath(os.fspath(times_index))
     tell_analyses(rows + community_rows, stages=("files",))
     tell_stage("files", "working")
-    locate_rows(
+    firsts = locate_rows(
         rows + community_rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_index,
         skip_unfinished=bool(skip_unfinished),
     )
+    thickness = nemo_thickness(rows, thickness, sim_dir, firsts)
     require_thickness([row for row in rows if not row.get("fvcom")], thickness)
     problems = analysis_community.check_rows(community_rows) if community_rows else []
     if problems:

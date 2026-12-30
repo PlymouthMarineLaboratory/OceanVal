@@ -247,6 +247,22 @@ def colour_limits(values, vmin=None, vmax=None, log=False):
     return (low, high), False
 
 
+def ends(values):
+    """The least, the greatest and the least positive value of an array (none, if it has none): all that a colour scale
+    is made from (colour_limits)."""
+    finite = np.asarray(values, dtype="float64")
+    finite = finite[np.isfinite(finite)]
+    positive = finite[finite > 0]
+    return [float(value) for value in (*((finite.min(), finite.max()) if finite.size else ()), *((positive.min(),) if positive.size else ()))]
+
+
+def palettes():
+    """The colours of the two maps a scale has where none is picked, for the page to change between as the area shown does."""
+    from holoviews.plotting.util import process_cmap
+
+    return {"sequential": process_cmap("viridis", 256), "diverging": process_cmap("RdBu_r", 256)}
+
+
 def _repeated_coordinates(lons, lats):
     """Whether cells share a longitude and latitude: the 0s (or fill values)
     a model writes at land cells, which put those cells on top of one
@@ -634,6 +650,21 @@ def cells_of(data, about, name, mesh=None, centre=None):
     return spread(moved_to(_lay_out(data, about, name, mesh), centre)).cells
 
 
+def values_in(data, about, name, box, mesh=None, centre=None):
+    """The values a map (see draw_map) has in box (west, east, south, north, in its own coordinates): those of the pixels
+    any of which is in it, as valuesShown has them in oceanval_app.html."""
+    data, x, y, *_ = spread(moved_to(_lay_out(data, about, name, mesh), centre))
+    if data[x].ndim != 1 or data[y].ndim != 1 or 1 in data.shape:
+        # not an image: the page does not change its colours
+        return data.values
+    inside = {}
+    for axis, low, high in ((x, *box[:2]), (y, *box[2:])):
+        centres = data[axis].values
+        half = abs(centres[-1] - centres[0]) / (len(centres) - 1) / 2 * (1 - 2e-6)
+        inside[axis] = (centres + half > low) & (centres - half < high)
+    return data.transpose(y, x).values[np.ix_(inside[y], inside[x])]
+
+
 def map_plot(data, about, name, **options):
     """The map of a 2-D slice (see draw_map, whose options they are), as (json_item, notes, the colour scale's limits)."""
     return draw_map(data, about, name, **options)[:3]
@@ -669,6 +700,9 @@ def draw_map(data, about, name, cmap=None, vmin=None, vmax=None, log=False, coas
     )
     # no grid mapping for hvplot to find (through rioxarray) a crs in and project the map by: its axes are as they are
     data = _without_grid_mapping(data)
+    if data.name in data.coords:
+        # (a mesh file's own lat, say: hvplot needs another name for it than its axis')
+        data = data.rename(f"{data.name}_value")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         draw = data.hvplot.quadmesh if kind == "quadmesh" else data.hvplot.image

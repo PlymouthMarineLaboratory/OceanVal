@@ -324,6 +324,7 @@
             <legend>Model data info</legend>
             <div id="row-thickness">
             <label class="g-row"><span class="g-label">Is the simulation z-level or is thickness supplied?</span><input class="s-input is-mono" id="s-thickness" spellcheck="false" autocomplete="oceanval-none" autocapitalize="off"></label>
+            <p class="group__line" id="nemo-note" hidden></p>
             <p class="group__msg" id="g-thickness"></p>
             </div>
           </fieldset>
@@ -641,10 +642,12 @@
 
   // ---- the settings above each page's table ----
   const form = { ...state.settings, concise: String(state.settings.concise) };
-  // what OceanVal assumes for a NEMO-ERSEM simulation, until it is changed
-  const ERSEM_DEFAULTS = state.nemo_ersem && available.has("e3t") ? { thickness: "e3t" } : {};
-  for (const [name, value] of Object.entries(ERSEM_DEFAULTS)) {
-    if (!String(form[name] || "").trim()) form[name] = value;
+  // the cell thickness found in NEMO output (see oceanval.nemo), until it is changed
+  const nemoThickness = context.nemo_thickness || "";
+  if (nemoThickness && !String(form.thickness || "").trim()) form.thickness = nemoThickness;
+  if (context.nemo_note) {
+    $("nemo-note").append(icon("info"), el("span", { text: context.nemo_note }));
+    $("nemo-note").hidden = false;
   }
   const initialForm = { ...form };
   // what create_recipes found wrong with the last Write, until the box changes
@@ -983,6 +986,7 @@
     // a box that is not needed is not shown, so nothing in it can be wrong
     const thicknessPage = placeThickness();
     if (!needsThickness()) delete errors.thickness;
+    field("thickness").classList.toggle("is-assumed", Boolean(nemoThickness) && String(form.thickness).trim() === nemoThickness);
     $("row-subregions_file").hidden = form.subregions !== "file";
     const required = needsPointYears();
     for (const name of ["point_start", "point_end"]) {

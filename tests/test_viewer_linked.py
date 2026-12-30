@@ -3,6 +3,7 @@ what, the difference and its numbers, and the swipe. Skipped where Chromium is n
 
 import os
 import re
+import threading
 
 import numpy as np
 import pytest
@@ -10,6 +11,7 @@ import xarray as xr
 from test_app import leftover_dir  # noqa: F401 (autouse)
 from test_viewer_browser import page  # noqa: F401 (a fixture)
 
+MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 DAYS = np.array([15.5, 45.0, 74.5, 105.0])
 
 
@@ -84,6 +86,9 @@ def _maps(tab):
         let node = view.el;
         while (node && !(node.matches && node.matches(".vw-panel"))) node = node.parentNode || node.host;
         if (!node || !node.offsetParent) return null;
+        // (the next one is drawn out of sight behind the one shown)
+        let holder = view.el;
+        while (holder && holder !== node) { if (holder.classList && holder.classList.contains("is-back")) return null; holder = holder.parentNode || holder.host; }
         const m = view.model, all = m.renderers.map((r) => r.glyph && r.glyph.color_mapper).filter(Boolean), out = view.el.getBoundingClientRect(), f = view.frame.bbox;
         return [node.dataset.panel || "0", { range: [m.x_range.start, m.x_range.end, m.y_range.start, m.y_range.end],
           clim: [all[0].low, all[0].high], frame: [out.left + f.left, out.top + f.top, f.width, f.height],
@@ -349,3 +354,578 @@ def test_other_time_resolutions_have_no_difference(page, tmp_path):
     assert tab.inner_text(part(2, "at")).startswith("1990-01-1")
     assert "monthly is monthly and daily is daily, so there is no difference to map." in tab.inner_text("#vw-diff")
     assert tab.inner_text("#vw-read-stats") == ""
+
+
+# ---- a click on linked maps plots every simulation ----
+
+def _plotted(tab):
+    """What the pop-out's figure has: {name of a part: its data} of the lines and cells, with the panels' axes under "axes"."""
+    return tab.evaluate("""() => {
+      const found = { axes: {} }, box = document.querySelector("#spot-fig:not(.is-back), #spot-fig-b:not(.is-back)");
+      // (Bokeh keeps the documents of figures that are gone: these are the ones on show)
+      const roots = [...new Set([...Bokeh.index].filter((view) => view.el.isConnected && view.el.closest("#spot-fig, #spot-fig-b")).map((view) => view.model))];
+      for (const root of box ? roots : []) for (const model of root.references()) {
+        const name = model.name || "";
+        if (model.type === "ColumnDataSource" && name.startsWith("pt-")) {
+          found[name] = Object.fromEntries(Object.entries(model.data).map(([key, values]) => [key, [...values].map((value) => (Number.isNaN(value) ? null : value))]));
+        }
+        if (model.type === "Figure" && name.startsWith("panel ")) found.axes[name] = [model.x_range.start, model.x_range.end];
+      }
+      return found;
+    }""")
+
+
+def _read(tab):
+    """Waits until all of a plot is read and drawn."""
+    tab.wait_for_function("() => document.getElementById('spot-reading').hidden && document.getElementById('spot-wait').hidden", timeout=30000)
+    tab.wait_for_timeout(300)
+
+
+def _at(tab, number, lon=1, lat=51):
+    x, y = _over(tab, number, lon, lat)
+    tab.mouse.click(x, y)
+    tab.wait_for_selector("#spot-dialog:not([hidden])", timeout=30000)
+    tab.wait_for_selector("#spot-choices .choice", state="visible", timeout=30000)
+
+
+def _rings(tab):
+    """How many rings there are on each map on show."""
+    return tab.evaluate("""() => [...Bokeh.index].filter((view) => view.model.type === "Figure" && view.el.isConnected && view.el.closest(".vw-panel, #vw-diff"))
+      .map((view) => view.model.document.get_model_by_name("vw-mark")).filter(Boolean).map((mark) => mark.data.x.length)""")
+
+
+def test_a_click_on_any_map_plots_every_simulation(page, tmp_path):
+    tab, app = page
+    # at 1°E the first is 1 + 10 a month + a tenth of the depth, and the second 5 more; its last month is April
+    one = model(tmp_path / "one", months=(0, 1, 2, 3))
+    two = model(tmp_path / "two", offset=5 + 273.15, units="K", months=(1, 2, 3), depths=(0, 12, 100))
+    _open(tab, app, one, two)
+    _choose(tab)
+    tab.locator("[data-panel='1']").dispatch_event("pointerdown")
+    _link(tab, "difference")
+    # the second has no output for January, and is in the plots all the same
+    assert "two has no output for January 1990." in tab.inner_text(part(2, "plot-empty"))
+    _at(tab, 1)
+    assert tab.locator("#spot-choices .choice").evaluate_all("(all) => all.map((one) => one.dataset.kind)") == [
+        "series", "profile", "meanprofile", "depths", "section"]
+    tab.click("#spot-choices [data-kind=series]")
+    _read(tab)
+    drawn = _plotted(tab)
+    assert drawn["pt-drawn-1"]["y"] == pytest.approx([1, 11, 21, 31]) and drawn["pt-drawn-2"]["y"] == pytest.approx([16, 26, 36], abs=1e-3)
+    assert "two is converted from K to degC." in tab.inner_text("#spot-note")
+    # another depth is each one's nearest
+    tab.select_option("#spot-level", "1")
+    _read(tab)
+    drawn = _plotted(tab)
+    assert drawn["pt-drawn-1"]["y"] == pytest.approx([2, 12, 22, 32]) and drawn["pt-drawn-2"]["y"] == pytest.approx([17.2, 27.2, 37.2], abs=1e-3)
+    tab.click("#spot-close")
+    # one time: the second is not there in January, and is from February on
+    tab.click("#spot-choices [data-kind=profile]")
+    _read(tab)
+    assert "pt-drawn-2" not in _plotted(tab) and "two has no output for January 1990." in tab.inner_text("#spot-note")
+    tab.click("#spot-later")
+    _read(tab)
+    drawn = _plotted(tab)
+    assert drawn["pt-drawn-1"]["x"] == pytest.approx([11, 12, 21]) and drawn["pt-drawn-2"]["x"] == pytest.approx([16, 17.2, 26], abs=1e-3)
+    assert drawn["pt-drawn-2"]["y"] == pytest.approx([0, 12, 100])
+    tab.keyboard.press("Escape")
+    assert tab.is_hidden("#spot-dialog") and set(_rings(tab)) == {0}
+    # the maps now at February: a click on the difference, and on the second's map, does the same
+    tab.click("#vw-shared-side [data-vw=next]")
+    _settled(tab)
+    for number in (0, 2):
+        _at(tab, number)
+        # a ring on each of the three
+        assert sorted(_rings(tab))[-3:] == [1, 1, 1]
+        tab.click("#spot-choices [data-kind=section]")
+        _read(tab)
+        drawn = _plotted(tab)
+        assert set(drawn["axes"]) == {"panel 1", "panel 2", "panel difference"}
+        # 10 m of the first is a tenth of 2 m from the second's 12
+        less = drawn["pt-cells-difference"]["value"]
+        assert len(less) == 9 and sorted(less) == pytest.approx([-5.2] * 3 + [-5] * 6, abs=2e-3) or sorted(less) == pytest.approx([-5] * 9, abs=2e-3)
+        tab.keyboard.press("Escape")
+    # unlinked, a click is of one again, and unlinking closes what was open
+    _at(tab, 1)
+    tab.evaluate("() => { const box = document.getElementById('vw-linked'); box.checked = false; box.dispatchEvent(new Event('change', { bubbles: true })); }")
+    tab.wait_for_selector("#spot-dialog", state="hidden")
+    _settled(tab)
+    assert set(_rings(tab)) == {0}
+    _at(tab, 2)
+    tab.click("#spot-choices [data-kind=series]")
+    _read(tab)
+    assert not [name for name in _plotted(tab) if name.startswith("pt-drawn-")]
+
+
+def test_the_panels_of_a_plot_zoom_together_and_stay(page, tmp_path):
+    tab, app = page
+    _open(tab, app, model(tmp_path / "one"), model(tmp_path / "two", offset=5))
+    _choose(tab)
+    _link(tab)
+    _at(tab, 1)
+    tab.click("#spot-choices [data-kind=depths]")
+    _read(tab)
+    tab.locator("#spot-levels li").nth(1).click()
+    tab.wait_for_timeout(300)
+    _read(tab)
+    drawn = _plotted(tab)
+    assert set(drawn["axes"]) == {"panel 0 m", "panel 10 m"}
+    assert drawn["pt-drawn-2-1"]["y"] == pytest.approx([7, 17, 27])
+    before = drawn["axes"]["panel 0 m"]
+    box = tab.locator("#spot-card").bounding_box()
+    tab.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] * 0.35)
+    tab.mouse.wheel(0, -300)
+    tab.wait_for_timeout(500)
+    zoomed = _plotted(tab)["axes"]
+    assert zoomed["panel 0 m"] == zoomed["panel 10 m"] != before
+    assert zoomed["panel 0 m"][1] - zoomed["panel 0 m"][0] < before[1] - before[0]
+    # a third depth is another panel, with the times as they were zoomed
+    tab.locator("#spot-levels li").nth(2).click()
+    tab.wait_for_timeout(300)
+    _read(tab)
+    after = _plotted(tab)["axes"]
+    assert set(after) == {"panel 0 m", "panel 10 m", "panel 100 m"}
+    assert all(one == pytest.approx(zoomed["panel 0 m"]) for one in after.values())
+
+
+def test_the_only_values_of_simulations_with_long_names(page, tmp_path):
+    """A single value of each has its name above it, however long, inside the pop-out."""
+    tab, app = page
+    names = ["France-LOCEAN_IRD-NEMO_PISCES_APECOSM_ORCA2", "France-LSCE_IRD-NEMO_PISCES_eORCA1_Pacific"]
+    one, two = (model(tmp_path / name, months=(0,), depths=(0,), offset=5 * at) for at, name in enumerate(names))
+    _open(tab, app, one, two)
+    _choose(tab)
+    _link(tab)
+    x, y = _over(tab, 1, 1, 51)
+    tab.mouse.click(x, y)
+    tab.wait_for_selector("#spot-value dd", state="visible", timeout=30000)
+    assert tab.locator("#spot-value dt").all_text_contents() == names
+    assert [text.split()[0] for text in tab.locator("#spot-value dd").all_text_contents()] == ["1", "6"]
+    assert tab.evaluate("""() => { const card = document.getElementById("spot-card").getBoundingClientRect();
+      return [...document.querySelectorAll("#spot-value dt, #spot-value dd")].every((one) => one.scrollWidth <= one.clientWidth && one.getBoundingClientRect().right <= card.right); }""")
+
+
+# ---- one with a single year, or months and no years, goes with the others by the month ----
+
+def _stat(tab):
+    return float(re.search(r"mean difference ([+−]?[\d.]+)", _stats(tab))[1].replace("−", "-"))
+
+
+@pytest.mark.parametrize("no_year", [False, True])
+def test_a_single_year_is_matched_by_the_month(page, tmp_path, no_year):
+    from test_viewer_linked_point import column, dated
+
+    tab, app = page
+    one = dated(tmp_path / "one", None, months=range(1, 13), offset=2) if no_year else dated(tmp_path / "one", ("1995-01-01", "1995-12-20", "MS"), offset=2)
+    long = dated(tmp_path / "long", ("2000-01-01", "2002-12-20", "MS"))
+    theirs, ours = {(when if no_year else when[1]): values for when, values in column(one).items()}, column(long)
+    said = f"one has {'months but no years, so they' if no_year else 'one year only (1995), so its months'} are matched with every year of long."
+    # the one with a single year is opened first, and is at March
+    _open(tab, app, one, long)
+    _choose(tab)
+    tab.locator("[data-panel='1']").dispatch_event("pointerdown")
+    for _ in range(2):
+        tab.click(part(1, "next"))
+    _settled(tab)
+    _link(tab, "difference")
+    # the one with several steers, from its first March
+    side = "#vw-shared-side "
+    assert tab.locator("#vw-shared-side li.is-chosen").count() == 1
+    named = "March" if no_year else "1995-03-01"
+    assert tab.inner_text(part(2, "at")).startswith("2000-03-01") and tab.inner_text(part(1, "at")).startswith(named)
+    assert tab.inner_text("#vw-read-notes") == said
+    assert _stat(tab) == pytest.approx(float(theirs[3][0] - ours[2000, 3, 1][0]), abs=0.006)
+    # a year on, it is still March's, and the slider reaches every month of every year
+    for _ in range(13):
+        tab.click(side + "[data-vw=next]")
+    _settled(tab)
+    assert tab.inner_text(part(2, "at")).startswith("2001-04-01") and tab.inner_text(part(1, "at")).startswith("April" if no_year else "1995-04-01")
+    assert _stat(tab) == pytest.approx(float(theirs[4][0] - ours[2001, 4, 1][0]), abs=0.006)
+    # the plots have it in every year
+    _at(tab, 0)
+    kinds = tab.locator("#spot-choices .choice").evaluate_all("(all) => all.map((one) => one.dataset.kind)")
+    assert kinds == ["series", "seasonal", "monthyear", "profile", "meanprofile", "depths", "section"]
+    tab.click("#spot-choices [data-kind=series]")
+    _read(tab)
+    drawn = _plotted(tab)
+    assert drawn["pt-drawn-1"]["y"] == pytest.approx([float(theirs[month][0]) for _ in range(3) for month in range(1, 13)], rel=1e-5)
+    assert drawn["pt-drawn-1"]["x"][0] < drawn["pt-drawn-2"]["x"][12] and said in tab.inner_text("#spot-note")
+    tab.click("#spot-close")
+    # and the profile of its April, then of its May
+    tab.click("#spot-choices [data-kind=profile]")
+    _read(tab)
+    assert _plotted(tab)["pt-drawn-1"]["x"] == pytest.approx([float(value) for value in theirs[4]], rel=1e-5)
+    tab.click("#spot-later")
+    tab.wait_for_timeout(600)
+    _read(tab)
+    assert _plotted(tab)["pt-drawn-1"]["x"] == pytest.approx([float(value) for value in theirs[5]], rel=1e-5)
+    tab.click("#spot-close")
+    tab.keyboard.press("Escape")
+    # the animation has it in every frame, on one scale
+    tab.click("#vw-link-views [data-view=side]")
+    _settled(tab)
+    tab.click(side + "[data-vw=play]")
+    tab.wait_for_timeout(2500)
+    tab.click(side + "[data-vw=play]")
+    _settled(tab)
+    month = int(tab.inner_text(part(2, "at"))[5:7])
+    assert tab.inner_text(part(1, "at")).startswith(MONTHS[month - 1] if no_year else f"1995-{month:02d}-01")
+    # each its own again
+    tab.uncheck("#vw-linked")
+    _settled(tab)
+    assert tab.locator(f"{part(1, 'list')} li.is-chosen").count() == 1 and tab.locator(f"{part(2, 'list')} li.is-chosen").count() == 1
+
+
+def test_a_year_that_both_have_is_compared_with_itself(page, tmp_path):
+    from test_viewer_linked_point import dated
+
+    tab, app = page
+    _open(tab, app, dated(tmp_path / "one", ("2001-01-01", "2001-12-20", "MS"), offset=2), dated(tmp_path / "long", ("2000-01-01", "2002-12-20", "MS")))
+    _choose(tab)
+    tab.locator("[data-panel='1']").dispatch_event("pointerdown")
+    _link(tab, "difference")
+    # the first still steers, and nothing is said of months
+    assert tab.inner_text(part(1, "at")).startswith("2001-01-01") and tab.inner_text(part(2, "at")).startswith("2001-01-01")
+    assert tab.inner_text("#vw-read-notes") == "" and tab.locator("[data-panel='1'] [data-vw=search]").count() == 0
+    tab.locator("[data-panel='2']").dispatch_event("pointerdown")
+    tab.uncheck("#vw-linked")
+    _settled(tab)
+    _link(tab, "difference")
+    tab.locator("#vw-shared-side [data-vw=step]").fill("0")
+    _settled(tab)
+    assert "one has no output for January 2000." in tab.inner_text(part(1, "plot-empty"))
+
+
+def test_days_and_a_year_of_months(page, tmp_path):
+    from test_viewer_linked_point import column, dated
+
+    tab, app = page
+    long = dated(tmp_path / "long", ("2003-02-01", "2004-03-05", "D"))
+    one = dated(tmp_path / "one", ("1995-01-01", "1995-12-20", "MS"), offset=2)
+    days = dated(tmp_path / "days", ("1997-01-01", "1997-12-31", "D"), offset=3)
+    _open(tab, app, long, one, days)
+    _choose(tab)
+    tab.locator("[data-panel='1']").dispatch_event("pointerdown")
+    _link(tab, "difference")
+    ours, theirs = column(long), column(one)
+    said = "one has one year only (1995), so its months are matched with every year of long. long is daily, so each of its times is beside a whole month of one."
+    assert tab.inner_text("#vw-read-notes") == said
+    assert _stat(tab) == pytest.approx(float(ours[2003, 2, 1][0] - theirs[1995, 2, 1][0]), abs=0.006)
+    # what is said of the maps' times is of a plot of one time too, and not of one of them all
+    _at(tab, 1)
+    for kind, whole in (("series", False), ("profile", True)):
+        tab.click(f"#spot-choices [data-kind={kind}]")
+        _read(tab)
+        assert tab.inner_text("#spot-note").startswith(said if whole else said[: said.index(" long is daily")]) and ("long is daily" in tab.inner_text("#spot-note")) == whole
+        tab.click("#spot-close")
+    tab.keyboard.press("Escape")
+    # 29 February of 2004 is beside the 28th of a year of days that has none
+    at = list(ours).index((2004, 2, 29))
+    tab.click("#vw-link-views [data-view=side]")
+    _settled(tab)
+    tab.locator("#vw-shared-side [data-vw=step]").fill(str(at))
+    tab.wait_for_timeout(400)
+    _settled(tab)
+    assert [tab.inner_text(part(number, "at"))[:10] for number in (1, 2, 3)] == ["2004-02-29", "1995-02-01", "1997-02-28"]
+
+
+def test_two_runs_of_several_years_stay_as_they_were(page, tmp_path):
+    from test_viewer_linked_point import dated
+
+    tab, app = page
+    _open(tab, app, dated(tmp_path / "one", ("1980-01-01", "1982-12-20", "MS")), dated(tmp_path / "two", ("2000-01-01", "2002-12-20", "MS")))
+    _choose(tab)
+    tab.locator("[data-panel='1']").dispatch_event("pointerdown")
+    _link(tab, "difference")
+    assert "two has no output for January 1980." in tab.inner_text(part(2, "plot-empty")) and tab.inner_text("#vw-read-notes") == ""
+
+
+def test_a_single_month_beside_two_and_a_click_on_each_map(page, tmp_path):
+    from test_viewer_linked_point import column, dated
+
+    tab, app = page
+    long, two = dated(tmp_path / "long", ("2000-01-01", "2002-12-20", "MS")), dated(tmp_path / "two", ("2001-01-01", "2003-12-20", "MS"), offset=1)
+    march = dated(tmp_path / "march", ("1995-03-01", "1995-03-02", "MS"), offset=2)
+    said = "march has only March 1995, so it is matched with every March of long."
+    _open(tab, app, long, march, two)
+    _choose(tab)
+    tab.locator("[data-panel='1']").dispatch_event("pointerdown")
+    _link(tab)
+    # January: it has nothing for it, and the third, of several years, is compared as its own year is
+    assert tab.inner_text("#vw-read-notes") == said
+    assert "march has no output for January." in tab.inner_text(part(2, "plot-empty")) and "two has no output for January 2000." in tab.inner_text(part(3, "plot-empty"))
+    for _ in range(14):
+        tab.click("#vw-shared-side [data-vw=next]")
+    _settled(tab)
+    assert [tab.inner_text(part(number, "at"))[:10] for number in (1, 2, 3)] == ["2001-03-01", "1995-03-01", "2001-03-01"]
+    ours, theirs = column(long), column(march)
+    # a click on each of the maps, then on the difference and what is uncovered in a swipe
+    for view, numbers in (("side", (1, 2, 3)), ("difference", (0, 1, 2)), ("swipe", (1,))):
+        tab.click(f"#vw-link-views [data-view={view}]")
+        _settled(tab)
+        if view == "difference":
+            assert _stat(tab) == pytest.approx(float(ours[2001, 3, 1][0] - theirs[1995, 3, 1][0]), abs=0.006)
+        if view == "swipe":
+            assert _maps(tab)[1]["frame"] == pytest.approx(_maps(tab)[2]["frame"], abs=1)
+        for number in numbers:
+            _at(tab, number)
+            tab.click("#spot-choices [data-kind=series]")
+            _read(tab)
+            drawn = _plotted(tab)
+            seen = [value for value in drawn["pt-drawn-2"]["y"] if value is not None]
+            # every March of the years 2000 to 2002, and of 2003 with the third simulation there
+            assert seen == pytest.approx([float(theirs[1995, 3, 1][0])] * (4 if view == "side" else 3), rel=1e-5), (view, number)
+            assert said in tab.inner_text("#spot-note"), (view, number)
+            tab.keyboard.press("Escape")
+
+
+def test_a_single_year_whose_times_are_still_being_read(page, tmp_path, monkeypatch):
+    """A file a month: until all are read it is not known to be of one year, and then it is matched."""
+    from test_viewer_linked_point import column, dated
+
+    from oceanval import viewer_catalogue
+
+    tab, app = page
+    long, one = dated(tmp_path / "long", ("2000-01-01", "2002-12-20", "MS")), dated(tmp_path / "one", ("1995-01-01", "1995-12-20", "MS"), offset=2)
+    ours, theirs = column(long), column(one)
+    with xr.open_dataset(os.path.join(one, "model.nc"), decode_times=False) as ds:
+        for month in range(12):
+            ds.isel(time=[month]).to_netcdf(os.path.join(one, f"model_{month + 1:02d}.nc"))
+    os.remove(os.path.join(one, "model.nc"))
+    go, waiting, read = threading.Event(), threading.Event(), viewer_catalogue._read_times
+
+    def slowly(paths, *given, **named):
+        if len(paths) == 12:
+            waiting.set()
+            assert go.wait(60)
+        return read(paths, *given, **named)
+
+    _open(tab, app, long)
+    _choose(tab)
+    monkeypatch.setattr(viewer_catalogue, "_read_times", slowly)
+    try:
+        tab.click("#vw-add")
+        tab.wait_for_selector("[data-panel='2'] #vw-setup-pop:not([hidden])")
+        tab.fill("#f-simdir", one)
+        tab.wait_for_function("() => !document.getElementById('vw-apply').disabled", timeout=30000)
+        tab.click("#vw-apply")
+        tab.wait_for_selector(f"{part(2, 'body')}:not([hidden])", timeout=60000)
+        assert waiting.wait(30) and not app.viewers[2].catalogue.times_complete
+        tab.locator("[data-panel='1']").dispatch_event("pointerdown")
+        _link(tab, "difference")
+        assert "one year only" not in tab.inner_text("#vw-read-notes")
+    finally:
+        go.set()
+    tab.wait_for_function("() => document.getElementById('vw-read-notes').innerText.includes('one year only')", timeout=30000)
+    _settled(tab)
+    assert tab.inner_text("#vw-read-notes") == "one has one year only (1995), so its months are matched with every year of long."
+    assert _stat(tab) == pytest.approx(float(ours[2000, 1, 1][0] - theirs[1995, 1, 1][0]), abs=0.006)
+    # played through a year's end, every map is of its own month
+    tab.locator("#vw-shared-side [data-vw=step]").fill("10")
+    tab.wait_for_timeout(400)
+    _settled(tab)
+    tab.click("#vw-shared-side [data-vw=play]")
+    tab.wait_for_function("() => Number(document.querySelector('#vw-shared-side [data-vw=step]').value) >= 14", timeout=60000)
+    tab.click("#vw-shared-side [data-vw=play]")
+    _settled(tab)
+    first, second = (tab.inner_text(part(number, "at"))[:10] for number in (1, 2))
+    assert first[:4] == "2001" and second == f"1995{first[4:]}"
+
+
+
+# ---- colours of the area shown ----
+def _go(tab, number, west, east, south, north):
+    """Puts a map where it is asked for, as a zoom would, and waits for its colours."""
+    tab.evaluate("""([number, west, east, south, north]) => {
+        const view = Object.values(Bokeh.index).filter((v) => v.model && v.model.type === "Figure").find((v) => {
+          let node = v.el;
+          while (node && !(node.matches && node.matches(".vw-panel"))) node = node.parentNode || node.host;
+          return node && node.offsetParent && (node.dataset.panel || "0") === String(number);
+        });
+        view.model.x_range.setv({ start: west, end: east });
+        view.model.y_range.setv({ start: south, end: north });
+    }""", [number, west, east, south, north])
+    tab.wait_for_timeout(700)
+
+
+def _cells(folder, box, month=0, name="thetao", convert=0.0):
+    """The least and greatest xarray has at the surface of the cells any of which is in a box."""
+    west, east, south, north = box
+    with xr.open_dataset(os.path.join(str(folder), "model.nc"), decode_times=False) as ds:
+        data = ds[name].isel(time=month, lev=0)
+        half = float(ds["lat"][1] - ds["lat"][0]) / 2
+        lon = (data["lon"] + 180) % 360 - 180
+        shown = data.where((lon + half > west) & (lon - half < east) & (data["lat"] + half > south) & (data["lat"] - half < north))
+        return [float(shown.min()) + convert, float(shown.max()) + convert]
+
+
+def _palette(tab):
+    """The first colour of the only map there is."""
+    return tab.evaluate("""() => String(Object.values(Bokeh.index).find((v) => v.model && v.model.type === "Figure")
+        .model.right.find((one) => one.type === "ColorBar").color_mapper.palette[0])""")
+
+
+BOX = [-9.5, -3.5, 50.5, 54.5]
+
+
+def test_the_colours_of_linked_maps_follow_the_area(page, tmp_path):
+    tab, app = page
+    one = model(tmp_path / "one", offset=30)
+    # in kelvin, on longitudes of 0 to 360 and a finer grid: 5 degrees warmer
+    two = model(tmp_path / "two", offset=35 + 273.15, units="K", lon=(340, 370), step=1.0)
+    _open(tab, app, one, two)
+    _choose(tab)
+    tab.locator("[data-panel='1']").dispatch_event("pointerdown")
+    _link(tab, "difference")
+    whole = _maps(tab)
+    _go(tab, 1, *BOX)
+    a, b = _cells(one, BOX), _cells(two, BOX, convert=-273.15)
+    maps = _maps(tab)
+    assert maps[1]["range"] == pytest.approx(BOX) and maps[2]["range"] == pytest.approx(BOX)
+    assert maps[1]["clim"] == maps[2]["clim"] == pytest.approx([min(a[0], b[0]), max(a[1], b[1])], abs=1e-6)
+    assert maps[1]["clim"] != whole[1]["clim"]
+    # the difference is about 0, to the largest shown
+    low, high = maps[0]["clim"]
+    assert low == -high and high == pytest.approx(5, abs=0.6)
+    assert f"({float(f'{high:.3g}'):g})" in tab.get_attribute("#vw-diff-limit", "placeholder")
+    # the next time is fitted to the same area
+    tab.click("#vw-shared-side [data-vw=next]")
+    _settled(tab)
+    a, b = _cells(one, BOX, 1), _cells(two, BOX, 1, convert=-273.15)
+    assert _maps(tab)[2]["clim"] == pytest.approx([min(a[0], b[0]), max(a[1], b[1])], abs=1e-6)
+    # land alone keeps what there was
+    kept = _maps(tab)
+    _go(tab, 1, -19.5, -17.5, 40.5, 42.5)
+    assert [_maps(tab)[n]["clim"] for n in (0, 1, 2)] == [kept[n]["clim"] for n in (0, 1, 2)]
+    # side by side, and swiped, the same; a largest difference that is typed stays
+    tab.click("#vw-link-views [data-view=swipe]")
+    _settled(tab)
+    _go(tab, 1, *BOX)
+    assert _maps(tab)[1]["clim"] == pytest.approx([min(a[0], b[0]), max(a[1], b[1])], abs=1e-6)
+    assert _maps(tab)[1]["frame"] == pytest.approx(_maps(tab)[2]["frame"], abs=1)
+    tab.click("#vw-link-views [data-view=difference]")
+    _settled(tab)
+    tab.fill("#vw-diff-limit", "8")
+    tab.wait_for_timeout(600)
+    _settled(tab)
+    _go(tab, 1, -5, 5, 50, 58)
+    assert _maps(tab)[0]["clim"] == [-8, 8]
+
+
+def test_linked_maps_open_on_the_colours_of_the_area_they_share(page, tmp_path):
+    tab, app = page
+    one, two = model(tmp_path / "one", offset=30), model(tmp_path / "two", offset=30, lon=(-6, 4), step=1.0)
+    _open(tab, app, one, two)
+    _choose(tab)
+    tab.locator("[data-panel='1']").dispatch_event("pointerdown")
+    _link(tab)
+    a, b = _cells(one, [-6, 4, 40, 60]), _cells(two, [-6, 4, 40, 60])
+    assert _maps(tab)[1]["clim"] == _maps(tab)[2]["clim"] == pytest.approx([min(a[0], b[0]), max(a[1], b[1])])
+
+
+def test_the_colours_of_one_map_follow_the_area(page, tmp_path):
+    tab, app = page
+    folder = model(tmp_path / "one")
+    _open(tab, app, folder)
+    _choose(tab)
+    # values either side of 0 are red and blue about it, until those shown are on one side only
+    assert _maps(tab)[1]["clim"] == [-19, 19]
+    diverging, start = _palette(tab), _maps(tab)[1]["range"]
+    box = [2.5, 8.5, 50, 56]
+    asked = []
+    tab.on("request", lambda request: asked.append(request.url) if "api/viewer/plot" in request.url else None)
+    _go(tab, 1, *box)
+    assert _maps(tab)[1]["clim"] == pytest.approx(_cells(folder, box)) and _palette(tab) != diverging
+    assert not asked
+    _go(tab, 1, *start)
+    assert _maps(tab)[1]["clim"] == [-19, 19] and _palette(tab) == diverging
+    # a logarithmic scale is of the positive values alone
+    tab.check("[data-vw=log]")
+    _settled(tab)
+    assert _maps(tab)[1]["clim"] == pytest.approx([1, 9])
+    _go(tab, 1, *box)
+    assert _maps(tab)[1]["clim"] == pytest.approx(_cells(folder, box))
+    tab.uncheck("[data-vw=log]")
+    _settled(tab)
+    # a limit typed stays, and the other follows
+    tab.click("[data-vw=scale-fixed]")
+    tab.fill("[data-vw=vmin]", "1")
+    tab.wait_for_timeout(600)
+    _settled(tab)
+    assert _maps(tab)[1]["clim"] == pytest.approx([1, _cells(folder, box)[1]])
+    tab.fill("[data-vw=vmax]", "40")
+    tab.wait_for_timeout(600)
+    _settled(tab)
+    _go(tab, 1, *start)
+    assert _maps(tab)[1]["clim"] == [1, 40]
+    tab.click("[data-vw=scale-auto]")
+    _settled(tab)
+    # a colour map picked stays
+    tab.select_option("[data-vw=cmap]", "plasma")
+    _settled(tab)
+    picked = _palette(tab)
+    _go(tab, 1, *box)
+    assert _palette(tab) == picked and _maps(tab)[1]["clim"] == pytest.approx(_cells(folder, box))
+
+
+def test_an_animation_has_the_colours_of_the_area(page, tmp_path):
+    tab, app = page
+    one, two = model(tmp_path / "one", offset=30), model(tmp_path / "two", offset=33)
+    _open(tab, app, one, two)
+    _choose(tab)
+    tab.locator("[data-panel='1']").dispatch_event("pointerdown")
+    _link(tab)
+    run = lambda box: [min(_cells(one, box, month)[0] for month in range(3)), max(_cells(two, box, month)[1] for month in range(3))]  # noqa: E731
+    _go(tab, 1, *BOX)
+    asked = []
+    tab.on("request", lambda request: asked.append(request.url) if "viewer/linked?" in request.url else None)
+    play = "#vw-shared-side [data-vw=play]"
+    tab.click(play)
+    tab.wait_for_function("() => document.querySelector('#vw-shared-side [data-vw=step]').value === '2'", timeout=30000)
+    assert _maps(tab)[1]["clim"] == _maps(tab)[2]["clim"] == pytest.approx(run(BOX))
+    # and so is each one as it comes on show
+    seen = tab.evaluate("""async () => {
+        const seen = new Set(), until = performance.now() + 2000;
+        while (performance.now() < until) {
+          let views = [];
+          try { views = Object.values(Bokeh.index); } catch (error) { /* a figure is being added */ }
+          for (const view of views) {
+            let node = view.el;
+            while (node && !(node.classList && node.classList.contains("is-back"))) node = node.parentNode || node.host;
+            const bar = view.model && view.model.right && view.model.right.find((one) => one.type === "ColorBar");
+            if (!node && bar) seen.add(`${bar.color_mapper.low} ${bar.color_mapper.high}`);
+          }
+          await new Promise(requestAnimationFrame);
+        }
+        return [...seen];
+    }""")
+    assert [[float(end) for end in one.split()] for one in seen] == [pytest.approx(run(BOX))]
+    # moved while it plays: it goes on, to the scale of the new area, with the frames it has
+    tab.wait_for_timeout(1500)
+    before, other = len(asked), [0.5, 5.5, 46.5, 51.5]
+    _go(tab, 1, *other)
+    tab.wait_for_timeout(1500)
+    assert tab.get_attribute(play, "aria-pressed") == "true" and len(asked) == before
+    assert _maps(tab)[1]["clim"] == _maps(tab)[2]["clim"] == pytest.approx(run(other))
+    tab.click(play)
+    _settled(tab)
+    # and it is kept once it stops, for the area shown
+    _go(tab, 1, *BOX)
+    tab.wait_for_timeout(500)
+    assert _maps(tab)[1]["clim"] == pytest.approx(run(BOX))
+
+
+def test_the_page_makes_limits_as_the_server_does(page):
+    from oceanval.viewer_plots import colour_limits
+
+    tab, _ = page
+    text = tab.evaluate("() => [...document.scripts].map((one) => one.textContent).join('\\n')")
+    made = re.search(r"  function colourLimits\(.*?\n  }\n", text, re.S).group(0)
+    values = [[-1, 3], [-1.8, 31], [-4.6, 5500], [-3000, 1e-6], [1, 3], [2, 2], [0, 0], [-2, -2], [-5, -1], [0, 4], []]
+    typed = [(None, None), (0.5, None), (None, 2.5), (0.5, 2.5), (10, None), (None, -10)]
+    for ends in values:
+        for low, high in typed:
+            for log in (False, True):
+                (vmin, vmax), diverging = colour_limits(ends, low, high, log)
+                got = tab.evaluate(f"([ends, low, high, log]) => {{ {made} return colourLimits(ends, low, high, log); }}", [ends, low, high, log])
+                assert got == {"low": pytest.approx(vmin), "high": pytest.approx(vmax), "diverging": diverging}, (ends, low, high, log)

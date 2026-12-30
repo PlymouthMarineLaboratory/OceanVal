@@ -20,6 +20,7 @@ import numpy as np
 
 from oceanval import unit_display, viewer_compare, viewer_point
 from oceanval.transects import format_lat, format_lon
+from oceanval.viewer_plots import ends as _ends
 
 
 def _number(text):
@@ -49,6 +50,19 @@ def _title(slot):
     name = str(slot.form.get("name") or "").strip()
     parts = [part for part in str(slot.form.get("simdir") or "").replace("\\", "/").split("/") if part]
     return name or (parts[-1] if parts else f"Simulation {slot.number}")
+
+
+def limits_reply(ends, log, box):
+    """{"ok", "vmin", "vmax", "symmetric"}: the scale of ends (viewer_plots.ends). vmin and vmax are None where the area shown
+    (box) has no value: the page keeps the colours it has."""
+    from oceanval import viewer_plots
+
+    if not ends:
+        if box is not None:
+            return {"ok": True, "vmin": None, "vmax": None, "symmetric": False}
+        return {"ok": False, "error": "Every cell is missing, so there is nothing to show. Check the missing values."}
+    (low, high), symmetric = viewer_plots.colour_limits(ends, log=log and max(ends) > 0)
+    return {"ok": True, "vmin": low, "vmax": high, "symmetric": symmetric}
 
 
 class LinkedSteps:
@@ -97,7 +111,11 @@ class LinkedSteps:
         {"ok": False, "error"}}), "clim", "units" (the first's, and "units_text" as they are written), "notes" (what was converted), and, if two are to be
         subtracted, "difference" (as a map, with "note", how it was worked out)}."""
         sides = self._linked_sides(query)
+        from oceanval import viewer_plots
+
         reply, centre = self._linked_maps(sides, query)
+        if not query.get("cmap"):
+            reply["palettes"] = viewer_plots.palettes()
         try:
             pair = self._linked_pair(sides, query)
             if pair is not None:
@@ -181,23 +199,19 @@ class LinkedSteps:
     @_said
     def viewer_linked_limits(self, query):
         """The range of every map asked for over its steps "first" to "last" (each map's own), in the first's units:
-        {"ok", "vmin", "vmax", "symmetric"}, for an animation to keep."""
-        from oceanval import viewer_plots
-
+        what viewer_app's limits_reply gives, for an animation to keep. "box": the area shown, and the "centre" of each map
+        the longitude it is about."""
+        box = json.loads(query.get("box") or "null")
         sides = self._linked_sides(query)
         units = sides[0][1].about["units"]
         ends = []
         for (_, side), asked in zip(sides, json.loads(query["maps"])):
-            found = side.catalogue.limits(
+            convert = viewer_compare.conversion(units, side.about, side.label)
+            ends += side.catalogue.ends(
                 side.stream, side.names, side.level, side.missing, first=asked.get("first") or 0, last=asked.get("last"),
+                box=box, centre=asked.get("centre"), convert=lambda values, by=convert: values * by.multiplier + by.adder,
             )
-            if found is not None:
-                convert = viewer_compare.conversion(units, side.about, side.label)
-                ends += [value * convert.multiplier + convert.adder for value in found[:2]]
-        if not ends:
-            return {"ok": False, "error": "Every cell is missing, so there is nothing to show. Check the missing values."}
-        (low, high), symmetric = viewer_plots.colour_limits(ends)
-        return {"ok": True, "vmin": low, "vmax": high, "symmetric": symmetric}
+        return limits_reply(ends, query.get("log") == "1", box)
 
     @_said
     def viewer_linked_stats(self, query):
@@ -206,7 +220,7 @@ class LinkedSteps:
         pair = self._linked_pair(self._linked_sides(query), query)
         if pair is None:
             raise ValueError("There is no difference to work them out of.")
-        found = self._differences.get(*pair).statistics(json.loads(query.get("box") or "null"))
+        found = self._differences.statistics(*pair, json.loads(query.get("box") or "null"))
         return {"ok": True, **(found or {"mean": None, "rmsd": None})}
 
     @_said
@@ -228,12 +242,3 @@ class LinkedSteps:
             points = points_of(name)
             values[name] = None if points is None or number is None else points.value_at(int(number), x, y)
         return {"ok": True, "place": f"{format_lon(x, 1)}, {format_lat(y, 1)}", "values": values}
-
-
-def _ends(values):
-    """The least, the greatest and the least positive value of an array (none, if it has none): all that a colour scale
-    is made from (viewer_plots.colour_limits)."""
-    finite = np.asarray(values, dtype="float64")
-    finite = finite[np.isfinite(finite)]
-    positive = finite[finite > 0]
-    return [float(value) for value in (*((finite.min(), finite.max()) if finite.size else ()), *((positive.min(),) if positive.size else ()))]

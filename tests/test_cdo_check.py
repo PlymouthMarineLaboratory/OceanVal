@@ -5,6 +5,7 @@ import os
 import time
 
 import pytest
+from test_app import leftover_dir  # noqa: F401 (autouse)
 
 from oceanval import analysis, cdo_check, prompts
 from oceanval.app import App

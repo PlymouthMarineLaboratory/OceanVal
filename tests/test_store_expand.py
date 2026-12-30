@@ -12,6 +12,7 @@ import json
 import os
 
 import pytest
+from test_app import leftover_dir  # noqa: F401 (autouse)
 from test_data_store import (  # noqa: F401 - the fixtures
     FakeCopernicus,
     FakeErddap,

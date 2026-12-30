@@ -201,17 +201,17 @@ class TestErsemDetection:
         assert not recipes_gui.is_likely_nemo_ersem(variables[:20])
         assert recipes_gui.is_likely_nemo_ersem(variables[:21])
 
-    @pytest.mark.parametrize("has_e3t", [True, False])
-    def test_hosted_page_suggests_the_ersem_thickness(self, browser, has_e3t):
-        available = set(recipes_gui.ERSEM_VARIABLES)
-        if has_e3t:
-            available.add("e3t")
-        else:
-            available.discard("e3t")
+    @pytest.mark.parametrize("thickness, note", [
+        ("e3t", "OceanVal thinks this is NEMO output, with its cell thickness in e3t."),
+        ("", "OceanVal thinks this is NEMO output, but found no cell thickness (e3t) in it."),
+        ("", ""),
+    ])
+    def test_the_thickness_of_nemo_output_is_filled_in(self, browser, thickness, note):
+        """What create_recipes found (oceanval.nemo.look), for the user to check."""
         recipe_page = RecipePage(
             recipe_rows({}, "global"),
-            available,
-            dict(CONTEXT, app={"action": "matchup", "own_vertical": False}),
+            set(recipes_gui.ERSEM_VARIABLES) | {"e3t"},
+            dict(CONTEXT, app={"action": "matchup", "own_vertical": True}, nemo_thickness=thickness, nemo_note=note),
             lambda *chosen: "/out/matchup.py",
         )
         url = recipe_page.start()
@@ -219,9 +219,14 @@ class TestErsemDetection:
             browser_page = browser.new_page()
             browser_page.goto(url)
 
-            assert browser_page.input_value("#s-thickness") == ("e3t" if has_e3t else "")
-            if has_e3t:
-                assert "is-ersem" not in browser_page.locator("#s-thickness").get_attribute("class")
+            box = browser_page.locator("#s-thickness")
+            assert box.input_value() == thickness
+            assert ("is-assumed" in box.get_attribute("class")) is bool(thickness)
+            assert browser_page.locator("#nemo-note").is_visible() is bool(note)
+            assert browser_page.locator("#nemo-note").inner_text().strip() == note
+            # the user's own is not marked as OceanVal's
+            box.fill("z_level")
+            assert "is-assumed" not in box.get_attribute("class")
             # the missing values are asked with the cores, once the matchups
             # are confirmed, where 0 to 0 is assumed (see test_app)
             assert browser_page.locator("#s-missing_from").is_hidden()

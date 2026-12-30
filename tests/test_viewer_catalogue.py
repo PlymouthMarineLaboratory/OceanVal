@@ -546,3 +546,44 @@ def test_a_file_replaced_while_it_is_open_is_opened_afresh(tmp_path):
         with catalogue.open_dataset(path) as new:
             assert float(new["v"][0]) == 2
         assert float(old["v"][0]) == 1
+
+
+def _boxed(path, months, west, east, south, north):
+    """What xarray has of thetao at the cells any of which is in a box (2 degrees wide each)."""
+    import xarray as xr
+
+    with xr.open_dataset(path) as ds:
+        cells = ds["thetao"].isel(time=months, lev=0)
+        lon = (cells.lon + 180) % 360 - 180
+        return cells.where((lon + 1 > west) & (lon - 1 < east) & (cells.lat + 1 > south) & (cells.lat - 1 < north)).values
+
+
+def test_the_ends_of_an_area(tmp_path):
+    from test_viewer_linked import model
+
+    path = os.path.join(model(tmp_path / "one", offset=-5), "model.nc")
+    found = catalogue.scan(str(tmp_path / "one"), 0)
+    wanted = _boxed(path, slice(None), 0.5, 4.5, 50, 55)
+    low, high, positive = found.ends(0, ["thetao"], box=[0.5, 4.5, 50, 55])
+    assert (low, high) == (pytest.approx(np.nanmin(wanted)), pytest.approx(np.nanmax(wanted)))
+    assert positive == pytest.approx(wanted[wanted > 0].min())
+    one = _boxed(path, slice(1, 2), 0.5, 4.5, 50, 55)
+    assert found.ends(0, ["thetao"], box=[0.5, 4.5, 50, 55], first=1, last=1)[:2] == [np.nanmin(one), np.nanmax(one)]
+    # the whole box is the whole map; land, and off the grid, have no values
+    assert found.ends(0, ["thetao"], box=[-20, 10, 40, 60]) == found.ends(0, ["thetao"])
+    assert found.ends(0, ["thetao"], box=[-20, -14, 40, 46]) == [] == found.ends(0, ["thetao"], box=[50, 60, 0, 10])
+    # each slice in other units
+    assert found.ends(0, ["thetao"], box=[0.5, 4.5, 50, 55], convert=lambda values: values + 100)[0] == pytest.approx(low + 100)
+
+
+def test_the_ends_of_an_area_across_the_dateline(tmp_path):
+    """A grid of 0 to 360 on a map about Greenwich, and one about the dateline."""
+    from test_viewer_linked import model
+
+    path = os.path.join(model(tmp_path / "one", lon=(0, 360)), "model.nc")
+    found = catalogue.scan(str(tmp_path / "one"), 0)
+    wanted = _boxed(path, slice(None), -30, 10, 50, 55)
+    assert found.ends(0, ["thetao"], box=[-30, 10, 50, 55], centre=0)[:2] == [np.nanmin(wanted), np.nanmax(wanted)]
+    # 170 to 190 has both the easternmost and the westernmost
+    low, high = found.ends(0, ["thetao"], box=[170, 190, 50, 55], centre=180)[:2]
+    assert (low, high) == (-179, 199)

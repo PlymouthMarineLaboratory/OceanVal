@@ -1293,6 +1293,9 @@
   .spot__value { padding: 2px 22px 8px; color: var(--muted); font-size: 14px; }
   .spot__value strong { display: block; margin-bottom: 8px; color: var(--ink); font: 600 30px/1.2 var(--font-head); letter-spacing: -0.4px; }
   .spot__value p { margin: 0; }
+  .spot__value dl { margin: 0 0 12px; }
+  .spot__value dt { color: var(--ink); overflow-wrap: anywhere; }
+  .spot__value dd { margin: 0 0 10px; color: var(--ink); font: 600 22px/1.25 var(--font-head); letter-spacing: -0.3px; }
   .spot__plot { flex: 1; flex-direction: column; gap: 10px; min-height: 0; padding: 0 22px; }
   .spot__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; min-height: 40px; }
   .spot__what { flex: 1 1 200px; }
@@ -1617,7 +1620,6 @@
   .multi-cell[hidden] { display: none; }
   .analyze-thickness { margin: 16px 0 6px; }
   .analyze-thickness .s-input { max-width: 360px; }
-  .analyze-thickness .s-input.is-assumed { color: var(--amber); font-weight: 600; }
   .analyze-dialog .analyze-msg.is-rows { margin: 10px 0 0; }
   /* the map changes pop-out: six year boxes in a row, so they are narrower, and a second row of choices for each variable */
   #chg-dialog .s-input.is-year { width: 64px; }
@@ -2950,6 +2952,7 @@
     <div id="ao-page-1">
     <p class="sc-analyze-note" id="ao-compare-note" hidden>Everything you choose is worked out for <strong>every</strong> simulation, over the same years, which must be years all of them have, and the cell thickness (a variable in each simulation's output, or a file) is the same in all of them.</p>
     <p class="sc-analyze-note" id="ao-fvcom-note" role="note" hidden></p>
+    <p class="sc-analyze-note group__line" id="ao-nemo-note" role="note" hidden></p>
     <p class="lede" id="ao-select">Select one or more of the analyses</p>
     <div class="choices is-two analyze-options">
       <button type="button" class="choice" id="ao-climatology" aria-haspopup="dialog">
@@ -3692,6 +3695,7 @@
       </table>
       <div class="analyze-thickness" id="clim-thickness-row" hidden>
         <label class="g-row"><span class="g-label is-required"><span data-thickness-q>Is the simulation z-level or is thickness supplied?</span> <span class="own-req">Required</span></span><input class="s-input is-mono" id="clim-thickness" placeholder="e.g. e3t, or z_level" spellcheck="false" autocomplete="oceanval-none" autocapitalize="off"></label>
+        <p class="group__line" data-nemo hidden></p>
         <p class="analyze-msg" id="clim-thickness-msg"></p>
       </div>
       <p class="analyze-dialog__intro" id="clim-sc-thickness" hidden></p>
@@ -3830,6 +3834,7 @@
       <p class="analyze-dialog__intro" id="chg-fvcom-thickness" hidden>For FVCOM output the cell thickness is worked out from its sigma levels (<code>siglev</code>), bathymetry (<code>h</code>) and surface elevation (<code>zeta</code>), at each time.</p>
       <div class="analyze-thickness" id="chg-thickness-row" hidden>
         <label class="g-row"><span class="g-label is-required"><span data-thickness-q>Is the simulation z-level or is thickness supplied?</span> <span class="own-req">Required</span></span><input class="s-input is-mono" id="chg-thickness" placeholder="e.g. e3t, or z_level" spellcheck="false" autocomplete="oceanval-none" autocapitalize="off"></label>
+        <p class="group__line" data-nemo hidden></p>
         <p class="analyze-msg" id="chg-thickness-msg"></p>
       </div>
     </div>
@@ -3852,6 +3857,7 @@
       <p class="analyze-dialog__intro transect-rule">Each transect must run <strong>north–south</strong>, with the same longitude at both ends, or <strong>east–west</strong>, with the same latitude at both ends. The <strong>Surface</strong> and the <strong>Vertical</strong> (a section through the water column) each have a <strong>Climatology</strong>, the mean of each month of the year along the line (at the surface) or the annual mean (in the section), and <strong>Changes</strong>, how it changed over the years as a map of position along the line by year, of the annual means or of their change from the first year (or the first rolling mean), with an optional rolling mean.</p>
       <div class="analyze-thickness" id="trans-thickness-row" hidden>
         <label class="g-row"><span class="g-label is-required"><span data-thickness-q>Is the simulation z-level or is thickness supplied?</span> <span class="own-req">Required</span></span><input class="s-input is-mono" id="trans-thickness" placeholder="e.g. e3t, or z_level" spellcheck="false" autocomplete="oceanval-none" autocapitalize="off"></label>
+        <p class="group__line" data-nemo hidden></p>
         <p class="analyze-msg" id="trans-thickness-msg"></p>
         <p class="analyze-dialog__intro">A vertical section needs to know where each cell is. With <code>z_level</code> the model's levels are the depths. With a thickness, each cell is placed at its depth, from the top of the water column, and the section is put on evenly spaced depths.</p>
       </div>
@@ -4591,6 +4597,8 @@
   };
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   // how a panel's variables, file type, time and colours start
+  // how long after a map last moved its colours follow, in ms
+  const RECOLOUR = 150;
   const freshPick = (speed = "normal") => ({
     names: [], stream: null, step: 0, level: 0, speed, cmap: "", vmin: "", vmax: "", log: false, coast: true, fixed: false, first: "", last: "",
   });
@@ -4612,6 +4620,75 @@
     const form = slot.form || {};
     const folder = String(form.simdir || "").trim().split(/[\\/]/).filter(Boolean).pop();
     return String(form.name || "").trim() || folder || `Simulation ${slot.id}`;
+  }
+
+  // ---- the colours of a map, from the part of it on the screen ----
+  // A map is an image whose values the page has, so its limits can follow a zoom with nothing asked of the server
+  // the bar of a figure's colours, whose mapper is the map's too
+  const colourBar = (model) => [...model.right, ...model.below, ...model.left].find((one) => one.type === "ColorBar");
+
+  // the least, greatest and least positive value of the pixels in a figure's ranges (none: []), or null if it is not an image
+  function valuesShown(model) {
+    const drawn = model.renderers.find((one) => one.glyph && one.glyph.type === "Image");
+    const data = drawn && drawn.data_source.data, image = data && data.image && data.image[0];
+    if (!image || !image.shape) return null;
+    const [rows, columns] = image.shape;
+    // the pixels that any of is shown (a sliver from rounding is not)
+    const span = (range, start, length, count) => {
+      const [from, to] = [range.start, range.end].map((at) => ((at - start) / length) * count).sort((a, b) => a - b);
+      return [Math.max(0, Math.floor(from + 1e-6)), Math.min(count, Math.ceil(to - 1e-6))];
+    };
+    const [left, right] = span(model.x_range, data.x[0], data.dw[0], columns), [bottom, top] = span(model.y_range, data.y[0], data.dh[0], rows);
+    let low = Infinity, high = -Infinity, positive = Infinity;
+    for (let row = bottom; row < top; row++) {
+      for (let at = row * columns + left, end = row * columns + right; at < end; at++) {
+        const value = image[at];
+        if (!(value > -Infinity && value < Infinity)) continue;
+        if (value < low) low = value;
+        if (value > high) high = value;
+        if (value > 0 && value < positive) positive = value;
+      }
+    }
+    return low > high ? [] : positive < Infinity ? [low, high, positive] : [low, high];
+  }
+
+  // viewer_plots.colour_limits, of finite values (change both): {low, high, diverging: whether they are symmetric about 0}
+  function colourLimits(values, vmin = null, vmax = null, log = false) {
+    const used = log ? values.filter((value) => value > 0) : values;
+    const low = used.length ? Math.min(...used) : 0, high = used.length ? Math.max(...used) : 1;
+    if (vmin !== null && vmax !== null) return { low: vmin, high: vmax, diverging: false };
+    if (vmin !== null) return { low: vmin, high: Math.max(high, vmin), diverging: false };
+    if (vmax !== null) return { low: Math.min(low, vmax), high: vmax, diverging: false };
+    if (low < 0 && high > 0 && !log && Math.min(-low, high) >= 0.01 * Math.max(-low, high)) {
+      const top = Math.max(-low, high);
+      return { low: -top, high: top, diverging: true };
+    }
+    if (low === high) {
+      const [below, above] = low === 0 ? [-0.5, 0.5] : low > 0 ? [low * 0.99, high * 1.01] : [low * 1.01, high * 0.99];
+      return { low: below, high: above, diverging: false };
+    }
+    return { low, high, diverging: false };
+  }
+
+  // The scale of maps that share one: of the values they show, or those of an animation (kept: [least, greatest]), but for the
+  // limits typed ("": none). Where nothing is shown it stays the last one. null: as the server made it
+  function scaleShown(models, { log, vmin, vmax, kept, last }) {
+    let values = kept;
+    if (!values) {
+      const found = models.map(valuesShown);
+      if (found.includes(null)) return null;
+      values = found.flat();
+    }
+    const logged = log && models.some((model) => colourBar(model).color_mapper.type === "LogColorMapper");
+    if (!(logged ? values.some((value) => value > 0) : values.length)) return last;
+    return colourLimits(values, ...[vmin, vmax].map((text) => (text === "" ? null : Number(text))), logged);
+  }
+
+  // palettes: the two that are used where no colour map is picked (else null)
+  function paintMap(model, scale, palettes) {
+    const bar = colourBar(model);
+    if (!scale || !bar) return;
+    bar.color_mapper.setv({ low: scale.low, high: scale.high, ...(palettes ? { palette: palettes[scale.diverging ? "diverging" : "sequential"] } : {}) });
   }
 
   // The maps of one box of the page: two figures, stacked, so that a new one is drawn out of sight and then shown (see
@@ -4699,6 +4776,14 @@
       }
     }
 
+    // fitted again after its colours have changed, as the numbers beside them can be wider or narrower
+    async refit(key = this.front, view = this.view) {
+      if (!view) return;
+      if (view.invalidate_layout) view.invalidate_layout();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await this.fitAndSettle(key, view);
+    }
+
     disposeFigures() {
       this.release("plot");
       this.release("plot-b");
@@ -4714,8 +4799,8 @@
       return Boolean(box && box.isConnected && document.getElementById(this.figIds[key]) === box);
     }
 
-    // a map that has come (the reply of api/viewer/plot)
-    async draw(reply) {
+    // a map that has come (the reply of api/viewer/plot). before(model), if given, is waited for before it is shown
+    async draw(reply, before = null) {
       const item = reply.item;
       if (!(await ensureBokeh())) {
         this.$("plot").replaceChildren(el("p", { class: "vw-error", text: "Bokeh could not be loaded, so nothing can be drawn." }));
@@ -4762,6 +4847,11 @@
       }
       // a linked map is where the others are, whatever it was
       if (next && next.model && this.group) this.group.place(next.model);
+      if (next && next.model && before) {
+        await before(next.model);
+        await this.refit(back, next);
+        if (!this.drawable(back)) return;
+      }
       if (next && next.model && next.model.on_event) this.wireMap(next.model, reply, key);
       this.figures[back] = views;
       this.$(back).classList.remove("is-back");
@@ -4798,8 +4888,12 @@
       this.timesNumber = null;
       this.pick = freshPick();
       this.lastClim = null;
-      // the colour scale an animation keeps: {key, vmin, vmax, cmap}, for the variables and level it was made for
+      // the colour scale an animation keeps: {key, area, values (its ends, or null where nothing is shown)}, for the variables
+      // and level, and the area shown, it was made for; the one last painted ({key, scale}), and the two palettes to choose from
       this.scale = null;
+      this.painted = null;
+      this.palettes = null;
+      this.scaleAsked = null;
       this.listActive = -1;
       this.lastWarning = null;
       this.playing = false;
@@ -5208,7 +5302,7 @@
       this.renderYears();
       if (linked.lead) linked.lead.requestPlot(0);
       this.toastUnreadable();
-      if (spot.panel === this) askSpotAgain();
+      if (spot.panel === this || (linked.on && spot.panel === linked)) askSpotAgain();
     }
 
     matching() {
@@ -5367,6 +5461,9 @@
       if (now) {
         const stream = this.streamOf(now.stream);
         if (now.mesh) info.push(["FVCOM mesh", now.mesh === "node" ? "values on the nodes" : "values on the elements (triangles)"]);
+        if (stream.nemo) info.push(["Model", "NEMO"]);
+        // (null: it has no levels)
+        if (now.thickness !== null) info.push(["Cell thickness", now.thickness || "not found: its depths are nominal", Boolean(now.thickness)]);
         if (stream.pending > 0) info.push(["Time resolution", "being read"]);
       }
       this.$("info").replaceChildren(...info.filter(([, value]) => value).flatMap(([key, value, mono]) => [
@@ -5675,24 +5772,80 @@
     // the years chosen are part of what the scale is for
     scaleKey() {
       const span = this.pick.stream === null ? null : this.windowOf(this.streamOf(this.pick.stream));
-      return JSON.stringify([this.pick.names, this.pick.stream, this.pick.level, span && span.lo, span && span.hi]);
+      return JSON.stringify([this.pick.names, this.pick.stream, this.pick.level, span && span.lo, span && span.hi, this.pick.log]);
     }
 
-    // the range of the variable over the whole run, once for the variables and level shown
-    async ensureScale(run) {
-      if (this.scale && this.scale.key === this.scaleKey()) return true;
-      if (this.limit("vmin") !== "" && this.limit("vmax") !== "") return true;
-      const key = this.scaleKey();
+    // the part of the map on the screen, as JSON of west, east, south, north ("": all of it)
+    area() {
+      if (linked.lead === this) return linked.area();
+      const view = this.drawn === this.mapKey() ? this.view : null;
+      return view && view.model ? JSON.stringify([view.model.x_range, view.model.y_range].flatMap((range) => [Math.min(range.start, range.end), Math.max(range.start, range.end)])) : "";
+    }
+
+    async askScale() {
+      const key = this.scaleKey(), area = this.area();
       const span = this.windowOf(this.streamOf(this.pick.stream));
-      this.$("play-status").textContent = "Preparing the animation…";
-      const reply = linked.lead === this ? await askServer("api/viewer/linked/limits", linked.limitsParams()) : await askServer("api/viewer/limits", {
+      const asked = { box: area, log: this.pick.log ? "1" : "" };
+      const reply = linked.lead === this ? await askServer("api/viewer/linked/limits", { ...linked.limitsParams(), ...asked }) : await askServer("api/viewer/limits", {
         stream: String(this.pick.stream), vars: JSON.stringify(this.pick.names), level: String(this.pick.level),
-        first: String(span.lo), last: String(span.hi), viewer: String(this.number),
+        first: String(span.lo), last: String(span.hi), viewer: String(this.number), ...asked,
       });
+      return { reply, scale: { key, area, values: reply.ok && reply.vmin !== null ? [reply.vmin, reply.vmax] : null } };
+    }
+
+    // the range of the variable over the whole run in the area shown, once for the variables and level shown
+    async ensureScale(run) {
+      if (this.scale && this.scale.key === this.scaleKey()) { this.renewScale(); return true; }
+      if (this.limit("vmin") !== "" && this.limit("vmax") !== "") return true;
+      this.$("play-status").textContent = "Preparing the animation…";
+      const { reply, scale } = await this.askScale();
       if (run !== this.playRun) return false;
       if (!reply.ok) { this.showPlotError(reply.error); this.stopPlay(); return false; }
-      this.scale = { key, vmin: String(reply.vmin), vmax: String(reply.vmax), cmap: reply.symmetric ? "RdBu_r" : "" };
+      this.scale = scale;
       return true;
+    }
+
+    // the scale kept is of another area: a new one is worked out while the maps go on in the old one's colours
+    async renewScale() {
+      const old = this.scale;
+      if (!old || old.key !== this.scaleKey() || old.area === this.area() || this.scaleAsked) return;
+      const asked = this.scaleAsked = {};
+      let got;
+      try { got = await this.askScale(); } finally { if (this.scaleAsked === asked) this.scaleAsked = null; }
+      // (another variable, or Automatic, was chosen meanwhile)
+      if (this.scale !== old || !got.reply.ok) return;
+      this.scale = got.scale;
+      this.recolour();
+    }
+
+    // what decides the colours of the maps, beside the values they show (see scaleShown)
+    colouring() {
+      const key = this.scaleKey(), kept = this.scale && this.scale.key === key ? this.scale : null;
+      return {
+        log: this.pick.log, vmin: this.limit("vmin"), vmax: this.limit("vmax"), kept: kept && kept.values,
+        last: this.painted && this.painted.key === key ? this.painted.scale : null,
+      };
+    }
+
+    // figures put on one scale: that of the area they show
+    paint(models) {
+      const scale = scaleShown(models, this.colouring());
+      if (!scale) return;
+      this.painted = { key: this.scaleKey(), scale };
+      for (const model of models) paintMap(model, scale, this.palettes);
+    }
+
+    // the map on the screen has moved: its colours follow
+    async recolour() {
+      if (linked.lead === this) { linked.recolour(); return; }
+      if (linked.on || !this.view || !this.inStream() || this.drawn !== this.mapKey()) return;
+      this.renewScale();
+      this.paint([this.view.model]);
+      await this.refit();
+    }
+
+    drawAlone(reply) {
+      return this.draw(reply, (model) => { this.palettes = reply.palettes || null; this.paint([model]); });
     }
 
     setPlaying(on) {
@@ -5770,7 +5923,7 @@
       this.lastClim = reply.clim || null;
       this.pick.step = step;
       if (linked.lead === this) await linked.draw(reply);
-      else await this.draw(reply);
+      else await this.drawAlone(reply);
       this.updateTime(now);
     }
 
@@ -5780,14 +5933,11 @@
       return this.pick.fixed ? this.pick[name] : "";
     }
 
-    // what is asked for: the colour scale of an animation stands in for an automatic one
+    // what is asked for (the colours of an automatic scale are the page's to set: see paint)
     plotParams() {
-      const kept = this.scale && this.scale.key === this.scaleKey() ? this.scale : null;
       return {
         stream: String(this.pick.stream), vars: JSON.stringify(this.pick.names), step: String(this.pick.step), level: String(this.pick.level),
-        cmap: this.pick.cmap || (kept ? kept.cmap : ""),
-        vmin: this.limit("vmin") !== "" ? this.limit("vmin") : (kept ? kept.vmin : ""),
-        vmax: this.limit("vmax") !== "" ? this.limit("vmax") : (kept ? kept.vmax : ""),
+        cmap: this.pick.cmap, vmin: this.limit("vmin"), vmax: this.limit("vmax"),
         log: this.pick.log ? "1" : "", coast: this.pick.coast ? "1" : "",
       };
     }
@@ -5842,7 +5992,7 @@
         this.tellWarning(reply.warning);
         if (linked.lead === this) await linked.draw(reply);
         else {
-          await this.draw(reply);
+          await this.drawAlone(reply);
           if (number === this.plotNumber) this.$("plot-empty").hidden = true;
         }
         if (number !== this.plotNumber) return;
@@ -5858,6 +6008,13 @@
     // (not the whole reply, which has the map in it, for as long as the figure is there)
     wireMap(model, { params, when, drawn, centre }, key) {
       model.on_event("tap", (event) => this.clicked(model, event.x, event.y, { params, when, drawn, centre }, key));
+      const moved = () => {
+        if (linked.on || !this.view || this.view.model !== model) return;
+        clearTimeout(this.colourTimer);
+        this.colourTimer = setTimeout(() => this.recolour(), RECOLOUR);
+      };
+      model.x_range.change.connect(moved);
+      model.y_range.change.connect(moved);
       this.showMark(model, key);
     }
 
@@ -5890,6 +6047,7 @@
     // The map clicked, where on it, and what it is of (from its reply, and its key: see draw). What there is to plot there is
     // asked of the server, and the pop-out opened with it.
     async clicked(model, x, y, { params, when, drawn, centre }, key) {
+      if (linked.on) { linked.clicked(model, x, y, this); return; }
       const inside = (at, range) => at >= Math.min(range.start, range.end) && at <= Math.max(range.start, range.end);
       if (!this.catalogue || spot.panel || !inside(x, model.x_range) || !inside(y, model.y_range)) return;
       this.stopPlay();
@@ -5920,7 +6078,7 @@
 
     // the pop-out goes with what it is of
     leaveSpot() {
-      if (spot.panel === this) closeSpot();
+      if (spot.panel === this || (linked.on && spot.panel === linked)) closeSpot();
     }
   }
 
@@ -5946,6 +6104,8 @@
 
     boxes() { return []; }
     placeBar() {}
+    // the maps have been moved
+    moved() {}
     // whether the other maps have a cross where the pointer is on one
     get crossed() { return true; }
     // what the server is told, beside the place, of whose values these are
@@ -5992,6 +6152,7 @@
           this.range = { x: [model.x_range.start, model.x_range.end], y: [model.y_range.start, model.y_range.end] };
           for (const box of this.boxes()) if (box.view && box.view.model !== model) this.place(box.view.model);
           this.askStats(300);
+          this.moved();
         });
       };
       model.x_range.change.connect(moved);
@@ -6065,6 +6226,26 @@
     const [, year, month] = /^(-?\d+)-(\d+)/.exec(text) || [];
     return year !== undefined && /monthly$/.test(resolution) ? `${MONTHS_IN_FULL[Number(month) - 1]} ${Number(year)}` : text.replace(/ 00:00(:00)?$/, "");
   };
+  // what is known of the times of a file type as a whole: whether they are months of no year ("months"), of one year that a
+  // month is in once at most ("single"), or several ("several"), its years, its months of the year, and the day of the year of each time (all
+  // years as long as a leap year). null: its steps are neither dates nor months, or a year is one step
+  const DAYS_BEFORE = [0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335];
+  const yearly = (stream) => {
+    if (stream._yearly !== undefined) return stream._yearly;
+    const kept = (found) => { stream._yearly = found; return found; };
+    if (stream.months) return kept({ kind: "months", years: new Set(), months: stream.months, days: stream.months.map((month) => DAYS_BEFORE[month - 1] + 16) });
+    if (!stream.has_times || !stream.times.length || /^annual$|yearly$/.test(stream.resolution)) return kept(null);
+    const parts = stream.times.map((text) => /^(-?\d+)-(\d+)-(\d+)[ T]?(\d+)?:?(\d+)?/.exec(text).slice(1).map((part) => Number(part || 0)));
+    const at = ([year, month]) => 12 * year + month - 1;
+    return kept({
+      kind: at(parts[parts.length - 1]) - at(parts[0]) < 12 ? "single" : "several", years: new Set(parts.map(([year]) => year)), months: parts.map(([, month]) => month),
+      days: parts.map(([, month, day, hour, minute]) => DAYS_BEFORE[month - 1] + Math.min(day, month === 2 ? 29 : 31) + hour / 24 + minute / 1440),
+    });
+  };
+  // whether one of two (as yearly has them) is matched with the other by the month: it is of a single year, or of none, and no
+  // year, but a month, is in both
+  const goesByMonth = (one, other) => Boolean(one && other) && one.kind !== "several" && other.kind !== "months"
+    && ![...one.years].some((year) => other.years.has(year)) && one.months.some((month) => other.months.includes(month));
   // a depth's units in metres
   const metresIn = (units) => (/^(cm|centim)/i.test(units || "") ? 0.01 : /^(km|kilom)/i.test(units || "") ? 1000 : 1);
   const written = (value) => (value === null || value === undefined ? "no value" : String(+value.toPrecision(3)).replace("-", "−"));
@@ -6082,11 +6263,21 @@
       this.said = new Map();
       this.share = 0.5;
       this.limit = "";
-      this.keptLimit = "";
+      // the largest difference in the area shown, which an animation keeps, and the longitude each map is about, by number
+      this.keptLimit = null;
+      this.centres = {};
       this.diff = new MapFigures($("vw-diff"), "vw-diff");
       this.diff.linkedMap = true;
       this.diff.mapKey = () => "difference";
-      this.diff.wireMap = (model) => this.follow(model);
+      this.diff.wireMap = (model) => {
+        this.follow(model);
+        model.on_event("tap", (event) => this.clicked(model, event.x, event.y, null));
+        this.showMark(model);
+      };
+      // a click on any of the maps, the ring on the difference, and the limits of the pop-out's colours (see clicked)
+      this.clickNumber = 0;
+      this.mark = null;
+      this.spotScales = new Map();
       this.wire();
     }
 
@@ -6161,6 +6352,7 @@
 
     // everything a panel lent goes back to it
     giveBack() {
+      this.leaveSpot();
       for (const panel of panels.values()) {
         panel.linkedMap = false;
         panel.root.classList.remove("is-aside", "is-swiped");
@@ -6275,18 +6467,90 @@
     // The file type, variables, step and level of a panel that go with the lead's at one of its steps, or in words why there
     // is none (problem). exact: whether they are at one time resolution, without which there is no difference
     match(panel, step) {
-      const lead = this.lead, now = lead.inStream(), stream = lead.streamOf(now.stream), name = this.title(panel);
-      if (panel === lead) return { stream: now.stream, vars: lead.pick.names, step, level: lead.pick.level, exact: true };
+      const lead = this.lead, now = lead.inStream(), found = this.goes(panel);
+      if (found.problem) return found;
+      if (panel === lead) return { ...found, step, exact: true };
+      const entry = panel.catalogue.variables[found.vars[0]].streams.find((one) => one.stream === found.stream);
+      const time = (this.byMonth(panel) ? this.stepInYear : this.stepOf).call(this, lead.streamOf(now.stream), step, now, panel.streamOf(found.stream), entry, this.title(panel));
+      return time.problem ? time : { ...found, step: time.step, exact: time.exact };
+    }
+
+    // Whether a panel goes with the lead by the month, whatever the year, and what is said of it (else null): it has one year,
+    // or months and no years, and no year is in both. ofMaps: with what it means for a map of one time
+    byMonth(panel, ofMaps = true) {
+      const lead = this.lead, now = lead.inStream(), found = panel === lead || !now ? { problem: true } : this.goes(panel);
+      if (found.problem || !now.time) return null;
+      const entry = panel.catalogue.variables[found.vars[0]].streams.find((one) => one.stream === found.stream);
+      const of = lead.streamOf(now.stream), stream = panel.streamOf(found.stream);
+      if (!entry.time || of.pending > 0 || stream.pending > 0) return null;
+      const one = yearly(stream), other = yearly(of);
+      if (!goesByMonth(one, other)) return null;
+      const name = this.title(panel), leading = this.title(lead), alone = new Set(one.months).size === 1, month = MONTHS_IN_FULL[one.months[0] - 1];
+      // a single year in words: 1995, year 1 (of a climatology), or July 1995 to June 1996
+      const inWords = (year) => (year < 1000 ? `year ${year}` : String(year)), ends = ({ years }, { times }) => (years.size === 1 ? inWords([...years][0]) : [times[0], times[times.length - 1]].map((time) => timeInWords(time, "monthly")).join(" to "));
+      const own = one.kind === "months" ? (alone ? `has only ${month}, of no year` : "has months but no years")
+        : alone ? `has only ${timeInWords(stream.times[0], "monthly")}` : `has one year only (${ends(one, stream)})`;
+      const several = other.kind === "several";
+      const said = [`${name} ${own}, so ${alone ? `it is matched with ${several ? `every ${month}` : month} of ${leading}` : `${one.kind === "months" ? "they" : "its months"} are matched with ${several ? `every year of ${leading}` : `those of ${leading} (${ends(other, of)})`}`}.`];
+      // (one time alone is a month's)
+      const monthly = ({ resolution }) => !resolution || /monthly$/.test(resolution);
+      if (!monthly(of) && monthly(stream) && (stream.resolution || one.kind === "months")) said.push(`${leading} is ${of.resolution}, so each of its times is beside a whole month of ${name}.`);
+      if (monthly(of) && !monthly(stream)) said.push(`${name} is ${stream.resolution}, so its map is of the time nearest that of ${leading}.`);
+      return ofMaps ? said.join(" ") : said[0];
+    }
+
+    // The step of a panel that goes by the month: the one in the same month if either has one for a month, and nearest in the year if not
+    stepInYear(stream, step, now, other, entry, name) {
+      const own = yearly(other), { months, days } = yearly(stream), month = months[step], day = days[step];
+      const longest = Math.max(...[stream, other].map((one) => { const all = yearly(one).days; return all.length > 1 ? (daysOf(one.last) - daysOf(one.first)) / (all.length - 1) : 0; }));
+      const fine = [stream, other].every(({ resolution }) => resolution && !/monthly$/.test(resolution));
+      let at = -1, least = Infinity;
+      own.days.forEach((one, index) => {
+        const apart = Math.min(Math.abs(one - day), 366 - Math.abs(one - day)), same = own.months[index] === month;
+        // (29 February is beside the 28th, and a 31st beside the 30th of a calendar without it)
+        if (apart < least && (fine ? apart <= 0.51 * longest + 1e-6 || (same && apart <= 1) : same)) { at = index; least = apart; }
+      });
+      const text = MONTHS_IN_FULL[month - 1];
+      return at < 0 ? { problem: `${name} has no output for ${fine && own.months.includes(month) ? `${Number(/^-?\d+-\d+-(\d+)/.exec(stream.times[step])[1])} ${text}` : text}.` } : { step: at, exact: true };
+    }
+
+    // The simulation with several years steers the time: it takes over from a lead that would only go with it by the month
+    handOver() {
+      const lead = this.lead, now = lead.inStream(), rank = { months: 0, single: 1, several: 2 };
+      if (!now || !now.time || lead.playing || lead.streamOf(now.stream).pending > 0) return false;
+      const own = yearly(lead.streamOf(now.stream));
+      let best = null;
+      for (const panel of this.shown()) {
+        const goes = panel === lead ? { problem: true } : this.goes(panel);
+        if (goes.problem || panel.streamOf(goes.stream).pending > 0) continue;
+        const theirs = yearly(panel.streamOf(goes.stream));
+        if (goesByMonth(own, theirs) && rank[theirs.kind] > rank[(best ? best.theirs : own).kind]) best = { panel, goes, theirs };
+      }
+      if (!best) return false;
+      const { panel, goes, theirs } = best, { names, stream, step, level } = lead.pick, month = own.months[step];
+      // what goes with what is as it was, the other way about
+      const say = (what, value) => this.said.set(`${lead.number}|${lead.shown}|${what}`, value);
+      if (names.length === 1 && names[0] !== goes.vars[0]) say(goes.vars[0], names[0]);
+      say(`type ${names.join("+")}`, stream);
+      this.lend(panel, { ...goes, step: Math.max(0, theirs.months.indexOf(month)) });
+      Object.assign(panel.pick, { first: "", last: "" });
+      this.giveBack();
+      this.take(panel);
+      this.sync();
+      return true;
+    }
+
+    // the same whatever the step: the file type, variables and level
+    goes(panel) {
+      const lead = this.lead, now = lead.inStream(), name = this.title(panel);
+      if (panel === lead) return { stream: now.stream, vars: lead.pick.names, level: lead.pick.level };
       const wanted = lead.pick.names, has = (one) => one in panel.catalogue.variables;
       const found = this.asks(panel);
       if (!found.names) return { problem: wanted.length > 1 ? `${name} does not have all of ${wanted.join(", ")}.` : `Say on the left which variable of ${name} is ${wanted[0]}.` };
       if (!found.names.every(has) || found.stream === null) return { problem: `Say on the left which file type of ${name} to use.` };
-      const other = panel.streamOf(found.stream), entry = panel.catalogue.variables[found.names[0]].streams.find((one) => one.stream === found.stream);
-      const time = this.stepOf(stream, step, now, other, entry, name);
-      if (time.problem) return time;
+      const entry = panel.catalogue.variables[found.names[0]].streams.find((one) => one.stream === found.stream);
       const level = this.levelOf(now, lead.pick.level, entry, name);
-      if (level.problem) return level;
-      return { stream: found.stream, vars: found.names, step: time.step, level: level.level, exact: time.exact };
+      return level.problem ? level : { stream: found.stream, vars: found.names, level: level.level };
     }
 
     // the variables and file type of a panel that are the lead's, as far as they can be told, and what must be asked
@@ -6415,7 +6679,7 @@
     }
 
     paramsFor(step) {
-      const maps = this.maps(step), limit = this.limit || (this.lead.playing ? this.keptLimit : "");
+      const maps = this.maps(step), limit = this.limit;
       return {
         ...this.lead.plotParams(), step: String(step), maps: this.asked(maps),
         difference: this.view === "difference" && !this.unlike(maps) ? JSON.stringify(this.pair) : "",
@@ -6432,13 +6696,94 @@
       const maps = [];
       for (const panel of new Set([lead, ...this.shown()])) {
         const first = reach(panel, span.lo, 1, span.hi), last = first && reach(panel, span.hi, -1, span.lo);
-        if (first) maps.push({ viewer: panel.number, label: this.title(panel), stream: first.stream, vars: first.vars, level: first.level, first: Math.min(first.step, last.step), last: Math.max(first.step, last.step) });
+        // (one that goes by the month has any of its steps between them)
+        if (first && this.byMonth(panel)) { first.step = 0; last.step = panel.streamOf(first.stream).steps - 1; }
+        if (first) maps.push({ viewer: panel.number, label: this.title(panel), stream: first.stream, vars: first.vars, level: first.level, first: Math.min(first.step, last.step), last: Math.max(first.step, last.step), centre: this.centres[panel.number] ?? null });
       }
       return { maps: JSON.stringify(maps) };
     }
 
+    // ---- a click on any of the maps: the plots of every simulation shown (see oceanval.viewer_linked_point) ----
+    // panel: the one whose map was clicked (null: the difference). The pop-out is of the lead's times
+    async clicked(model, x, y, panel) {
+      const inside = (at, range) => at >= Math.min(range.start, range.end) && at <= Math.max(range.start, range.end);
+      if (!this.reply || spot.panel || !inside(x, model.x_range) || !inside(y, model.y_range)) return;
+      const lead = this.lead, { stream, names, level, cmap, log } = lead.pick, reply = this.reply;
+      lead.stopPlay();
+      const { step } = lead.pick, asked = {
+        stream: String(stream), vars: JSON.stringify(names), step, when: lead.streamOf(stream).times[step] || "", level, x, y,
+        of: panel ? panel.number : "", cmap, log: log ? "1" : "",
+      };
+      const number = ++this.clickNumber, late = setTimeout(() => this.busy(true), 200);
+      const found = await askServer(this.pointPath, { ...asked, ...this.spotAsked(step, true).params });
+      clearTimeout(late);
+      if (number !== this.clickNumber) return;
+      if (this.reply === reply) this.busy(false);
+      if (!this.on || this.lead !== lead) return;
+      if (!found.ok || !found.found) { toast(found.ok ? found.text : found.error); return; }
+      for (const one of this.shown()) {
+        const mark = found.mark[one.number];
+        one.mark = mark && this.reply && one.number in this.reply.drawn ? { key: one.mapKey(), x: mark[0], y: mark[1] } : null;
+        if (one.view) one.showMark(one.view.model, one.mapKey());
+      }
+      this.clearMark(found.mark[this.pair[0]] || Object.values(found.mark)[0], false);
+      // (those whose times are still being read are not among them yet)
+      found.pending = found.pending || this.stillReading();
+      openSpot(this, { ...asked, level: found.level, ref: found.ref }, found);
+    }
+
+    // the ring on the difference, and unless all is false on every map: at mark, or none
+    clearMark(mark = null, all = true) {
+      this.mark = mark;
+      if (this.diff.view) this.showMark(this.diff.view.model);
+      if (all) for (const panel of this.loaded()) panel.clearMark();
+    }
+
+    showMark(model) {
+      const source = model.document && model.document.get_model_by_name("vw-mark");
+      if (source) source.data = { x: this.mark ? [this.mark[0]] : [], y: this.mark ? [this.mark[1]] : [] };
+    }
+
+    leaveSpot() {
+      this.clickNumber += 1;
+      if (spot.panel === this) closeSpot();
+    }
+
+    // what the pop-out asks of the maps clicked (see openSpot): its times are the lead's
+    get pointPath() { return "api/viewer/linked/point"; }
+    get pick() { return this.lead.pick; }
+    streamOf(id) { return this.lead.streamOf(id); }
+    windowOf(stream) { return this.lead.windowOf(stream); }
+    stillReading() { return this.shown().some((panel) => panel.catalogue.streams.some((stream) => stream.pending > 0)); }
+
+    // What the pop-out asks of each simulation at a step of the lead's, for the server, and what stops one of them being
+    // there, in words. every: for a plot of every time, which has one with no output at that step too, at a step of its own
+    spotAsked(step, every) {
+      const lead = this.lead, of = lead.streamOf(lead.pick.stream), all = this.loaded(), shown = this.shown();
+      const span = lead.windowOf(of), cut = span.lo > 0 || span.hi < of.steps - 1, years = lead.yearsAsked();
+      const { drawn, centres } = this.reply || { drawn: {}, centres: {} }, asked = [], problems = [];
+      for (const panel of new Set([lead, ...shown])) {
+        const goes = this.goes(panel), map = this.match(panel, step), stream = goes.problem ? null : panel.streamOf(goes.stream);
+        // (the steps of the years chosen, once its times are read)
+        const byMonth = this.byMonth(panel), own = !byMonth && stream && cut && stream.has_times && !(stream.pending > 0) ? panel.stepsIn(stream, years.first, years.last) : null;
+        const problem = goes.problem || (every ? own && own.lo > own.hi && `${this.title(panel)} has no output in the years chosen.` : map.problem);
+        if (problem) { if (shown.includes(panel)) problems.push(problem); continue; }
+        const at = map.problem ? (own ? own.lo : 0) : map.step;
+        asked.push({
+          viewer: panel.number, label: this.title(panel), stream: goes.stream, vars: goes.vars, level: goes.level, step: at,
+          when: stream.times[at] || "", first: own ? own.lo : "", last: own ? own.hi : "", absent: Boolean(map.problem),
+          drawn: map.problem ? null : drawn[panel.number], centre: centres[panel.number] ?? Object.values(centres)[0] ?? null,
+          colour: all.indexOf(panel), aside: !shown.includes(panel), by_month: byMonth ? this.byMonth(panel, !every) : "",
+        });
+      }
+      const pair = shown.length === 2 ? JSON.stringify(shown.map((panel) => panel.number)) : "";
+      return { params: { maps: JSON.stringify(asked), difference: pair }, problems };
+    }
+
     // whether there is anything to ask for: the lead has a variable, in a file type
     ready() {
+      // (the one that took over has asked)
+      if (this.handOver()) return false;
       this.renderAsks();
       if (this.lead.inStream()) return true;
       this.clear();
@@ -6475,11 +6820,11 @@
 
     // every map of a reply, put where the others are
     async draw(reply) {
-      const maps = this.maps(this.lead.pick.step);
+      const maps = this.maps(this.lead.pick.step), lead = this.lead;
       this.reply = null;
       const items = Object.values(reply.maps).filter((map) => map.ok && map.item.axes === "lonlat").map((map) => map.item);
       this.settleExtent(items);
-      const drawn = {}, jobs = [];
+      const drawn = {}, centres = {}, jobs = [];
       for (const panel of this.shown()) {
         const map = maps.get(panel), got = reply.maps[panel.number];
         if (map.problem || !got || !got.ok) {
@@ -6491,27 +6836,83 @@
         panel.$("at").textContent = this.atText(panel, map);
         got.params = { stream: String(map.stream), vars: JSON.stringify(map.vars), step: String(map.step), level: String(map.level) };
         drawn[panel.number] = got.drawn;
-        jobs.push(panel.draw(got).then(() => { panel.$("plot-empty").hidden = true; }));
+        centres[panel.number] = got.centre;
+        jobs.push([panel, got]);
       }
+      this.centres = centres;
       if (this.view === "difference") {
         const why = this.unlike(maps), got = reply.difference;
         if (why || !got || !got.ok) this.say(this.diff, why || (got ? got.error : ""));
         else {
-          this.keptLimit = String(got.clim[1]);
-          $("vw-diff-limit").placeholder = `Largest (${+got.clim[1].toPrecision(3)})`;
           drawn.difference = got.drawn;
-          jobs.push(this.diff.draw(got).then(() => { this.diff.$("plot-empty").hidden = true; }));
+          jobs.push([this.diff, got]);
         }
       }
-      await Promise.all(jobs);
+      // the scale is of what they all show, so each waits, drawn but not on show, for the others
+      const models = new Map();
+      let painted;
+      const all = new Promise((resolve) => { painted = resolve; });
+      const arrived = (box, model) => {
+        models.set(box, model);
+        if (models.size === jobs.length) {
+          lead.palettes = reply.palettes || null;
+          try { if (this.on && this.lead === lead) this.paint(models, !lead.playing); } finally { painted(); }
+        }
+        return all;
+      };
+      await Promise.all(jobs.map(async ([box, got]) => {
+        // (one that was not drawn, as its box has gone, is not waited for)
+        try { await box.draw(got, (model) => arrived(box, model)); } finally { if (!models.has(box)) arrived(box, null); }
+        box.$("plot-empty").hidden = true;
+      }));
       if (!this.on) return;
-      this.reply = { ...reply, maps: null, drawn, asked: this.asked(maps), hasDifference: "difference" in drawn, note: reply.difference && reply.difference.note };
+      this.reply = { ...reply, maps: null, drawn, centres, asked: this.asked(maps), hasDifference: "difference" in drawn, note: reply.difference && reply.difference.note };
       for (const box of this.boxes()) if (box.view) this.follow(box.view.model);
-      const notes = [...reply.notes, this.reply.note].filter(Boolean);
+      const notes = [...this.shown().map((panel) => this.byMonth(panel)), ...reply.notes, this.reply.note].filter(Boolean);
       $("vw-read-notes").textContent = notes.join(" ");
       $("vw-read-notes").hidden = !notes.length;
       this.placeBar();
       this.askStats(this.lead.playing ? 400 : 0);
+    }
+
+    // where the maps are, as ViewerPanel.area
+    area() {
+      const at = this.extent && (this.range || this.extent);
+      return at ? JSON.stringify([Math.min(...at.x), Math.max(...at.x), Math.min(...at.y), Math.max(...at.y)]) : "";
+    }
+
+    // The figures of boxes (a Map) coloured by what they show: the simulations' on one scale, and the difference about 0.
+    // again: the largest difference is worked out again, not the one an animation keeps
+    paint(models, again) {
+      const maps = [...models].filter(([box, model]) => model && box !== this.diff).map(([, model]) => model);
+      if (maps.length) this.lead.paint(maps);
+      const model = models.get(this.diff);
+      if (!model || this.limit) return;
+      const key = JSON.stringify([this.lead.scaleKey(), this.pair]), made = colourBar(model).color_mapper.high;
+      if (this.keptLimit && this.keptLimit.key !== key) this.keptLimit = null;
+      if (again || !this.keptLimit) {
+        const values = valuesShown(model);
+        if (!values) this.keptLimit = { key, top: made };
+        else if (values.length) this.keptLimit = { key, top: Math.max(...values.map(Math.abs)) || 1 };
+      }
+      const { top } = this.keptLimit || { top: made };
+      paintMap(model, { low: -top, high: top }, null);
+      $("vw-diff-limit").placeholder = `Largest (${+top.toPrecision(3)})`;
+    }
+
+    moved() {
+      clearTimeout(this.colourTimer);
+      this.colourTimer = setTimeout(() => this.recolour(), RECOLOUR);
+    }
+
+    // the maps on the screen have moved: their colours follow (those being drawn are coloured as they come)
+    async recolour() {
+      if (!this.on || !this.lead || !this.lead.inStream()) return;
+      this.lead.renewScale();
+      const boxes = this.boxes().filter((box) => box.view);
+      this.paint(new Map(boxes.map((box) => [box, box.view.model])), true);
+      await Promise.all(boxes.map((box) => box.refit()));
+      this.placeBar();
     }
 
     // a follower is on what its map is of: what a click on it is of, and what it goes on with once unlinked
@@ -6670,7 +7071,12 @@
     renderSpotPlace();
     $("spot-card").dataset.view = plots.length ? "choices" : "value";
     $("spot-card").style.setProperty("--columns", plots.length > 4 ? Math.ceil(plots.length / 2) : plots.length || 1);
-    $("spot-value").replaceChildren(el("strong", { text: value || "" }), el("p", { text: "This is the only value there, so there is nothing to plot." }));
+    // (linked maps have one for each simulation, with its name)
+    const several = Array.isArray(value);
+    $("spot-value").replaceChildren(
+      several ? el("dl", {}, ...value.flatMap(({ name, text }) => [el("dt", { text: name }), el("dd", { text })])) : el("strong", { text: value || "" }),
+      el("p", { text: several ? "These are the only values there, so there is nothing to plot." : "This is the only value there, so there is nothing to plot." }),
+    );
     $("spot-choices").replaceChildren(...plots.map((plot) => {
       const picture = { series: "chart", seasonal: "seasonal" }[plot.kind] || `spot-${plot.kind}`;
       return el("button", { type: "button", class: "choice", "data-kind": plot.kind, onclick: () => showSpotPlot(plot.kind) },
@@ -6691,14 +7097,17 @@
     const { panel, asked, found } = spot;
     numberSpotStep();
     if (spot.kind !== null) renderSpotTime();
-    if (!found.pending || panel.streamOf(Number(asked.stream)).pending > 0) return;
-    const reply = await askServer(panel.pointPath, asked);
+    if (!found.pending || (panel.stillReading ? panel.stillReading() : panel.streamOf(Number(asked.stream)).pending > 0)) return;
+    const reply = await askServer(panel.pointPath, { ...asked, ...spotMaps("all").params });
     if (spot.found !== found || !reply.ok || !reply.found) return;
     // (the one shown is not taken away)
     if (spot.kind !== null && !reply.plots.some((plot) => plot.kind === spot.kind)) return;
     spot.found = reply;
-    if (spot.kind !== null) renderSpotPlace();
-    else if (reply.plots.length === 1) showSpotPlot(reply.plots[0].kind);
+    if (spot.kind !== null) {
+      renderSpotPlace();
+      // (one of the linked maps can have had no times of its own until now)
+      if (spot.maps !== spotMaps(spotPlot().times).params.maps) followSpot();
+    } else if (reply.plots.length === 1) showSpotPlot(reply.plots[0].kind);
     else showSpotChoices();
   }
 
@@ -6746,6 +7155,15 @@
   function numberSpotStep() {
     const stream = spot.panel.streamOf(Number(spot.asked.stream));
     if (spot.when && stream.times[spot.step] !== spot.when) spot.step = stepAt(stream, spot.when);
+  }
+
+  // of linked maps, what is asked of each of them (see LinkedMaps.spotAsked), at the time of the pop-out ("one") or of the click
+  function spotMaps(times) {
+    const { panel, asked } = spot;
+    if (!panel.spotAsked) return { params: {}, problems: [] };
+    const stream = panel.streamOf(Number(asked.stream));
+    const clicked = !asked.when || stream.times[asked.step] === asked.when ? asked.step : stepAt(stream, asked.when);
+    return times === "one" ? panel.spotAsked(spot.step, false) : panel.spotAsked(clicked, true);
   }
 
   function renderSpotTime() {
@@ -6802,11 +7220,13 @@
   // it as twice what drawing it took: a large plot must not keep the window busy with drawing it
   async function followSpot() {
     const run = ++spot.run, { times, depths } = spotPlot();
-    const asked = {
-      ...spot.asked, ...(times === "one" ? { step: spot.step, when: spot.when } : {}), ...(depths === "one" ? { level: spot.level } : {}),
+    const { params, problems } = spotMaps(times), asked = {
+      ...spot.asked, ...params, ...(times === "one" ? { step: spot.step, when: spot.when } : {}), ...(depths === "one" ? { level: spot.level } : {}),
     };
     const drawn = () => figures[spot.front].length > 0;
+    spot.maps = params.maps;
     for (const id of ["spot-note", "spot-error", "spot-empty"]) $(id).hidden = true;
+    $("spot-note").textContent = "";
     showSpotReading({ total: 0 }, drawn());
     let seen = "";
     while (run === spot.run) {
@@ -6816,7 +7236,11 @@
       });
       if (run !== spot.run) return;
       if (reply.chosen) renderSpotDepths(reply);
-      else if (reply.depths) { spot.levels = reply.depths; renderSpotLevel(); }
+      else if (reply.depths) {
+        spot.levels = reply.depths;
+        if (reply.level !== undefined) spot.level = reply.level;
+        renderSpotLevel();
+      }
       const began = performance.now();
       let error = reply.error;
       if (reply.item) {
@@ -6835,7 +7259,7 @@
       showSpotReading(over ? null : reply, drawn());
       $("spot-error").textContent = error || "";
       $("spot-error").hidden = !error;
-      $("spot-note").textContent = (reply.notes || []).join(" ");
+      if (reply.item || over) $("spot-note").textContent = [...problems, ...(reply.notes || [])].join(" ");
       $("spot-note").hidden = !$("spot-note").textContent;
       if (over) return;
       seen = reply.seen;
@@ -6880,11 +7304,14 @@
     // (another depth has other values, but the same times)
     const kept = !old ? [] : spot.drawnLevel === spot.level ? ["x_range", "y_range"] : ["x_range"];
     spot.drawnLevel = spot.level;
-    for (const axis of kept) {
-      const from = old.model[axis], to = views[0].model[axis];
-      if (!from.have_updated_interactively) continue;
-      to.setv({ start: from.start, end: from.end });
-      to.have_updated_interactively = true;
+    for (const plot of old ? spotFigures(views[0]) : []) {
+      const before = spotFigures(old).find((one) => one.name === plot.name);
+      for (const axis of before ? kept : []) {
+        const from = before[axis], to = plot[axis];
+        if (!from.have_updated_interactively) continue;
+        to.setv({ start: from.start, end: from.end });
+        to.have_updated_interactively = true;
+      }
     }
     figures[back] = views;
     $(back).classList.remove("is-back");
@@ -6892,6 +7319,9 @@
     spot.front = back;
     spot.layout = reply.layout;
   }
+
+  // the figure shown, or the panels of one of several, each with its name (see oceanval.viewer_point_together)
+  const spotFigures = (view) => (view.model.type === "Figure" ? [view.model] : [...view.model.references()].filter((model) => model.type === "Figure"));
 
   function refillSpot(shown, reply) {
     // (BokehJS does not name its Document class: it is that of the figure shown)
@@ -10117,6 +10547,7 @@
     // raw FVCOM output, worked out on its own mesh
     $("ao-fvcom-note").hidden = !state.analyze.fvcom;
     $("ao-fvcom-note").textContent = state.analyze.fvcom ? state.analyze.fvcom_note : "";
+    showNemo($("ao-nemo-note"));
     for (const kind of ANALYSES) {
       // phenology and community composition are not offered for a physics-only model (see oceanval.model_types)
       const physicsOnly = state.model_type === "physics" && (kind === "phenology" || kind === "community");
@@ -10926,6 +11357,13 @@
     return `Are ${joinNames(sims)} z-level, or is their thickness supplied?`;
   }
 
+  // what OceanVal thinks of NEMO output, and where its cell thickness is (see oceanval.nemo), read from the state
+  function showNemo(note) {
+    const text = state.analyze.nemo_note;
+    note.hidden = !text;
+    note.replaceChildren(...(text ? [icon("info"), el("span", { text })] : []));
+  }
+
   // the thickness question of a pop-out (prefix clim, chg or trans), when it is active and a simulation needs one
   function showThickness(prefix, active) {
     // null outside a comparison; in one, the simulations that need a thickness and the FVCOM ones (see oceanval.analysis_app)
@@ -10937,6 +11375,7 @@
     const row = $(`${prefix}-thickness-row`);
     row.hidden = !active || !needed;
     row.querySelector("[data-thickness-q]").textContent = thicknessQuestion(sims);
+    showNemo(row.querySelector("[data-nemo]"));
     const note = $(`${prefix}-fvcom-thickness`);
     if (note) note.hidden = !active || !fvcom;
     // a comparison with FVCOM output beside output on a grid: that output is regridded, so it says why it is not asked about
@@ -10971,13 +11410,16 @@
   // the thickness boxes list z_level, then the simulation's variables that look like thicknesses, then the rest, as they are typed in
   const thicknessBoxes = Object.fromEntries(["clim", "chg", "trans"].map((prefix) =>
     [prefix, OceanValGUI.variableBox($(`${prefix}-thickness`), { multi: false })]));
+  // shown as filled in by OceanVal while it is what was found in NEMO output
+  const markThickness = (box) => box.classList.toggle("is-assumed", Boolean(state.analyze.nemo_thickness) && box.value.trim() === state.analyze.nemo_thickness);
+  for (const prefix of ["clim", "chg", "trans"]) $(`${prefix}-thickness`).addEventListener("input", (event) => markThickness(event.target));
   function fillThickness(form, kind) {
     const prefix = dialogPrefix(kind);
     const box = $(`${prefix}-thickness`);
-    const suggested = state.analyze.thickness_suggested;
-    box.value = form.thickness || otherThickness(kind);
-    // what it might be is only a hint: nothing is chosen for the user
-    box.placeholder = `e.g. ${suggested || "e3t"}, or ${state.analyze.z_level}`;
+    // NEMO output's is filled in, for the user to check: for any other nothing is chosen for them
+    box.value = form.thickness || otherThickness(kind) || state.analyze.nemo_thickness;
+    markThickness(box);
+    box.placeholder = `e.g. e3t, or ${state.analyze.z_level}`;
     const picked = analyzePicker();
     const thick = picked.available.filter((name) => /e3|thick/i.test(name));
     thicknessBoxes[prefix].update({

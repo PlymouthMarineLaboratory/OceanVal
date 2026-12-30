@@ -34,7 +34,7 @@ from typing import NamedTuple
 import numpy as np
 import xarray as xr
 
-from oceanval import viewer_catalogue, viewer_places, viewer_point_read, viewer_times
+from oceanval import viewer_catalogue, viewer_nemo, viewer_places, viewer_point_read, viewer_times
 from oceanval.netcdf_lock import LOCK
 from oceanval.transects import format_lat, format_lon
 from oceanval.unit_display import _SUPERSCRIPT
@@ -85,6 +85,9 @@ OTHER_TIMES = 12
 OTHER_SECONDS = 1.0
 # the times (as well as the one shown) at which the depths with data are looked for
 DEPTH_TIMES = 4
+# the depths past the last with data are looked at too, for one that is below a gap, where no more than this is unpacked
+# for it (bytes; the size and not the time it takes, so that what is found does not change from one time to the next)
+PAST_BYTES = 32_000_000
 # where reading the cell's column takes longer than this, its depths are read (and counted) in parts of about it
 PART_SECONDS = 0.5
 # how long, in seconds, the page's question waits for the reading to end before it is answered with what there is
@@ -113,15 +116,18 @@ class Times:
     axis (at). Dates are ISO texts (viewer_times'), of any calendar, and are at
     their milliseconds since 1970, each with its year and its month. Steps that
     have none (undated: what viewer_catalogue says of them) are at their
-    numbers, of what title says, or if they have none one after another."""
+    numbers, of what title says, or if they have none one after another. Those
+    that are months of no year have their months."""
 
     def __init__(self, text, calendar=None, undated=None):
-        self.text = list(text)
+        self.text, self.calendar = list(text), calendar
         self.dated, self.title = undated is None, None
         if undated is not None:
             self.title, values = undated["title"], undated["values"]
             self.at = np.arange(1.0, len(self.text) + 1) if values is None else np.array(values, dtype="float64")
             self.years = self.months = np.zeros(len(self.text), dtype="int64")
+            if undated.get("months"):
+                self.months = np.array(undated["months"], dtype="int64")
             return
         try:
             dates = np.array(self.text, dtype="datetime64[ms]")
@@ -209,10 +215,10 @@ def depth_text(about, level):
 
 
 def at_depths(about, depths):
-    """What is known of a variable on FVCOM's layers (about), with the layers at these depths (m, from the surface down)
-    in place of their numbers."""
+    """What is known of a variable on FVCOM's layers or NEMO's levels (about), with these depths (m, one for each) in place
+    of their numbers or their nominal depths."""
     # to the cm near the surface, or as finely as it takes to tell them apart
-    fine = int(np.clip(np.ceil(-np.log10(np.diff(depths).min())), 0, 4)) if len(depths) > 1 else 0
+    fine = int(np.clip(np.ceil(-np.log10(np.abs(np.diff(depths)).min())), 0, 4)) if len(depths) > 1 else 0
     return dict(
         about, level_values=[float(depth) for depth in depths], level_units="m", level_positive="down", level_labels=None,
         level_texts=[f"{depth:.{max(fine, 2 if depth < 10 else 1)}f} m" for depth in depths],
@@ -281,7 +287,8 @@ class CellData:
     """What has been read of one cell of a variable (or of the sum of several)
     of a file type: its values at each depth, for the times of each file."""
 
-    def __init__(self, catalogue, stream, names, cell, missing=()):
+    def __init__(self, catalogue, stream, names, cell, missing=(), depths=True):
+        """depths: whether how deep its levels really are is found (not of what says so itself)."""
         self.catalogue = catalogue
         self.stream = int(stream)
         self.names = list(names)
@@ -307,7 +314,9 @@ class CellData:
             place = self.cell[about["mesh"]]
             self.column = catalogue.mesh(self.stream).column(about["vertical"], about["mesh"], place)
         if self.column is not None:
-            self.spec["beside"] = {"name": "zeta", "places": self.column.nodes}
+            self.spec["beside"] = {"name": "zeta", "axes": ["t", self.column.nodes]}
+        # NEMO's levels are too, where the thickness of its cells is known (viewer_nemo.Cells). It is not read on the click
+        self.cells = self._thickness() if depths and self.column is None else None
         # the sea surface at every time read, in a column as the values are (NaN: not read), whether a file had none (it
         # is taken as 0), and the depth of the water the layers are named by
         self._surface = np.empty(0)
@@ -323,6 +332,8 @@ class CellData:
         # for at (see find_depths)
         self.depths = None
         self._ends_at = set()
+        # the times that the depths past those with data have been looked through at (see past_gaps)
+        self._past_gaps = set()
         # answers not in _values yet (see _settle)
         self._answers = []
         # the values of every file are in one column for each depth: where each file's start in it (-1: not read), and
@@ -336,13 +347,51 @@ class CellData:
         # how long a depth takes to read (the least it has: the first read of a file can wait for the disk), and the
         # depths and times in a block of the files
         self._seconds, self._level_block, self._row_block = float("inf"), 1, 1
+        self._block_bytes = None
+
+    def _thickness(self):
+        """The viewer_nemo.Cells of NEMO's cells, or None: the levels have only their nominal depths."""
+        found = viewer_nemo.source(self.catalogue, self.stream, self.names[0])
+        if found is None:
+            return None
+        if not isinstance(found.name, str):
+            return viewer_nemo.Cells(self, found, None)
+        # (the two of the map are in the same order in every file)
+        theirs = found.catalogue.about(found.stream, found.name)["horizontal"]
+        cell = {dim: self.cell[own] for dim, own in zip(theirs, self.about["horizontal"])}
+        return viewer_nemo.Cells(self, found, CellData(found.catalogue, found.stream, [found.name], cell, depths=False))
+
+    def known(self, want):
+        """What is known of the variable, with its levels at their depths here as far as they are known before a plot of it
+        is read (see find_depths): FVCOM's layers are at those of the water at rest."""
+        if self.column is not None:
+            return at_depths(self.about, self.column.depths(self.column.h))
+        depths = self.cells.depths(want, self.steps(want.first, want.last)) if self.cells is not None else None
+        return self.about if depths is None else at_depths(self.about, depths)
+
+    def notes(self):
+        """What the user is told of the depths of its plots, in words."""
+        if self.still:
+            return ["The files have no sea surface height (zeta), so the depths are those of the water at rest."]
+        if self.cells is not None:
+            return list(filter(None, [self.cells.note()]))
+        return [viewer_nemo.NOT_FOUND] if viewer_nemo.words(self.catalogue, self.stream, self.names[0]) == "" else []
 
     # ---- the values ----
 
     def add(self, answer):
         """Take an answer of viewer_point_read's."""
+        if self.cells is not None and answer.get("beside"):
+            answer = dict(answer)
+            self.cells.take(answer, answer.pop("beside"))
         with self.changed:
             self._answers.append(answer)
+            self.version += 1
+            self.changed.notify_all()
+
+    def touch(self):
+        """Say that what its plots are drawn from has changed, though none of its values have."""
+        with self.changed:
             self.version += 1
             self.changed.notify_all()
 
@@ -420,9 +469,13 @@ class CellData:
         return float(water.mean()) if len(water) else None
 
     def _about(self, want, steps, complete):
-        """What is known of the variable, for a plot (None: nothing more): FVCOM's layers are at their depths, at the time it is of or on
-        average over those read so far. Where the depths are only names (of a plot of one or several of them), they stay
-        as they are until all of it has been read, as a figure is drawn again for another name."""
+        """What is known of the variable, for a plot (None: nothing more): FVCOM's layers and NEMO's levels are at their
+        depths, at the time it is of or on average over those read so far. Where the depths are only names (of a plot of one
+        or several of them), they stay as they are until all of it has been read, as a figure is drawn again for another
+        name."""
+        if self.cells is not None:
+            depths = self.cells.depths(want, steps)
+            return None if depths is None else at_depths(self.about, depths)
         water = self._water(steps.files, steps.rows)
         if water is None:
             return None
@@ -485,8 +538,9 @@ class CellData:
             if record["pending"]:
                 some, of = slice(None), self.catalogue.steps_known(self.stream, self.times)
             found, undated = of["steps"][some] if self.about["timed"] else [], of["undated"]
-            if undated is not None and undated["values"] is not None:
-                undated = dict(undated, values=undated["values"][some][:len(found)])
+            if undated is not None:
+                # (one for each of the steps, where there are any)
+                undated = {key: each[some][:len(found)] if isinstance(each, list) else each for key, each in undated.items()}
             steps = Steps(
                 np.array([file for _, file, _ in found], dtype="int64"),
                 np.array([row for _, _, row in found], dtype="int64"),
@@ -595,10 +649,12 @@ class CellData:
 
     # ---- the depths ----
 
-    def find_depths(self, want, here):
+    def find_depths(self, want, here, read=None):
         """Find the depths with data: at a time with some, the run of them round one that has it, found by halving
         (about 8 of 75 are read), then at a few other times, as the depths of a cell can change. Once they are known, those
-        at the ends are looked at for the time wanted. here: the _Here to read them with."""
+        at the ends are looked at for the time wanted. Then how deep they are, where NEMO's cells say it: a level with data
+        but no cell (values that are not marked as missing below the sea bed) is left out. here: the _Here to read them
+        with. read: what reads the thickness of the cells (see Job.read; by default, this process)."""
         if self.depths_found(want):
             return
         look = self.look(want) if self.depths is None else None
@@ -623,6 +679,9 @@ class CellData:
                 low -= 1
             while high < last and here.has(*time_of, high + 1):
                 high += 1
+        if self.cells is not None:
+            self.cells.find(want, (low, high), read or read_here)
+            low, high = self.cells.within(low, high)
         with self.changed:
             self.depths = low, high
             self._ends_at.update(times)
@@ -631,7 +690,45 @@ class CellData:
 
     def depths_found(self, want):
         """Whether the depths with data are known, as far as a plot needs them: those of one time are of its time."""
-        return self.depths is not None and (want.plot.times != "one" or want.at in self._ends_at)
+        if self.depths is None or (want.plot.times == "one" and want.at not in self._ends_at):
+            return False
+        return self.cells is None or self.cells.found(want)
+
+    def gaps(self, state):
+        """Whether there may be data past the depths found (find_depths) for a plot of every depth. A model's go from the
+        surface to the sea bed, but a mean of observations can have gaps, and values below them that halving did not find.
+        They are looked for where that is quick (PAST_BYTES), and wherever the plot has a gap in it."""
+        want = state.want
+        if self.cells is not None or state.levels is None or want is None or want.plot.depths != "all":
+            return False
+        low, high = self.depths or (0, 0)
+        past = [low, self.about["levels"] - 1 - high]
+        if not any(past) or self._gap_time(want) in self._past_gaps:
+            return False
+        blocks = sum(-(-count // self._level_block) for count in past)
+        if self._block_bytes is not None and blocks * self._block_bytes <= PAST_BYTES:
+            return True
+        has = np.isfinite(state.values)
+        above = np.logical_or.accumulate(has, axis=1)
+        below = np.logical_or.accumulate(has[:, ::-1], axis=1)[:, ::-1]
+        return bool((above & below & ~has).any())
+
+    def _gap_time(self, want):
+        """The time that the depths past a gap are looked for at: that of a plot of one, or one with data."""
+        look = self.look(want) if want.plot.times == "all" else None
+        return look.place[:2] if look else want.at
+
+    def past_gaps(self, want, here):
+        """Take the depths with data to the first and the last of all that have some."""
+        place = self._gap_time(want)
+        low, high = self.depths
+        low = next((level for level in range(low) if here.has(*place, level)), low)
+        high = next((level for level in range(self.about["levels"] - 1, high, -1) if here.has(*place, level)), high)
+        with self.changed:
+            self.depths = low, high
+            self._past_gaps.add(place)
+            self.version += 1
+            self.changed.notify_all()
 
     def read_profile(self, want, here):
         """Read what is left of the profile at a time in this process, if that is quick: a process of its own takes longer
@@ -697,7 +794,27 @@ class CellData:
                 known[list(self.failed)] = True
                 waiting = np.flatnonzero(~known)
             state = State(want, levels, steps, values, had, waiting, len(self.paths), self.version)
-            return state if self.column is None else state._replace(about=self._about(want, steps, state.complete()))
+            if self.column is None and self.cells is None:
+                return state
+            return state._replace(about=self._about(want, steps, state.complete()))
+
+    def spec_for(self, want):
+        """The spec to read a plot with (see viewer_point_read): with the thickness of NEMO's top cell, if it is of every depth
+        at every time, whose depths are the average over them."""
+        if self.cells is None or want.plot.times == "one" or want.plot.depths != "all":
+            return self.spec
+        return dict(self.spec, beside=self.cells.beside())
+
+    def lacking(self, files, rows, levels, wanted=None):
+        """The State of what is still to be read of these times and depths (wanted: which of them, an array of times by depths;
+        None: all), or None if nothing is. Called holding changed, the answers settled."""
+        values, had = self._table(files, rows, levels)
+        had |= np.isin(files, list(self.failed))[:, None]
+        if wanted is not None:
+            had |= ~wanted
+        steps = Steps(files, rows, None)
+        state = State(None, list(levels), steps, values, had, np.zeros(0, dtype="int64"), len(self.paths), self.version)
+        return None if state.complete() else state
 
     def request(self, state):
         """What is left to read of a plot, as the files of a viewer_point_read request: in the order of the times,
@@ -805,16 +922,27 @@ class _Here:
                 answer = self.cell.read(start, start + block, levels)
                 data._seconds = min(data._seconds, max(time.perf_counter() - began, 1e-9) / len(levels))
                 data._row_block, data._level_block = block, self.cell.levels_a_block()
+                data._block_bytes = self.cell.block_bytes()
                 return {"file": file, **answer}
             except Exception as error:  # noqa: BLE001 - told of, as the other files' are
                 return {"file": file, "error": str(error) or type(error).__name__}
 
 
+def read_here(data, state):
+    """Read what a State lacks in this process."""
+    with _Here(data) as here:
+        for entry in data.request(state):
+            for row in range(entry["start"], entry["stop"]):
+                left = [level for level in entry["levels"] if data.value(entry["file"], row, level) is None]
+                if left:
+                    here.read(entry["file"], row, left)
+
+
 class State(NamedTuple):
     """How far the reading of a plot has got: the plot, its depths (None: not known yet), its Steps, the values and
     whether each has been read (times by depths), the files whose times are not known yet, how
-    many files there are, the version of the data, and, for FVCOM's layers, what is known of the variable with the depths
-    they are at (None: as CellData.about has it)."""
+    many files there are, the version of the data, and, for FVCOM's layers and NEMO's levels, what is known of the variable
+    with the depths they are at (None: as CellData.about has it)."""
 
     want: Want
     levels: list
@@ -888,6 +1016,36 @@ class Job:
     def cancel(self):
         self.reading.cancel()
 
+    def _read(self, data, state, spec):
+        """Read what a State of some data lacks in a process of its own, telling of it as it comes."""
+        request = data.request(state)
+        asked = {"spec": spec, "files": request, "workers": self.reading.workers}
+        with contextlib.closing(self.reading.answers(asked)) as answers:
+            for answer in answers:
+                data.add(answer)
+                if data is not self.data:
+                    # (what is drawn depends on it too)
+                    self.data.touch()
+                if time.monotonic() - self.asked > FORGOTTEN:
+                    self.cancel()
+        if not self.reading.cancelled:
+            data.give_up(request)
+
+    def read(self, data, state):
+        """Read what a State of the thickness of the cells lacks: here if that is quick, as read_profile does."""
+        if len(state.had) > 1 or state.had.all(axis=1).any():
+            quick = int((~state.had).sum()) * data._seconds < PART_SECONDS
+        else:
+            # (one level of it says how long the others take)
+            first = state.had.copy()
+            first[0, 1:] = True
+            read_here(data, state._replace(had=first))
+            quick = int((~state.had).sum()) * data._seconds < PART_SECONDS
+        if quick:
+            read_here(data, state)
+        elif not self.reading.cancelled:
+            self._read(data, state, data.spec)
+
     def _run(self):
         data = self.data
         try:
@@ -897,7 +1055,7 @@ class Job:
             one = self.want.plot.times == "one"
             if one or data.levels(self.want) is None:
                 with _Here(data) as here:
-                    data.find_depths(self.want, here)
+                    data.find_depths(self.want, here, self.read)
                     if one:
                         data.read_profile(self.want, here)
             while not self.reading.cancelled:
@@ -905,17 +1063,16 @@ class Job:
                 if state.levels is None or state.complete():
                     # (the depths there are to choose from do not keep a plot of one waiting)
                     with _Here(data) as here:
-                        data.find_depths(self.want, here)
+                        data.find_depths(self.want, here, self.read)
+                        if data.gaps(state):
+                            data.past_gaps(self.want, here)
+                            continue
+                    # (the thickness of NEMO's cells, where it was not read with the values)
+                    left = data.cells.left(self.want) if data.cells is not None and data.depths is not None else None
+                    if left is not None:
+                        self._read(*left, left[0].spec)
                     return
-                request = data.request(state)
-                asked = {"spec": data.spec, "files": request, "workers": self.reading.workers}
-                with contextlib.closing(self.reading.answers(asked)) as answers:
-                    for answer in answers:
-                        data.add(answer)
-                        if time.monotonic() - self.asked > FORGOTTEN:
-                            self.cancel()
-                if not self.reading.cancelled:
-                    data.give_up(request)
+                self._read(data, state, data.spec_for(self.want))
         except Exception as error:  # noqa: BLE001 - told to the page
             traceback.print_exc()
             self.error = f"{type(error).__name__}: {error}"
@@ -982,10 +1139,10 @@ class Points:
                 self._cells.popitem(last=False)
         return found
 
-    def follow(self, page, data, want):
+    def follow(self, page, data, want, wait=True):
         """The State of the plot a page shows, its reading started if there is anything left to read of it, once it is
-        all in or a moment has passed: (state, whether it is all there will be, what went wrong). What the page showed
-        before is no longer read."""
+        all in or a moment has passed (wait: else at once): (state, whether it is all there will be, what went wrong). What
+        the page showed before is no longer read."""
         with self._lock:
             job = self._jobs.get(page)
             if job is not None and not job.covers(data, want):
@@ -993,16 +1150,16 @@ class Points:
                 del self._jobs[page]
                 job = None
         state = data.state(want)
-        if state.complete() and data.depths_found(want):
+        if state.complete() and data.depths_found(want) and not data.gaps(state):
             return state, True, None
         with self._lock:
             if job is None:
                 job = self._jobs[page] = Job(data, want)
             job.asked = time.monotonic()
         with data.changed:
-            over = data.changed.wait_for(lambda: job.over, NEWS)
+            over = data.changed.wait_for(lambda: job.over, NEWS if wait else 0)
         state = data.state(want)
-        return state, over or (state.complete() and data.depths_found(want)), job.error
+        return state, over or (state.complete() and data.depths_found(want) and not data.gaps(state)), job.error
 
     def close(self, page=None):
         """Stop the reading of the plot a page shows (None: every page's, and let go of everything)."""
@@ -1017,3 +1174,23 @@ class Points:
                 self._jobs.pop(page, None)
         for job in jobs:
             job.cancel()
+
+
+def follow_all(asked):
+    """The reading of a plot of several cells at once. asked: {key: (the Points it is kept in, the page, the CellData, the
+    Want)}. Returns ({key: State}, how far it has got, as the page is told of it: "complete", "seen", "error", and "done",
+    "total", "unit" and "share" as State.progress has them, of them all)."""
+    # (each is started before any is waited for)
+    for points, page, data, want in asked.values():
+        points.follow(page, data, want, wait=False)
+    followed = {key: points.follow(page, data, want) for key, (points, page, data, want) in asked.items()}
+    states = {key: state for key, (state, _, _) in followed.items()}
+    progress = [state.progress() for state in states.values()]
+    return states, {
+        "complete": all(over for _, over, _ in followed.values()),
+        "seen": " ".join(str(state.version) for state in states.values()),
+        "error": next((error for _, _, error in followed.values() if error), None),
+        "unit": next((one["unit"] for one in progress if one["unit"]), ""),
+        "done": sum(one["done"] for one in progress), "total": sum(one["total"] for one in progress),
+        "share": sum(one["share"] for one in progress) / len(progress),
+    }

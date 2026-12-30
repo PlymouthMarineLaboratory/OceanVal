@@ -320,3 +320,85 @@ def axes_visible(item):
     """The "visible" of each axis of a json_item's figure, as text ("False": an
     axis is there for every map, but none is drawn)."""
     return re.findall(r"'name': '[A-Za-z]*Axis', 'id': '[a-z0-9]+', 'attributes': \{'visible': (\w+)", str(item))
+
+
+# ---- NEMO output with the thickness of its cells ----
+
+# the grid of nemo_cells: levels, rows, columns
+CELLS = (6, 8, 9)
+# the thickness of its levels, where they are the same everywhere (nemo_column's steps "z")
+FLAT = np.array([5.0, 10.0, 20.0, 50.0, 200.0, 300.0])
+
+
+def nemo_column(days, steps="sigma", tide=1.5):
+    """(the depth of the water at rest (y, x), the thickness of the cells at rest (z, y, x), and at each of some days
+    (t, z, y, x)) of a small NEMO grid, whose cells stretch with the sea surface as NEMO's do: e3t = e3t_0 (1 + ssh / H).
+    steps "sigma": every place has every level, thinnest at the top; "z": levels of the same thickness everywhere, the
+    lowest cut to the sea bed, and none (NaN) below it."""
+    nz, ny, nx = CELLS
+    y, x = np.meshgrid(np.arange(ny), np.arange(nx), indexing="ij")
+    deep = 12.0 + 40.0 * x + 3.0 * y
+    if steps == "sigma":
+        share = np.arange(1, nz + 1, dtype="float64")
+        rest = (share / share.sum())[:, None, None] * deep[None]
+    else:
+        above = np.concatenate([[0.0], np.cumsum(FLAT)[:-1]])
+        rest = np.minimum(FLAT[:, None, None], deep[None] - above[:, None, None])
+        rest = np.where(rest > 0, rest, np.nan)
+    ssh = tide * np.sin(np.asarray(days, dtype="float64"))[:, None, None] * (1 + x[None] / nx)
+    return deep, rest, rest[None] * (1 + ssh / deep[None])[:, None]
+
+
+def nemo_cells(path, variables, days, thickness=None, name="e3t", described=None, vertical="deptht", place=0.0, time=True, **column):
+    """A NEMO file of some days since 2000-01-01 with variables {name: its dimensions, "tzyx" or "tyx"}, whose values are
+    100 t + 10 z + the row + the column / 10 (NaN where there is no cell), and, with thickness, that of its cells: "moves"
+    (e3t of each time), "rest" (e3t_0, with no time), "steps" (as an old mesh file has it: e3t_1d, e3t_ps and mbathy), or
+    an array of its own. place is added to its longitudes. time: whether its variables have a dimension of times."""
+    nz, ny, nx = CELLS
+    y, x = np.meshgrid(np.arange(ny), np.arange(nx), indexing="ij")
+    deep, rest, moving = nemo_column(days, **column)
+    values = np.arange(len(days))[:, None, None, None] * 100.0 + np.arange(nz)[None, :, None, None] * 10.0 + y + x / 10
+    values = np.where(np.isfinite(rest)[None], values, np.nan)
+    if name == "e3u":
+        # (another point's: twice as thick, to tell them apart)
+        moving = moving * 2
+    dims = {"tzyx": ("time_counter", vertical, "y", "x"), "tyx": ("time_counter", "y", "x")}
+    made = {
+        key: (dims[on], (values if on == "tzyx" else values[:, 0]).astype("float32"),
+              {"units": "degC", "long_name": f"The {key}", "coordinates": "nav_lon nav_lat"})
+        for key, on in variables.items()
+    }
+    described = {"units": "m", "long_name": "T-cell thickness", "standard_name": "cell_thickness"} if described is None else described
+    if isinstance(thickness, np.ndarray):
+        made[name] = (dims["tzyx"], thickness, described)
+    elif thickness == "moves":
+        made[name] = (dims["tzyx"], moving, described)
+    elif thickness == "rest":
+        made["e3t_0"] = ((vertical, "y", "x"), rest, {"units": "m"})
+    elif thickness == "steps":
+        made["e3t_1d"] = (("t", vertical), FLAT[None])
+        count = np.isfinite(rest).sum(axis=0)
+        made["mbathy"] = (("t", "y", "x"), count[None].astype("int16"))
+        made["e3t_ps"] = (("t", "y", "x"), np.take_along_axis(rest, count[None] - 1, axis=0))
+    if thickness in ("rest", "steps") if isinstance(thickness, str) else False:
+        made["tmask"] = ((vertical, "y", "x"), np.isfinite(rest).astype("int8"))
+    ds = xr.Dataset(
+        {key: value for key, value in made.items()},
+        coords={
+            "nav_lon": (("y", "x"), -10 + place + x * 0.5, {"standard_name": "longitude", "units": "degrees_east"}),
+            "nav_lat": (("y", "x"), 48 + y * 0.4, {"standard_name": "latitude", "units": "degrees_north"}),
+            vertical: (vertical, np.array([2.0, 500.0, 1000.0, 2000.0, 3000.0, 4000.0]),
+                       {"units": "m", "positive": "down", "long_name": f"Vertical {vertical[-1].upper()} levels"}),
+        },
+    )
+    if variables:
+        ds = ds.assign_coords(time_counter=("time_counter", np.asarray(days, dtype="float64"), {
+            "units": "days since 2000-01-01 00:00:00", "calendar": "standard", "standard_name": "time", "axis": "T",
+        }))
+        if not time:
+            ds = ds.isel(time_counter=0)
+            for key in variables:
+                # (or it would say that the time is not theirs)
+                del ds[key].attrs["coordinates"]
+    ds.to_netcdf(path)
+    return str(path)

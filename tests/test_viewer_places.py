@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 import xarray as xr
 from test_app import get_json, leftover_dir  # noqa: F401 (leftover_dir is autouse)
+from test_matchup_viewer import _sources
 from test_viewer_app import _view, _wait_for_times, app  # noqa: F401 (app is a fixture)
 
 from oceanval import viewer_catalogue, viewer_places, viewer_plots, viewer_point
@@ -602,3 +603,66 @@ def test_two_meshes_in_metres_are_shown_and_their_difference_refused(app, tmp_pa
     reply = get_json(app, "/api/viewer/linked", maps=maps, difference="[2, 1]")[1]
     assert reply["ok"] and reply["maps"]["1"]["ok"] and reply["maps"]["2"]["ok"], reply
     assert not reply["difference"]["ok"] and "no longitudes and latitudes" in reply["difference"]["error"]
+
+
+@pytest.mark.parametrize("name", ["lat", "lon"])
+def test_a_variable_named_as_the_axis_of_its_map(name):
+    """A mesh file's own latitudes can be mapped, on a map whose axis has that name too."""
+    lat, lon = np.meshgrid(np.arange(20.0), np.arange(30.0, 50), indexing="ij")
+    data = xr.DataArray(
+        {"lat": lat, "lon": lon}[name], dims=("lat", "lon"), name="v",
+        coords={"lat": ("lat", lat[:, 0], {"units": "degrees_north"}), "lon": ("lon", lon[0], {"units": "degrees_east"})},
+    )
+    about = viewer_catalogue.describe_variables(data.to_dataset(), None)["v"]
+    item, _, limits, _ = viewer_plots.draw_map(data, about, name)
+    assert item["axes"] == "lonlat" and limits == {"lat": [0, 19], "lon": [30, 49]}[name]
+
+
+# ---- a column with gaps in it ----
+
+@pytest.mark.parametrize("times, large", [(1, False), (3, False), (3, True)])
+def test_values_below_a_gap_in_the_water_are_plotted(app, tmp_path, times, large, monkeypatch):  # noqa: F811
+    """A mean of observations, as the World Ocean Atlas's, can have no value at some depths and one below them: each that
+    there is is in the plots of all depths, down to the last. large: where the grid is, only a gap that has been seen has the
+    depths below it looked at, so the value below the only gap of a column is not found."""
+    if large:
+        monkeypatch.setattr(viewer_point, "PAST_BYTES", 0)
+    folder = tmp_path / "run"
+    folder.mkdir()
+    depth = np.arange(0.0, 200, 10)
+    values = np.zeros((times, 20, 3, 4), dtype="float32") + 5 + np.arange(20)[:, None, None] + 100 * np.arange(times)[:, None, None, None]
+    values[:, [6, 7, 11, 12, 13, 15, 16, 18, 19], 1, 1] = np.nan
+    values[:, 12:, 1, 2] = np.nan
+    values[:, [*range(9, 15), *range(16, 20)], 1, 3] = np.nan
+    xr.Dataset(
+        {"n_mn": (("time", "depth", "lat", "lon"), values, {"units": "umol kg-1"})},
+        coords={
+            "time": ("time", 15.0 + 30 * np.arange(times), {"units": "days since 1990-01-01"}),
+            "depth": ("depth", depth, {"units": "m", "positive": "down", "axis": "Z"}),
+            "lat": ("lat", [50.0, 51, 52], {"units": "degrees_north"}), "lon": ("lon", [0.0, 1, 2, 3], {"units": "degrees_east"}),
+        },
+    ).to_netcdf(folder / "woa.nc", encoding={"n_mn": {"_FillValue": 1e20, "chunksizes": (1, 1, 3, 4)}})
+    _view(app, str(folder), ndown="0")
+    _wait_for_times(app)
+    asked = dict(stream=0, vars=json.dumps(["n_mn"]), step=0, level=0)
+    for lon, deepest in ((1, 17), (2, 11), (3, 8 if large else 15)):
+        cell = {"lat": 1, "lon": lon}
+        clicked = get_json(app, "/api/viewer/point", x=lon, y=51, **asked)
+        assert clicked[1].get("cell", cell) == cell
+        for kind in ("profile", "meanprofile", "section")[:3 if times > 1 else 1]:
+            for _ in range(100):
+                made = get_json(app, "/api/viewer/point/plot", cell=json.dumps(cell), kind=kind, **asked)[1]
+                assert made["ok"], made
+                if made["complete"]:
+                    break
+            data = app.viewers[1].points.data(app.viewers[1].catalogue, 0, ["n_mn"], cell, ())
+            assert data.depths == (0, deepest)
+            here = np.where(np.arange(20) <= deepest, values[:, :, 1, lon], np.nan)
+            drawn = _sources(made["item"])
+            if kind == "section":
+                assert sorted(drawn["pt-cells"]["value"][np.isfinite(drawn["pt-cells"]["value"])]) == pytest.approx(sorted(here[np.isfinite(here)]))
+            else:
+                line = drawn["pt-line"]
+                wanted = here[0] if kind == "profile" else here.mean(axis=0)
+                has = np.isfinite(line["y"]) & np.isfinite(line[next(key for key in ("value", "x", "mean") if key in line)])
+                assert line["y"][has] == pytest.approx(depth[np.isfinite(wanted)])

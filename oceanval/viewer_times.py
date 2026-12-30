@@ -66,7 +66,7 @@ RESULT_MARKER = "@@viewer_times@@"
 CACHE_VERSION = 1
 # what is read of a file's times: what was kept by an OceanVal that read less of them is read again (and one can use
 # what is kept by this)
-READER = 2
+READER = 3
 # files read at once are shared out to worker processes from this many
 PARALLEL_FROM = 40
 # netCDF's fill value for numbers never written: for real ones this and larger, and for whole ones by their type
@@ -318,7 +318,8 @@ class _Variables:
 
     def _steps(self, dim):
         """What each step along a dimension is called, where they have no dates: {"labels", "title" (what they are of),
-        "values" (their numbers), "numbered" (whether those are only where they come)}."""
+        "values" (their numbers), "numbered" (whether those are only where they come), "months" (of each, 1 to 12, where they
+        are months of no year)}."""
         named = [
             name for name, variable in self.variables.items() if variable.dimensions[:1] == (dim,)
             and variable.ndim == (2 if getattr(variable.dtype, "kind", "") == "S" else 1)
@@ -339,16 +340,20 @@ class _Variables:
         values, there = _numbers(values, attrs)
         if not there.all():
             return self._numbered(dim)
-        if name.lower().startswith("month") and set(values.tolist()) <= set(range(1, 13)):
+        units = cf_times.words(_text(attrs.get("units", "")))
+        months, named = set(values.tolist()) <= set(range(1, 13)), name.lower().startswith("month")
+        if months and named:
             labels = [cf_times.MONTHS[int(value) - 1] for value in values]
         else:
-            units = cf_times.words(_text(attrs.get("units", "")))
             if cf_times.unit(units):
                 title = f"Time ({units})"
             one = units[:-1] if len(units) > 2 and units.endswith("s") else units
             texts = [np.format_float_positional(value, trim="-") for value in values]
             labels = [f"{text} {one if text == '1' else units}".strip() for text in texts]
-        return {"labels": labels, "title": title, "values": values.astype("float64").tolist()}
+        found = {"labels": labels, "title": title, "values": values.astype("float64").tolist()}
+        if months and (named or re.fullmatch(r"mon(th)?s?", units, re.I)):
+            found["months"] = values.astype("int64").tolist()
+        return found
 
 
 def file_times(path):

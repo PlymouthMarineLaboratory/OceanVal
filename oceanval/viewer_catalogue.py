@@ -27,9 +27,9 @@ import numpy as np
 import xarray as xr
 from xarray.backends.locks import HDF5_LOCK, NETCDFC_LOCK, combine_locks
 
-from oceanval import unfinished
+from oceanval import nemo, unfinished
 from oceanval import viewer_mesh as fvcom
-from oceanval import viewer_places
+from oceanval import viewer_nemo, viewer_places
 from oceanval import viewer_times as file_times
 from oceanval.create_recipes import _file_pattern, simulation_paths
 from oceanval.netcdf_lock import LOCK
@@ -651,6 +651,9 @@ def scan(simdir, ndown, exclude="", require="", progress=lambda **_: None, stopp
     root = os.path.dirname(simdir) if is_url(simdir) or os.path.isfile(simdir) else simdir
     found = Catalogue(root, int(ndown or 0), [dict(stream, id=number) for number, stream in enumerate(streams)], read)
     found.grids = {path: grid for pattern, grid in grids.items() for path in groups[pattern]}
+    found.nemo = any(stream["nemo"] for stream in streams)
+    if found.nemo and not stopped():
+        found.beside = _thickness_beside(found, groups, simdir)
     return found
 
 
@@ -720,18 +723,73 @@ def _grids_beside(described, groups, simdir):
     return found
 
 
+def _thickness_beside(found, groups, simdir):
+    """A Catalogue of the files beside NEMO output that have the thickness of its cells (a mesh_mask, a domain_cfg, an
+    e3t.nc), or None if there are none, or the output has it already: that of each time, for all its variables with depths."""
+    sizes = {_grid_sizes(about) for stream in found.streams for about in stream["variables"].values()} - {None}
+    have = {
+        thickness.sizes for stream in found.streams for thickness in stream["thickness"].values() if thickness.moves
+    }
+    if sizes <= have or is_url(simdir):
+        return None
+    folders = [os.path.dirname(members[0]) for members in groups.values()]
+    if not os.path.isfile(simdir):
+        folders.append(simdir)
+    streams, read = [], {}
+    for path in nemo.files_beside(folders, leave=[path for members in groups.values() for path in members]):
+        try:
+            with LOCK:
+                read[path] = file_times.file_times(path)
+            made = _streams(path, [path], read)
+        except Exception:  # noqa: BLE001 - it has no thickness that can be read
+            continue
+        for stream in made:
+            of = [thickness.sizes for thickness in stream["thickness"].values()]
+            if stream["steps_thickness"]:
+                of.append(stream["steps_thickness"].sizes)
+            if sizes & set(of):
+                streams.append(dict(stream, id=len(streams)))
+    return Catalogue(found.simdir, 0, streams, read) if streams else None
+
+
+def _grid_sizes(about):
+    """The sizes of the grid of a variable, (depths, y, x), or None if it has not those three."""
+    if not about["vertical"] or about["levels"] < 2 or len(about["horizontal"]) != 2 or about.get("mesh"):
+        return None
+    sizes = dict(zip(about["dims"], about["shape"]))
+    return (about["levels"], *(sizes[dim] for dim in about["horizontal"]))
+
+
+def _thickness_in(variables, thicknesses):
+    """Those of the thicknesses found in a file ({point: nemo.Thickness, or None}) that are among variables. One whose file
+    is of one time changes too, though it has no dimension of times."""
+    found = {}
+    for point, thickness in thicknesses.items():
+        if thickness is not None and thickness.name in variables:
+            moves = thickness.moves or (variables[thickness.name]["timed"] and not thickness.rest)
+            found[point] = thickness._replace(moves=moves)
+    return found
+
+
 def _streams(pattern, members, read, grid=None):
     """The streams of the files of a pattern: one for each time axis their variables are on, those on none (a
     bathymetry) being with the first. grid: the places of their cells, from another file (see _grids_beside)."""
     first = members[0]
     axes = [read[first], *read[first].get("others", ())]
-    variables, error, is_fvcom = {}, None, False
+    variables, error, is_fvcom, is_nemo, thicknesses, steps = {}, None, False, False, {}, None
     try:
         with LOCK:
             with open_dataset(first, grid) as ds:
                 variables = describe_variables(ds, [axis.get("dims") or [] for axis in axes])
                 timed = _timed_by_file(ds, variables, axes[0], len(members))
                 is_fvcom = fvcom.looks_like_fvcom(ds)
+                is_nemo = bool(nemo.signs(ds, first))
+                # (looked for in any file, as one of NEMO's can have lost all that says so)
+                thicknesses = {} if is_fvcom else {point: nemo.thickness(ds, point) for point in "tuv"}
+                steps = nemo.partial_steps(ds)
+                for name, about in variables.items():
+                    if about["vertical"] and not is_fvcom:
+                        about["point"] = nemo.point_of(ds, name, about["vertical"], first)
         for name, about in variables.items():
             # whether it has another value at each step
             about["timed"] = bool(about["time_dims"]) or name in timed
@@ -753,6 +811,10 @@ def _streams(pattern, members, read, grid=None):
                 "time_dims": dims,
                 "error": error,
                 "fvcom": is_fvcom,
+                # whether it is NEMO's, and the thickness of its cells: {point: nemo.Thickness}, and its nemo.Steps
+                "nemo": is_nemo,
+                "thickness": _thickness_in(mine, thicknesses),
+                "steps_thickness": steps,
                 **_timeline(members, read, dims),
             })
     return streams
@@ -782,9 +844,10 @@ def _steps_of(members, read, dims=None):
     no steps), and how many are not in read yet ("pending", which are left out:
     they are not files with no times). Steps that are not dates are in the order
     of the files, and "undated" is {"title" (what they are), "values" (their
-    numbers, None if those do not rise)}: a file with no times at all is one,
-    called by its name."""
-    steps, values, titles, dated = [], [], [], True
+    numbers, None if those do not rise), "months" (of each, where they are the
+    months of one year that is not said, else None)}: a file with no times at
+    all is one, called by its name."""
+    steps, values, titles, months, dated = [], [], [], [], True
     calendar = None
     unreadable = pending = 0
     for index, path in enumerate(members):
@@ -809,6 +872,7 @@ def _steps_of(members, read, dims=None):
             dated = False
             steps += [(name, index, at) for at, name in enumerate(names)]
             values += found.get("values") or [np.nan]
+            months += found.get("months") or [None] * len(names)
             titles.append(title)
     if dated:
         # (texts of dates in years of four digits are in the order of their times as they are, which is quicker)
@@ -827,6 +891,7 @@ def _steps_of(members, read, dims=None):
         "has_times": dated,
         "undated": None if dated else {
             "title": titles[0] if known else "Step", "values": [float(value) for value in values] if rising else None,
+            "months": months if len(months) == len(steps) and None not in months and len(set(months)) == len(months) else None,
         },
         "unreadable": unreadable,
         "pending": pending,
@@ -858,6 +923,10 @@ class Catalogue:
         self.grids = {}
         # stream -> its FVCOM mesh (see mesh)
         self._meshes = {}
+        # whether any of it is NEMO's (oceanval.nemo), and a Catalogue of the files beside it that have the thickness of its
+        # cells, if there are any
+        self.nemo = False
+        self.beside = None
 
     # ---- the times of the files not read yet ----
 
@@ -918,6 +987,7 @@ class Catalogue:
                 "last": times[-1] if times else None,
                 "times": times,
                 "has_times": stream["has_times"],
+                "months": stream["undated"] and stream["undated"]["months"],
                 "calendar": stream["calendar"],
                 "resolution": stream["resolution"],
                 # (of the files of two streams, told once)
@@ -927,6 +997,7 @@ class Catalogue:
                 "step_files": [index for _, index, _ in stream["steps"]],
                 "error": stream["error"],
                 "fvcom": stream.get("fvcom", False),
+                "nemo": self.nemo,
             })
             patterns.add(stream["pattern"])
             for name, about in stream["variables"].items():
@@ -948,6 +1019,8 @@ class Catalogue:
                     "mesh": about.get("mesh"),
                     "level_labels": about.get("level_labels"),
                     "surface_level": about.get("surface_level", 0),
+                    # where the thickness of NEMO's cells is, "" if it was not found, None if it is not asked
+                    "thickness": viewer_nemo.words(self, stream["id"], name),
                 })
         return {
             "simdir": self.simdir,
@@ -1026,6 +1099,8 @@ class Catalogue:
             for ds in self._open.values():
                 ds.close()
             self._open.clear()
+        if self.beside is not None:
+            self.beside.close()
 
     def _step(self, stream, step):
         stream = self.streams[int(stream)]
@@ -1158,6 +1233,17 @@ class Catalogue:
         sampled slice is missing."""
         from oceanval.viewer_plots import colour_limits
 
+        ends = self.ends(stream, names, level, missing, samples, first, last)
+        if not ends:
+            return None
+        (low, high), symmetric = colour_limits(ends)
+        return low, high, symmetric
+
+    def ends(self, stream, names, level=0, missing=(), samples=12, first=0, last=None, box=None, centre=None, convert=None):
+        """The least, greatest and least positive value (viewer_plots.ends) that limits is of. box: only of what the map has
+        there (viewer_plots.values_in; centre: the longitude it is about). convert: makes each slice's values those wanted."""
+        from oceanval import viewer_plots
+
         count = len(self.streams[int(stream)]["steps"])
         last = count - 1 if last is None else min(max(int(last), 0), count - 1)
         first = min(max(int(first), 0), last)
@@ -1166,17 +1252,16 @@ class Catalogue:
             steps = list(range(first, last + 1))
         else:
             steps = sorted({first + round(i * (count - 1) / (samples - 1)) for i in range(samples)})
-        low = high = None
+        found = []
         for step in steps:
             data, _ = self.field(stream, names, step, level, missing)
-            values = data.values[np.isfinite(data.values)]
-            if values.size:
-                low = float(values.min()) if low is None else min(low, float(values.min()))
-                high = float(values.max()) if high is None else max(high, float(values.max()))
-        if low is None:
-            return None
-        (low, high), symmetric = colour_limits([low, high])
-        return low, high, symmetric
+            if box is None:
+                values = data.values
+            else:
+                about = self.combined(stream, names)
+                values = viewer_plots.values_in(data, about, about["name"], box, self.mesh_under(stream, about), centre)
+            found += viewer_plots.ends(values if convert is None else convert(values))
+        return viewer_plots.ends(found)
 
 
 def _step_at(ds, dims, step):

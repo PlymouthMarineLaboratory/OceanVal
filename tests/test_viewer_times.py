@@ -9,10 +9,13 @@ import os
 import subprocess
 import sys
 
+import numpy as np
 import pytest
+import xarray as xr
 from viewer_simulations import fvcom_file, nemo_simulation, regular_file
 
 from oceanval import viewer_times as times
+from oceanval.viewer_catalogue import scan
 
 
 def test_the_times_of_a_file(tmp_path):
@@ -135,3 +138,42 @@ def test_the_cache_is_checked_by_several_threads_with_the_same_answer(tmp_path, 
     kept = times.load_cache(paths + [str(unknown)])
     assert set(kept) == set(paths) - {paths[3], paths[4]}
     assert times.load_cache([]) == {}
+
+
+def _months_file(path, name, values, units):
+    values = np.array(list(values), dtype="float64")
+    xr.Dataset(
+        {"sst": ((name, "lat", "lon"), np.zeros((len(values), 3, 4)) + values[:, None, None], {"units": "degC"})},
+        coords={
+            name: (name, values, {"units": units} if units else {}), "lat": ("lat", [50.0, 51.0, 52.0], {"units": "degrees_north"}),
+            "lon": ("lon", [0.0, 1.0, 2.0, 3.0], {"units": "degrees_east"}),
+        },
+    ).to_netcdf(path)
+    return str(path)
+
+
+@pytest.mark.parametrize("name, values, units, months", [
+    ("month", range(1, 13), None, list(range(1, 13))), ("time", [3, 6, 9, 12], "months", [3, 6, 9, 12]), ("T", [2, 1], "month", [2, 1]),
+    # numbers of nothing, more months than a year has, and halves of them
+    ("time", range(1, 13), None, None), ("time", range(1, 25), "months", None), ("time", [0.5, 1.5], "months", None),
+])
+def test_the_months_of_no_year(tmp_path, name, values, units, months):
+    """Which month each step is, where they have no year, for a simulation to be put beside another's by the month."""
+    path = _months_file(tmp_path / "m.nc", name, values, units)
+    assert times.file_times(path)["times"] == []
+    (stream,) = scan(path, 0).summary()["streams"]
+    assert stream["months"] == months and not stream["has_times"]
+
+
+def test_the_months_of_several_files(tmp_path):
+    # a file for each month
+    for month in (1, 2, 3):
+        _months_file(tmp_path / f"clim_{month:02d}.nc", "month", [month], None)
+    (stream,) = scan(str(tmp_path), 0).summary()["streams"]
+    assert stream["months"] == [1, 2, 3]
+    # and the same ones in each of two, which are not of one year
+    _months_file(tmp_path / "clim_04.nc", "month", [3], None)
+    (stream,) = scan(str(tmp_path), 0).summary()["streams"]
+    assert stream["months"] is None and stream["steps"] == 4
+    # (dates have none)
+    assert scan(regular_file(str(tmp_path / "r.nc")), 0).summary()["streams"][0]["months"] is None

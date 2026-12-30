@@ -6600,6 +6600,8 @@ class _Handler(recipes_gui._Handler):
             "/api/viewer/linked/limits",
             "/api/viewer/linked/stats",
             "/api/viewer/linked/values",
+            "/api/viewer/linked/point",
+            "/api/viewer/linked/point/plot",
             "/api/viewer/missing",
             "/api/viewer/point",
             "/api/viewer/point/plot",
@@ -6690,6 +6692,10 @@ class _Handler(recipes_gui._Handler):
             self._reply_json(200, self.app.viewer_linked_stats(query))
         elif url.path == "/api/viewer/linked/values":
             self._reply_json(200, self.app.viewer_linked_values(query))
+        elif url.path == "/api/viewer/linked/point":
+            self._reply_json(200, self.app.viewer_linked_point(query))
+        elif url.path == "/api/viewer/linked/point/plot":
+            self._reply_json(200, self.app.viewer_linked_point_plot(query))
         elif url.path == "/api/viewer/missing":
             self._reply_json(200, self.app.viewer_missing_guess(query))
         elif url.path == "/api/viewer/point":
@@ -6966,6 +6972,7 @@ class _Handler(recipes_gui._Handler):
             "/api/viewer/remove": lambda: app.viewer_remove(payload.get("viewer")),
             "/api/viewer/set_missing": lambda: app.viewer_set_missing(payload.get("viewer"), payload.get("missing")),
             "/api/viewer/point/close": lambda: app.viewer_point_close(payload.get("viewer"), payload.get("page")),
+            "/api/viewer/linked/point/close": lambda: app.viewer_linked_point_close(payload.get("page")),
             "/api/matchup/view": lambda: app.open_matchups(payload.get("kind"), payload.get("data_dir")),
             "/api/matchup/point/close": lambda: app.matchup_point_close(payload.get("page")),
             "/api/store/view": lambda: app.open_store(payload.get("kind")),
