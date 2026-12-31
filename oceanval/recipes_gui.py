@@ -929,7 +929,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
         token = urllib.parse.parse_qs(url.query).get("token", [""])[0]
-        if url.path != "/":
+        if url.path not in ("/", "/bokeh.min.js"):
             self._reply(404, "Not found", "text/plain; charset=utf-8")
         elif not self.page.authorised(token):
             self._reply(
@@ -937,6 +937,12 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 "This is not the link create_recipes printed.",
                 "text/plain; charset=utf-8",
             )
+        elif url.path == "/bokeh.min.js":
+            # what draws the map of the total depth
+            from oceanval.viewer_app import bokeh_js
+
+            with open(bokeh_js(), "rb") as file:
+                self._reply(200, file.read(), "text/javascript; charset=utf-8")
         else:
             self._reply(200, self.page.html(), "text/html; charset=utf-8")
 
@@ -961,6 +967,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 # only now, so the reply is sent before create_recipes returns
                 if reply["ok"]:
                     self.page.finish()
+        elif path == "/depth_map":
+            self._reply_json(*self.page.depth_map())
         elif path == "/appearance":
             # the button at the top right: light or dark, kept for every window (see oceanval.user_settings)
             try:
@@ -1125,6 +1133,13 @@ class RecipePage:
             "cpu_count": os.cpu_count(),
         }
         return render_page("create_recipes_gui.html", state)
+
+    def depth_map(self):
+        """The map of the simulation's total depth, if OceanVal works out its cell thickness (see oceanval.depth_map). Returns
+        the HTTP status and the reply for the page."""
+        from oceanval import depth_map
+
+        return depth_map.reply(self.context.get("depth_map"))
 
     def submit(self, payload):
         """Check what the page sent, and write the script if it is sound.

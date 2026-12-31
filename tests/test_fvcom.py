@@ -2,6 +2,7 @@
 opened by nctoolkit's open_fvcom, and matched up on its own mesh, with the
 depths of its sigma layers worked out from its files."""
 
+import glob
 import os
 
 import netCDF4
@@ -172,6 +173,33 @@ def test_fvcom_surface_matchup(fvcom_matchups):
     df = _read_point(fvcom_matchups, "surface", "surf")
     assert len(df) == len(SURFACE_POINTS)
     np.testing.assert_allclose(df.model, _salinity(df.lon, 0, 1), atol=1e-3)
+
+
+def test_layers_with_the_same_value_are_kept_apart(tmp_path, monkeypatch):
+    """In well mixed water nctoolkit dropped layers with the very value of another, and gave those left the depths of others."""
+    monkeypatch.chdir(tmp_path)
+    os.makedirs("sim")
+    os.makedirs("obs")
+    layers = np.array([30.0, 31, 31, 31, 34])
+    with netCDF4.Dataset(_make_fvcom("sim/fvcom_test_0001.nc"), "a") as data:
+        data["salinity"][:] = np.broadcast_to(layers[None, :, None], data["salinity"].shape)
+    # at this node h is 60 m, in five layers of 12 m
+    depths = np.array([12, 24, 36, 48, 51.0])
+    observed = np.interp(depths, np.arange(6, 60, 12), layers)
+    pd.DataFrame(dict(lon=-4.8, lat=50.2, year=2012, month=1, day=2, depth=depths, observation=observed)).to_csv(
+        "obs/obs.csv", index=False
+    )
+    oceanval.reset()
+    oceanval.add_point_comparison(name="salinity", source="mine", model_variable="salinity", obs_path="obs", vertical=True)
+    # (the second is read from the cache)
+    for _ in range(2):
+        oceanval.matchup(
+            sim_dir="sim", start=2012, end=2012, n_dirs_down=0, ask=False, cores=1, skip_unfinished=False, cache=True, overwrite=True
+        )
+        [path] = glob.glob("oceanval_matchups/point/**/salinity/**/*.csv", recursive=True)
+        got = pd.read_csv(path)
+        assert len(got) == len(depths)
+        np.testing.assert_allclose(got.model, got.observation, atol=1e-4)
 
 
 @pytest.mark.parametrize("name", ["fvcom", "fvcom_res", "fvcom_min_depth", "fvcom_max_depth", "fvcom_dz"])

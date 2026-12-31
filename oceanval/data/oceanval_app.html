@@ -5493,8 +5493,10 @@
         const stream = this.streamOf(now.stream);
         if (now.mesh) info.push(["FVCOM mesh", now.mesh === "node" ? "values on the nodes" : "values on the elements (triangles)"]);
         if (stream.nemo) info.push(["Model", "NEMO"]);
+        if (stream.roms) info.push(["Model", "ROMS"]);
         // (null: it has no levels)
         if (now.thickness !== null) info.push(["Cell thickness", now.thickness || "not found: its depths are nominal", Boolean(now.thickness)]);
+        if (now.depths_from) info.push(["Level depths", now.depths_from]);
         if (stream.pending > 0) info.push(["Time resolution", "being read"]);
       }
       // under the list of another simulation, whose these are is said
@@ -5552,7 +5554,7 @@
       this.$("c-level").hidden = !usesLevel;
       if (usesLevel) {
         const units = now.level_units ? ` ${now.level_units}` : "";
-        // FVCOM's sigma layers are named, as a layer is at no one depth
+        // FVCOM's sigma layers and ROMS's s levels are named, as they are at no one depth
         const options = now.level_values.map((value, index) => el("option", {
           value: String(index),
           text: now.level_labels ? now.level_labels[index] : `${typeof value === "number" ? +value.toPrecision(6) : value}${units}`,
@@ -6781,9 +6783,9 @@
       const depths = (one) => (one.level_labels || !one.level_values.every((value) => typeof value === "number") ? null : one.level_values.map((value) => Math.abs(value) * metresIn(one.level_units)));
       const own = depths(now), others = depths(entry);
       if (own && others) return { level: others.reduce((best, depth, at) => (Math.abs(depth - own[level]) < Math.abs(others[best] - own[level]) ? at : best), 0) };
-      // levels at no one depth: counted from the surface
+      // levels at no one depth: counted from the surface, if the other's are at none too (as many levels as there are depths is by chance)
       const down = Math.abs(level - (now.surface_level || 0));
-      if (down === 0 || now.levels === entry.levels) return { level: entry.surface_level ? entry.surface_level - down : down };
+      if (down === 0 || (now.levels === entry.levels && !own && !others)) return { level: entry.surface_level ? entry.surface_level - down : down };
       return { problem: `${name} has other levels, with no depths to match them by.` };
     }
 
@@ -8510,27 +8512,8 @@
   async function untilDrawn(view, wanted = () => true) {
     for (let waited = 0; view && view.has_finished && wanted() && waited < 1500 && !view.has_finished(); waited += 16) await sleep(16);
   }
-  // The frame is made as large as fits its box at its aspect, so the map fills the box's width or its height:
-  // what is round the frame (axes, colour bar, toolbar) is the figure's size less the frame's, as last laid out
-  function fitFigure(id, view) {
-    const holder = $(id), aspect = aspects[id];
-    if (!view || !view.model || !view.frame || !view.el || !aspect) {
-      holder.classList.add("is-stretch");
-      return false;
-    }
-    const box = holder.getBoundingClientRect(), outer = view.el.getBoundingClientRect(), frame = view.frame.bbox;
-    if (!box.width || !box.height || !frame.width || !frame.height) return false;
-    const aroundW = outer.width - frame.width, aroundH = outer.height - frame.height;
-    const width = Math.max(40, Math.floor(Math.min(box.width - aroundW, (box.height - aroundH) / aspect)));
-    const height = Math.max(40, Math.floor(width * aspect));
-    const model = view.model;
-    if (model.sizing_mode === "fixed" && model.frame_width === width && model.frame_height === height) return false;
-    holder.classList.remove("is-stretch");
-    model.setv({ sizing_mode: "fixed", width: null, height: null, frame_width: width, frame_height: height });
-    // a new frame size alone is not laid out until asked (a new sizing_mode is)
-    if (view.invalidate_layout) view.invalidate_layout();
-    return true;
-  }
+  // the map fills its box's width or its height, in proportion
+  const fitFigure = (id, view) => OceanValGUI.fitFigure($(id), view, aspects[id]);
   // fitted again once laid out at its size, as the axes' labels can take a little more or less room then
   async function fitAndSettle(id, view) {
     for (let pass = 0; pass < 3 && fitFigure(id, view); pass++) {
@@ -10800,6 +10783,7 @@
     // raw FVCOM output, worked out on its own mesh
     $("ao-fvcom-note").hidden = !state.analyze.fvcom;
     $("ao-fvcom-note").textContent = state.analyze.fvcom ? state.analyze.fvcom_note : "";
+    showDepthMap($("ao-fvcom-note"));
     showNemo($("ao-nemo-note"));
     for (const kind of ANALYSES) {
       // phenology and community composition are not offered for a physics-only model (see oceanval.model_types)
@@ -11623,6 +11607,20 @@
     const text = state.analyze.nemo_note;
     note.hidden = !text;
     note.replaceChildren(...(text ? [icon("info"), el("span", { text })] : []));
+    showDepthMap(note);
+  }
+  // the button for the map of the total depth, after a line that says how OceanVal works out the cell thickness (ROMS's and
+  // FVCOM's, see oceanval.depth_map): there while the line is
+  function showDepthMap(note) {
+    const names = state.analyze.depth_maps || [];
+    const there = note.nextElementSibling && note.nextElementSibling.classList.contains("depth-map__open") ? note.nextElementSibling : null;
+    const key = JSON.stringify(names);
+    if (there && there.dataset.names === key && !note.hidden) return;
+    if (there) there.remove();
+    if (note.hidden || !names.length) return;
+    const button = OceanValGUI.depthMapButton({ names, ask: (name) => post("api/analyze_depth_map", { name }), bokeh: ensureBokeh });
+    button.dataset.names = key;
+    note.after(button);
   }
 
   // the thickness question of a pop-out (prefix clim, chg or trans), when it is active and a simulation needs one
@@ -11638,7 +11636,10 @@
     row.querySelector("[data-thickness-q]").textContent = thicknessQuestion(sims);
     showNemo(row.querySelector("[data-nemo]"));
     const note = $(`${prefix}-fvcom-thickness`);
-    if (note) note.hidden = !active || !fvcom;
+    if (note) {
+      note.hidden = !active || !fvcom;
+      showDepthMap(note);
+    }
     // a comparison with FVCOM output beside output on a grid: that output is regridded, so it says why it is not asked about
     const scNote = $(`${prefix}-sc-thickness`);
     scNote.hidden = !active || !sims || fvcom || !fvcomSims.length;

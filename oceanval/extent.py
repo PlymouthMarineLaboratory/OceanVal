@@ -510,11 +510,21 @@ def lonlat(data):
     return tuple(np.asarray(variable.values, dtype="float64") for variable in (found.lon, found.lat))
 
 
-def _known_to_cdo(data, found):
+# CDO reads no more names than this of a variable's coordinates attribute, and says nothing of the rest
+_CDO_NAMES = 5
+
+
+def _known_to_cdo(data, variable, found):
     """Whether CDO finds the places itself: they are what the variable's
-    coordinates attribute names, or its axes, and their attributes say so."""
+    coordinates attribute names, or its axes, and their attributes say so.
+    Those named after its first five names CDO does not see: xarray writes
+    ROMS output with "Cs_r lon_rho hc h Vtransform lat_rho"."""
     if found.how not in (NAMED, AXES) or not found.sure:
         return False
+    if found.how == NAMED:
+        read = _attribute(variable, "coordinates").split()[:_CDO_NAMES]
+        if not {found.lon.name, found.lat.name} <= set(read):
+            return False
     return not (found.how == AXES and any(one.name not in data.dims for one in (found.lon, found.lat)))
 
 
@@ -600,7 +610,7 @@ def grid_file(path, name=None):
             gaps = grid not in _whole and _has_nan(found.lat)
             if not gaps:
                 _whole.add(grid)
-        if _known_to_cdo(data, found) and not gaps:
+        if _known_to_cdo(data, variable, found) and not gaps:
             return None
         if gaps:
             found = _filled(found)

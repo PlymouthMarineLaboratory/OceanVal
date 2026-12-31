@@ -1531,6 +1531,123 @@ const OceanValGUI = (() => {
     host.classList.add("word-filters");
     return host;
   }
+  // ---- the map of the total depth (see oceanval.depth_map) ----
+  // The button beside the line that says OceanVal works out the cell thickness (of ROMS and FVCOM output), and the pop-out it
+  // opens. names: the simulations there is a map of (one, unless simulations are compared); ask(name): what the server says
+  // of it, {ok, item, notes, words}; bokeh(): whether Bokeh, which draws it, is loaded.
+  function depthMapButton({ names, ask, bokeh }) {
+    const button = el("button", { type: "button", class: "btn btn--ghost depth-map__open", "aria-haspopup": "dialog", text: "Show total depth" });
+    button.addEventListener("click", () => openDepthMap({ names, ask, bokeh, opener: button }));
+    return button;
+  }
+
+  // BokehJS, loaded once by a page that has no other use for it
+  let bokehLoading = null;
+  function loadBokeh(src) {
+    if (window.Bokeh) return Promise.resolve(true);
+    bokehLoading = bokehLoading || new Promise((resolve) => {
+      const script = el("script", { src });
+      script.addEventListener("load", () => resolve(Boolean(window.Bokeh)));
+      script.addEventListener("error", () => { bokehLoading = null; resolve(false); });
+      document.head.append(script);
+    });
+    return bokehLoading;
+  }
+
+  // The frame of a figure is made as large as fits its box at its aspect (height / width), so a map keeps its proportions:
+  // what is round the frame (colour bar, toolbar) is the figure's size less the frame's, as last laid out. Returns whether
+  // it was changed. With no aspect the figure fills its box.
+  function fitFigure(holder, view, aspect) {
+    if (!view || !view.model || !view.frame || !view.el || !aspect) {
+      holder.classList.add("is-stretch");
+      return false;
+    }
+    const box = holder.getBoundingClientRect(), outer = view.el.getBoundingClientRect(), frame = view.frame.bbox;
+    if (!box.width || !box.height || !frame.width || !frame.height) return false;
+    const aroundW = outer.width - frame.width, aroundH = outer.height - frame.height;
+    const width = Math.max(40, Math.floor(Math.min(box.width - aroundW, (box.height - aroundH) / aspect)));
+    const height = Math.max(40, Math.floor(width * aspect));
+    const model = view.model;
+    if (model.sizing_mode === "fixed" && model.frame_width === width && model.frame_height === height) return false;
+    holder.classList.remove("is-stretch");
+    model.setv({ sizing_mode: "fixed", width: null, height: null, frame_width: width, frame_height: height });
+    // a new frame size alone is not laid out until asked (a new sizing_mode is)
+    if (view.invalidate_layout) view.invalidate_layout();
+    return true;
+  }
+
+  function openDepthMap({ names, ask, bokeh, opener }) {
+    document.getElementById("depth-map")?.remove();
+    const box = el("div", { class: "depth-map__box", id: "depth-map-box" });
+    const words = el("p", { class: "depth-map__words", id: "depth-map-words", role: "status" });
+    const pick = names.length > 1
+      ? el("select", { class: "s-select", id: "depth-map-sim", "aria-label": "Simulation" }, ...names.map((name) => el("option", { value: name, text: name })))
+      : null;
+    const done = el("button", { type: "button", class: "btn", id: "depth-map-close", text: "Close" });
+    const overlay = el("div", { class: "picker", id: "depth-map" },
+      el("div", { class: "picker__card depth-map__card", role: "dialog", "aria-modal": "true", "aria-labelledby": "depth-map-title" },
+        el("div", { class: "depth-map__body" },
+          el("div", { class: "depth-map__head" }, el("h2", { id: "depth-map-title", text: "Total depth (m)" }), pick || ""),
+          box, words),
+        el("div", { class: "picker__foot" }, done)));
+    // the figure shown, and which ask it is: a later one, or closing, ends those before it
+    let figure = null, aspect = null, asked = 0;
+    const clear = () => { try { if (figure) figure.remove(); } catch (error) { /* already gone */ } figure = null; };
+    const fit = async () => {
+      for (let pass = 0; pass < 3 && figure && fitFigure(box, figure, aspect); pass++) {
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      }
+    };
+    const say = (text, busy) => {
+      clear();
+      box.className = "depth-map__box";
+      box.replaceChildren(el("p", { class: "depth-map__empty", role: "status" },
+        busy ? el("span", { class: "depth-map__spinner", "aria-hidden": "true" }) : "", el("span", { text })));
+    };
+    async function show() {
+      const mine = ++asked;
+      words.textContent = "";
+      say("Working out the total depth…", true);
+      let reply;
+      try {
+        const answers = await Promise.all([ask(pick ? pick.value : names[0]), bokeh()]);
+        reply = answers[1] ? answers[0] : { ok: false, error: "Bokeh could not be loaded, so the map cannot be drawn." };
+      } catch (error) {
+        reply = { ok: false, error: "OceanVal did not answer. Is it still running?" };
+      }
+      if (mine !== asked) return;
+      if (!reply.ok) { say(reply.error || "The total depth could not be worked out.", false); return; }
+      box.replaceChildren();
+      box.className = "depth-map__box is-drawn is-stretch";
+      aspect = reply.item.aspect || null;
+      const made = await window.Bokeh.embed.embed_item(reply.item, "depth-map-box");
+      const view = Array.from(made.roots || made)[0];
+      if (mine !== asked) { try { view.remove(); } catch (error) { /* already gone */ } return; }
+      figure = view;
+      words.textContent = reply.words;
+      // Bokeh sets the frame once it has drawn the figure
+      for (let waited = 0; view.has_finished && waited < 1500 && !view.has_finished(); waited += 16) await new Promise((resolve) => setTimeout(resolve, 16));
+      await fit();
+    }
+    const resized = () => { if (figure) fit(); };
+    const close = () => {
+      asked += 1;
+      clear();
+      window.removeEventListener("resize", resized);
+      overlay.remove();
+      if (opener) opener.focus();
+    };
+    window.addEventListener("resize", resized);
+    done.addEventListener("click", close);
+    overlay.addEventListener("click", (event) => { if (event.target === overlay) close(); });
+    // (not the pop-out's under it, which Escape closes too)
+    overlay.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } });
+    if (pick) pick.addEventListener("change", show);
+    document.body.append(overlay);
+    done.focus();
+    show();
+  }
+
   // every filter box in the page, built once
   const buildWordFilters = () => document.querySelectorAll(".word-filters[data-skip]").forEach((host) => { if (!host.dataset.built) { host.dataset.built = "1"; wordFilters(host); } });
 
@@ -1538,5 +1655,6 @@ const OceanValGUI = (() => {
     ICONS, COG, PML_LOGO, $, el, icon, shorten, plural, toast, pageId, heartbeat, tellVisibility, mountChrome, setAppearance, setBack, variableBox, nameBox, searchMatcher,
     expression, writtenName, nameAt,
     withChoices, choicesOpen, closeChoices, syncRequired, wordList, wordFilters, buildWordFilters,
+    depthMapButton, loadBokeh, fitFigure,
   };
 })();

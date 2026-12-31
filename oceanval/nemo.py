@@ -340,6 +340,9 @@ def sentence_of(found):
         return ""
     if len(found) == 1:
         return found[names[0]].sentence()
+    if not all(isinstance(found[name], Found) for name in names):
+        # ROMS output among them (see oceanval.roms), whose thickness is its own
+        return " ".join(f"{name}: {found[name].sentence()}" for name in names)
     where = {found[name].where() if found[name].thickness else "" for name in names}
     they = f"{', '.join(names[:-1])} and {names[-1]} are" if len(names) > 1 else f"{names[0]} is"
     start = f"OceanVal thinks {they} NEMO output"

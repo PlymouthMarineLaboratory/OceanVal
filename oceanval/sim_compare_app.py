@@ -50,6 +50,7 @@ import pandas as pd
 from oceanval import (
     analysis,
     analysis_forms,
+    depth_map,
     extent,
     fvcom,
     grid_align,
@@ -179,6 +180,7 @@ class SimCompareSteps:
         self.sc_placed = None
         self.analyze_placed = None
         self.analyze_nemo = {}
+        self.analyze_depths = {}
         self._sc_missing_forget()
         self.sc_unit_rows = None
         self.sc_unit_boxes = {}
@@ -314,6 +316,7 @@ class SimCompareSteps:
             for number, row in enumerate(sim_rows):
                 row["community"] = number >= len(sim_rows) - len(added)
         nemos = {name: look_for_nemo(placed[name], simdirs[name], streams[name]) for name in names}
+        depths = depth_map.sources(placed, nemos)
         with self._lock:
             if self.view != "simcompare_variables":
                 return 409, {"ok": False, "error": "This step is over."}
@@ -321,7 +324,7 @@ class SimCompareSteps:
             self._keep_community(section)
             self.sc_placed = placed
             self.analyze_placed = sim_compare_forms.combined(placed)
-            self._keep_nemo(nemos)
+            self._keep_nemo(nemos, depths)
             # a formula's units are shown for the user to check, but FVCOM output cannot be converted
             unit_rows = sim_compare_forms.unit_rows(placed, formulas=not all_fvcom)
             if unit_rows != self.sc_unit_rows:

@@ -1955,14 +1955,14 @@ def simulation_files(simdir, ndown, exclude=None, require=None, paths=None):
 
 
 def _look_for_nemo(simdir, ndown, paths=None, **filters):
-    """What there is of NEMO in a simulation (nemo.Found: its cell thickness, as matchup() takes it), or None if it is not
-    NEMO's. paths: as simulation_files takes them."""
-    from oceanval import nemo
+    """What there is of NEMO in a simulation (nemo.Found: its cell thickness, as matchup() takes it) or of ROMS (roms.Found), or None
+    if it is neither's. paths: as simulation_files takes them."""
+    from oceanval import nemo, roms
 
     examples = simulation_files(simdir, ndown, paths=paths, **filters)
     folders = [*dict.fromkeys(os.path.dirname(path) for path in examples), simdir]
     with netcdf_lock.LOCK:
-        return nemo.look(examples, folders, anywhere=True)
+        return nemo.look(examples, folders, anywhere=True) or roms.look(examples)
 
 
 def extract_recipe_variable_mapping(
@@ -3137,11 +3137,16 @@ def _create_recipes(
 
     if gui:
         # only needed when asked for, and it imports this module
+        from oceanval import depth_map
         from oceanval.recipes_gui import choose_recipes
 
         long_names = _variable_long_names(simdir, ndown, **filters)
         available = set(long_names)
         nemo_found = None if fvcom else _look_for_nemo(simdir, ndown, found_files, **filters)
+        # what the map of its total depth is made from, if OceanVal works out its cell thickness
+        depths = depth_map.source(
+            nemo_found, simulation_files(simdir, ndown, paths=found_files, **filters) if fvcom else (),
+        )
         # what was identified is in the output, even where xarray and CDO
         # disagree about a variable's name
         for model_variable in mapping.values():
@@ -3172,9 +3177,10 @@ def _create_recipes(
             "model_type": model_type,
             # whether the model covers the globe: a dataset only for a global model is offered if so
             "global_model": global_model,
-            # NEMO output: what the user is told of it, and its cell thickness, which its box starts with
-            "nemo_note": "" if nemo_found is None else nemo_found.sentence(),
+            # NEMO, ROMS or FVCOM output: what the user is told of it, and its cell thickness, which its box starts with
+            "nemo_note": depth_map.FVCOM_NOTE if fvcom else "" if nemo_found is None else nemo_found.sentence(),
             "nemo_thickness": "" if nemo_found is None else nemo_found.thickness,
+            "depth_map": depths,
         }
         chosen = choose_recipes(mapping, domain, available, context, write)
         if chosen is None:

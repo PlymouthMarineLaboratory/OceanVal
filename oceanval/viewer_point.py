@@ -34,13 +34,16 @@ from typing import NamedTuple
 import numpy as np
 import xarray as xr
 
-from oceanval import viewer_catalogue, viewer_nemo, viewer_places, viewer_point_read, viewer_times
+from oceanval import viewer_catalogue, viewer_nemo, viewer_places, viewer_point_read, viewer_roms, viewer_times
 from oceanval.netcdf_lock import LOCK
 from oceanval.transects import format_lat, format_lon
 from oceanval.unit_display import _SUPERSCRIPT
 
 # the most depths of a plot of several, which are told apart by their colours
 DEPTHS_MOST = 8
+
+
+NO_SURFACE = "The files have no sea surface height (zeta), so the depths are those of the water at rest."
 
 
 class Plot(NamedTuple):
@@ -202,7 +205,7 @@ class Look(NamedTuple):
 
 
 def depth_text(about, level):
-    """What a level is called: its depth, or its number where it has none (GETM's levels, FVCOM's layers)."""
+    """What a level is called: its depth, or its number where it has none (GETM's levels, FVCOM's layers, ROMS's)."""
     if about.get("level_texts"):
         return about["level_texts"][level]
     names = about.get("level_labels")
@@ -215,7 +218,7 @@ def depth_text(about, level):
 
 
 def at_depths(about, depths):
-    """What is known of a variable on FVCOM's layers or NEMO's levels (about), with these depths (m, one for each) in place
+    """What is known of a variable on the levels of FVCOM, ROMS or NEMO (about), with these depths (m, one for each) in place
     of their numbers or their nominal depths."""
     # to the cm near the surface, or as finely as it takes to tell them apart
     fine = int(np.clip(np.ceil(-np.log10(np.abs(np.diff(depths)).min())), 0, 4)) if len(depths) > 1 else 0
@@ -307,20 +310,22 @@ class CellData:
             "time_name": record["time_name"] if about["timed"] else None,
             "time_attributes": viewer_times.DECODED_BY,
         }
-        # FVCOM's layers are at depths of their own at each place, which go up and down with the sea surface
-        # (viewer_mesh.Column; None: they have no depths): it is read with the values, at the same times
+        # FVCOM's layers and ROMS's levels are at depths of their own at each place, which go up and down with the sea surface
+        # (viewer_mesh.Column, viewer_roms.Column; None: they have no depths): it is read with the values, at the same times
         self.column = None
         if about.get("mesh") and about["vertical"]:
             place = self.cell[about["mesh"]]
             self.column = catalogue.mesh(self.stream).column(about["vertical"], about["mesh"], place)
+        elif about["vertical"]:
+            self.column = viewer_roms.column(catalogue, self.stream, about, self.cell)
         if self.column is not None:
-            self.spec["beside"] = {"name": "zeta", "axes": ["t", self.column.nodes]}
+            self.spec["beside"] = self.column.beside
         # NEMO's levels are too, where the thickness of its cells is known (viewer_nemo.Cells). It is not read on the click
         self.cells = self._thickness() if depths and self.column is None else None
-        # the sea surface at every time read, in a column as the values are (NaN: not read), whether a file had none (it
-        # is taken as 0), and the depth of the water the layers are named by
-        self._surface = np.empty(0)
-        self.still = False
+        # the sea surface at every time read, as the values are, at each of the column's places (NaN: missing, or not read),
+        # whether a file had none (it is taken as 0), and the depth of the water the levels are named by
+        self._surface = np.empty((0, 1))
+        self._no_surface = False
         self._named_water = None
         # told of whatever is read (version counts it), and held to look at it
         self.changed = threading.Condition()
@@ -363,19 +368,29 @@ class CellData:
 
     def known(self, want):
         """What is known of the variable, with its levels at their depths here as far as they are known before a plot of it
-        is read (see find_depths): FVCOM's layers are at those of the water at rest."""
+        is read (see find_depths): FVCOM's layers and ROMS's levels are at those of the water at rest."""
         if self.column is not None:
-            return at_depths(self.about, self.column.depths(self.column.h))
+            depths = self.column.rest()
+            return self.about if depths is None else at_depths(self.about, depths)
         depths = self.cells.depths(want, self.steps(want.first, want.last)) if self.cells is not None else None
         return self.about if depths is None else at_depths(self.about, depths)
+
+    @property
+    def still(self):
+        """Whether its depths are those of the water at rest, as the files do not say where the sea surface is."""
+        return self.column is not None and not self.column.failed and (self._no_surface or self.column.still)
 
     def notes(self):
         """What the user is told of the depths of its plots, in words."""
         if self.still:
-            return ["The files have no sea surface height (zeta), so the depths are those of the water at rest."]
+            return [NO_SURFACE if self._no_surface else viewer_roms.STILL_THERE]
+        if self.column is not None:
+            return list(filter(None, [self.column.failed]))
         if self.cells is not None:
             return list(filter(None, [self.cells.note()]))
-        return [viewer_nemo.NOT_FOUND] if viewer_nemo.words(self.catalogue, self.stream, self.names[0]) == "" else []
+        if viewer_nemo.words(self.catalogue, self.stream, self.names[0]) == "":
+            return [viewer_nemo.NOT_FOUND]
+        return list(filter(None, [viewer_roms.not_found(self.catalogue, self.stream, self.about)]))
 
     # ---- the values ----
 
@@ -444,32 +459,30 @@ class CellData:
                 self._add_surface(at, [answer.get("beside") for answer in members])
 
     def _add_surface(self, at, answers):
-        """Put the sea surface read with some values in its column: the mean of its nodes', 0 where it is missing."""
-        if len(self._surface) < self._size:
-            grown = np.full(max(self._size, 2 * len(self._surface)), np.nan)
-            grown[:len(self._surface)] = self._surface
-            self._surface = grown
+        """Put the sea surface read with some values in its column, at each of the places it is read at."""
+        values = np.zeros((len(at), 1))
         if answers[0] is None:
-            self.still = True
-            self._surface[at] = 0.0
-            return
-        raw = np.concatenate([_unpacked(answer["values"]) for answer in answers])
-        values = decoded(raw.reshape(len(at), -1), answers[0]["attributes"], [])
-        self._surface[at] = np.where(np.isfinite(values), values, 0.0).mean(axis=1)
+            self._no_surface = True
+        else:
+            raw = np.concatenate([_unpacked(answer["values"]) for answer in answers])
+            values = decoded(raw.reshape(len(at), -1), answers[0]["attributes"], [])
+        held, places = self._surface, max(self._surface.shape[1], values.shape[1])
+        if len(held) < self._size or held.shape[1] < places:
+            self._surface = np.full((max(self._size, 2 * len(held)) if len(held) < self._size else len(held), places), np.nan)
+            self._surface[:len(held)] = held
+        self._surface[at] = values
 
     def _water(self, files, rows):
-        """The mean depth of the water over those of the times that have been read, or None if there is none. A layer is
-        always the same share of it, so its mean depth is that share of this. Called holding changed, the answers settled."""
+        """The mean depth of the water over those of the times that have been read, as the column has it, or None if there is
+        none. Called holding changed, the answers settled."""
         if self.column is None or not len(self._surface):
             return None
         base = self._base[files]
         seen = (base >= 0) & (rows < self._rows[files])
-        water = self.column.h + self._surface[(base + rows)[seen]]
-        water = water[water > 0]
-        return float(water.mean()) if len(water) else None
+        return self.column.water(self._surface[(base + rows)[seen]]) if seen.any() else None
 
     def _about(self, want, steps, complete):
-        """What is known of the variable, for a plot (None: nothing more): FVCOM's layers and NEMO's levels are at their
+        """What is known of the variable, for a plot (None: nothing more): the levels of FVCOM, ROMS and NEMO are at their
         depths, at the time it is of or on average over those read so far. Where the depths are only names (of a plot of one
         or several of them), they stay as they are until all of it has been read, as a figure is drawn again for another
         name."""
@@ -655,6 +668,8 @@ class CellData:
         at the ends are looked at for the time wanted. Then how deep they are, where NEMO's cells say it: a level with data
         but no cell (values that are not marked as missing below the sea bed) is left out. here: the _Here to read them
         with. read: what reads the thickness of the cells (see Job.read; by default, this process)."""
+        if self.column is not None:
+            self.column.load()
         if self.depths_found(want):
             return
         look = self.look(want) if self.depths is None else None
@@ -941,7 +956,7 @@ def read_here(data, state):
 class State(NamedTuple):
     """How far the reading of a plot has got: the plot, its depths (None: not known yet), its Steps, the values and
     whether each has been read (times by depths), the files whose times are not known yet, how
-    many files there are, the version of the data, and, for FVCOM's layers and NEMO's levels, what is known of the variable
+    many files there are, the version of the data, and, for the levels of FVCOM, ROMS and NEMO, what is known of the variable
     with the depths they are at (None: as CellData.about has it)."""
 
     want: Want
@@ -1052,6 +1067,8 @@ class Job:
             if not data.looked:
                 # (the click's was let go of: this also tells how long the cell takes to read)
                 data.look(self.want)
+            if data.column is not None:
+                data.column.load()
             one = self.want.plot.times == "one"
             if one or data.levels(self.want) is None:
                 with _Here(data) as here:

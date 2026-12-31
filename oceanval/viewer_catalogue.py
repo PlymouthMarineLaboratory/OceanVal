@@ -29,7 +29,7 @@ from xarray.backends.locks import HDF5_LOCK, NETCDFC_LOCK, combine_locks
 
 from oceanval import nemo, unfinished
 from oceanval import viewer_mesh as fvcom
-from oceanval import viewer_nemo, viewer_places
+from oceanval import viewer_nemo, viewer_places, viewer_roms
 from oceanval import viewer_times as file_times
 from oceanval.create_recipes import _file_pattern, simulation_paths
 from oceanval.netcdf_lock import LOCK
@@ -65,6 +65,9 @@ def _is_vertical(ds, dim):
             return True
         if str(attrs.get("standard_name", "")) in ("depth", "height", "altitude"):
             return True
+    # (the edges of ROMS's cells, which CROCO's files can have no variable of; not a prefix, as "s_w" begins other words)
+    if name == viewer_roms.EDGES:
+        return True
     return any(name.startswith(word) for word in _VERTICAL) or any(word in name for word in _LAYERED)
 
 
@@ -171,6 +174,8 @@ def describe_variables(ds, times):
     ends = {}
     # vertical dim -> which way its depths run (see _positive)
     ways = {}
+    # vertical dim -> which end is the surface, where its values are s or sigma (viewer_roms.surface_end), else None
+    shares = {}
     # dimensions -> the variables on them, which every variable on them shares (see _lonlat)
     spanning = {}
     places = {
@@ -215,13 +220,17 @@ def describe_variables(ds, times):
             horizontal = [cells]
         levels = int(variable.sizes[vertical]) if vertical else 1
         labels, surface = None, 0
-        if vertical and levels > 1 and not _has_depths(ds, vertical):
+        # (values that are no depths: ROMS's s, a share of the water)
+        if vertical and vertical not in shares:
+            shares[vertical] = viewer_roms.surface_end(ds, vertical)
+        own = bool(vertical) and shares[vertical] is None and _has_depths(ds, vertical)
+        if vertical and levels > 1 and not own:
             if vertical not in ends:
-                ends[vertical] = _ends(ds, name, vertical, next(iter(time_dims), None))
+                ends[vertical] = shares[vertical] or _ends(ds, name, vertical, next(iter(time_dims), None))
             if ends[vertical]:
                 labels, surface = _labels(levels, ends[vertical])
         if vertical and vertical not in ways:
-            ways[vertical] = _positive(ds, vertical)
+            ways[vertical] = _positive(ds, vertical) if own else None
         found[name] = {
             "long_name": _attr(variable, "long_name") or _attr(variable, "standard_name"),
             "units": _attr(variable, "units"),
@@ -230,8 +239,8 @@ def describe_variables(ds, times):
             "time_dims": time_dims,
             "vertical": vertical,
             "levels": levels,
-            "level_values": _level_values(ds, vertical) if vertical else None,
-            "level_units": _attr(ds[vertical], "units") if vertical and vertical in ds.variables else "",
+            "level_values": None if not vertical else list(range(levels)) if shares[vertical] else _level_values(ds, vertical),
+            "level_units": _attr(ds[vertical], "units") if vertical in ds.variables and not shares[vertical] else "",
             # which way the levels' own depths run, None if they have none (their values are then only numbers)
             "level_positive": ways[vertical] if vertical else None,
             # named only when the levels have no depths and which end is the surface could be told
@@ -652,6 +661,7 @@ def scan(simdir, ndown, exclude="", require="", progress=lambda **_: None, stopp
     found = Catalogue(root, int(ndown or 0), [dict(stream, id=number) for number, stream in enumerate(streams)], read)
     found.grids = {path: grid for pattern, grid in grids.items() for path in groups[pattern]}
     found.nemo = any(stream["nemo"] for stream in streams)
+    viewer_roms.share(found.streams)
     if found.nemo and not stopped():
         found.beside = _thickness_beside(found, groups, simdir)
     return found
@@ -771,7 +781,7 @@ def _streams(pattern, members, read, grid=None):
     bathymetry) being with the first. grid: the places of their cells, from another file (see _grids_beside)."""
     first = members[0]
     axes = [read[first], *read[first].get("others", ())]
-    variables, error, is_fvcom, is_nemo, thicknesses, steps = {}, None, False, False, {}, None
+    variables, error, is_fvcom, is_nemo, thicknesses, steps, of_roms = {}, None, False, False, {}, None, None
     try:
         with LOCK:
             with open_dataset(first, grid) as ds:
@@ -782,6 +792,7 @@ def _streams(pattern, members, read, grid=None):
                 # (looked for in any file, as one of NEMO's can have lost all that says so)
                 thicknesses = {} if is_fvcom else {point: nemo.thickness(ds, point) for point in "tuv"}
                 steps = nemo.partial_steps(ds)
+                of_roms = viewer_roms.described(ds, first)
                 for name, about in variables.items():
                     if about["vertical"] and not is_fvcom:
                         about["point"] = nemo.point_of(ds, name, about["vertical"], first)
@@ -810,6 +821,8 @@ def _streams(pattern, members, read, grid=None):
                 "nemo": is_nemo,
                 "thickness": _thickness_in(mine, thicknesses),
                 "steps_thickness": steps,
+                # how deep ROMS's levels are, as far as it says (viewer_roms.Found), or None: it is not ROMS's
+                "roms": of_roms,
                 **_timeline(members, read, dims),
             })
     return streams
@@ -993,6 +1006,7 @@ class Catalogue:
                 "error": stream["error"],
                 "fvcom": stream.get("fvcom", False),
                 "nemo": self.nemo,
+                "roms": stream.get("roms") is not None,
             })
             patterns.add(stream["pattern"])
             for name, about in stream["variables"].items():
@@ -1016,6 +1030,8 @@ class Catalogue:
                     "surface_level": about.get("surface_level", 0),
                     # where the thickness of NEMO's cells is, "" if it was not found, None if it is not asked
                     "thickness": viewer_nemo.words(self, stream["id"], name),
+                    # and where the depths of ROMS's levels are from, None if it is on none
+                    "depths_from": viewer_roms.words(self, stream["id"], about),
                 })
         return {
             "simdir": self.simdir,

@@ -7,6 +7,7 @@ import datetime
 import math
 import os
 import re
+import subprocess
 import traceback
 import warnings
 import pickle
@@ -25,6 +26,7 @@ from oceanval import live
 from oceanval import model_expr
 from oceanval import obs_convert
 from oceanval import prompts
+from oceanval import roms
 from oceanval import sea_ice
 from oceanval import server_trouble
 from oceanval import surface
@@ -367,7 +369,13 @@ def _regrid_onto_common_grid(ds_model, ds_obs):
     # a global ORCA grid's halo kept CDO from joining its edges (a column with
     # no model value at 72.6E for eORCA025)
     _without_orca_halo(ds_model, ds_xr)
-    ds_obs.crop(lon=[model_lon_min, model_lon_max], lat=[model_lat_min, model_lat_max])
+    ds_model.run()
+    ds_obs.run()
+    # observations on the model's own grid: each cell is its own nearest, and interpolating would lose those beside land. They
+    # are not cropped: the box is of the cells with values, so rows and columns of land alone would go, and the grids differ
+    same = len(ds_model) == len(ds_obs) == 1 and _same_cells(ds_model[0], ds_obs[0])
+    if not same:
+        ds_obs.crop(lon=[model_lon_min, model_lon_max], lat=[model_lat_min, model_lat_max])
 
     lon_min, lon_max, lat_min, lat_max = _lonlat_bounds(ds_obs)
     if (lon_max - lon_min) > 90 or (lat_max - lat_min) > 90:
@@ -383,9 +391,94 @@ def _regrid_onto_common_grid(ds_model, ds_obs):
         for ds in (ds_model, ds_obs):
             surface.finite_missing(ds)
             ds.to_latlon(lon=lons, lat=[lat_min, lat_max], res=COMMON_RES)
-    else:
-        surface.finite_missing(ds_model)
-        ds_model.regrid(ds_obs, method="bil")
+        return
+    ds_model.run()
+    ds_obs.run()
+    surface.finite_missing(ds_model)
+    ds_model.regrid(ds_obs, method="nn" if same else "bil")
+    if len(ds_model) == len(ds_obs) == 1:
+        ds_model.run()
+        # CDO can leave the model the names of its own dimensions (ROMS's xi_rho and eta_rho), which nctoolkit takes for
+        # another grid when it merges the two
+        names = [(old, new) for old, new in zip(_rows_and_columns(ds_model[0]), _rows_and_columns(ds_obs[0])) if old != new]
+        if names:
+            ds_model.nco_command("ncrename " + " ".join(f"-d {old},{new}" for old, new in names))
+            ds_model.run()
+
+
+def _to_depths(ds, levels, thickness):
+    """Take ds, one file of a model with its surface first, to depths, linearly between the middles of its cells, whose
+    thickness is in a file. Between the surface and the middle of the top cell is the value of the top cell.
+
+    nctoolkit (1.4.0)'s vertical_interp takes the top cell to be at a depth of 0, not at its middle, so all it gives between
+    the surface and the second level is wrong. It also needs the thickness to be on the very points of the variable, which
+    ROMS's velocities are not."""
+    ds.run()
+    middles = roms.on_points_of(nc.open_data(thickness, checks=False), ds[0])
+    middles.rename({middles.variables[0]: "depth"})
+    middles.run()
+    # below the bed the model is missing, so what is there does not matter, but it has to be deeper
+    middles.cdo_command("setmisstoc,1")
+    middles.run()
+    half = middles.copy()
+    half.divide(2)
+    middles.vertical_cumsum()
+    middles.subtract(half)
+    middles.run()
+    top = middles.copy()
+    top.cdo_command("-chname,depth,top -sellevidx,1")
+    top.run()
+    # the depth wanted in each cell: that of the level, or of the middle of the top cell if that is deeper
+    wanted = middles.copy()
+    wanted.cdo_command(f"-expr,'wanted=depth*0+clev(depth)' -intlevel,{','.join(str(float(level)) for level in levels)}")
+    wanted.run()
+    wanted.cdo_command(f"merge {top[0]}")
+    wanted.run()
+    wanted.cdo_command("expr,'depth=(wanted>top)?wanted:top'")
+    wanted.run()
+    with tempfile.TemporaryDirectory(prefix="oceanval_depths_") as folder:
+        axis, out = os.path.join(folder, "axis.txt"), os.path.join(folder, "out.nc")
+        with open(axis, "w") as f:
+            f.write(f"zaxistype = depth_below_sea\nsize = {len(levels)}\nlevels = {' '.join(str(float(level)) for level in levels)}\n")
+        done = subprocess.run(
+            ["cdo", "-s", "-L", f"-setzaxis,{axis}", f"-intlevel3d,{wanted[0]}", ds[0], middles[0], out], capture_output=True, text=True
+        )
+        if done.returncode != 0 or not os.path.exists(out):
+            raise ValueError(f"The model could not be taken to the depths of the observations: {done.stderr.strip()}")
+        made = nc.open_data(out, checks=False)
+        # (a copy of its own, which nctoolkit keeps)
+        made.cdo_command("copy")
+        made.run()
+    ds.current = made.current
+
+
+def _only_where_both(ds):
+    """Set the model and the observations of a matchup missing where either is. (nctoolkit's + of a dataset and a mask was
+    CDO's yearadd where each year has one time, as from a December to a January, which stops as the mask is one variable.)"""
+    ds.cdo_command("-aexpr,'observation=observation+(model-model);model=model+(observation-observation)'")
+    ds.run()
+
+
+def _rows_and_columns(path):
+    """The names of the last two dimensions of the variable with the most of them in a file."""
+    with xr.open_dataset(path, decode_times=False) as data:
+        return max((data[name].dims for name in data.data_vars), key=len)[-2:]
+
+
+def _same_cells(*paths):
+    """Whether files have the same cells, by what CDO says of their grids: all of it but what their coordinates and
+    dimensions are called and described as."""
+    said, sizes = [], set()
+    # (what CDO says is long for a grid of many cells, so it is asked only of those of one size)
+    for path in paths:
+        with xr.open_dataset(path, decode_times=False) as data:
+            sizes.add(max((data[name].shape for name in data.data_vars), key=len)[-2:])
+    if len(sizes) > 1:
+        return False
+    for path in paths:
+        grid = subprocess.run(["cdo", "-s", "griddes", path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+        said.append([line for line in grid.splitlines() if not re.match(rb"\s*(#|[xy]?(dim|vdim)?name|[xy](long)?name|[xy]units)", line)])
+    return bool(said[0]) and all(each == said[0] for each in said)
 
 
 def _crop_to_model_data(ds):
@@ -574,7 +667,9 @@ def mean_over_depths(ds, depth_range, thickness):
         if not np.any((bottoms > top) & (tops < bottom)):
             raise ValueError(f"The model has no levels between {top:g} and {bottom:g} m")
     else:
-        path = depth_weights(thickness, depth_range)
+        ds.run()
+        placed = roms.on_points_of(nc.open_data(thickness, checks=False), ds[0])
+        path = depth_weights(placed[0], depth_range)
     try:
         if path is None:
             weights = ds.copy()
@@ -928,6 +1023,15 @@ def gridded_matchup(
 
                 # figure out the start and end year
                 with warnings.catch_warnings(record=True) as w:
+                    if len(ds_model.years) == 0:
+                        nowhere = None if fvcom else extent.no_places_reason(paths[0], model_expr.names(mapping[vv])[0])
+                        if nowhere is not None:
+                            raise extent.NoPlaces(nowhere)
+                        raise ValueError(
+                            f"{mapping[vv]} in {paths[0]} has no time dimension with dates, so CDO, which gridded matchups are made "
+                            "with, cannot tell when it is of. If its time is a single number beside it, make it a dimension (in "
+                            "xarray, expand_dims)."
+                        )
                     start_year = min(ds_model.years)
                     end_year = max(ds_model.years)
 
@@ -1223,11 +1327,7 @@ def gridded_matchup(
                         ds_obs_surface.merge("variable", match="month")
 
                     ds_obs_surface.set_fill(-9999)
-                    ds_mask = ds_obs_surface.copy()
-                    ds_mask.assign( mask_these=lambda x: -1e30 * ((isnan(x.observation) + isnan(x.model)) > 0), drop=True,)
-                    ds_mask.as_missing([-1e40, -1e20])
-                    ds_mask.run()
-                    ds_obs_surface + ds_mask
+                    _only_where_both(ds_obs_surface)
 
                     out_file = (
                         session_info["out_dir"]
@@ -1312,7 +1412,7 @@ def gridded_matchup(
                                 # surface is at the bottom, so the model has to be too
                                 if session_info.get("invert"):
                                     ds_model.invert_levels()
-                                ds_model.vertical_interp(levels, thickness = session_info["ds_thickness"])
+                                _to_depths(ds_model, levels, session_info["ds_thickness"])
                             else:
                                 ds_model.vertical_interp(levels , fixed = True)
 
@@ -1330,11 +1430,7 @@ def gridded_matchup(
                             else:
                                 ds_obs.merge("variable", match="month")
                         ds_obs.set_fill(-9999)
-                        ds_mask = ds_obs.copy()
-                        ds_mask.assign( mask_these=lambda x: -1e30 * ((isnan(x.observation) + isnan(x.model)) > 0), drop=True,)
-                        ds_mask.as_missing([-1e40, -1e20])
-                        ds_mask.run()
-                        ds_obs + ds_mask
+                        _only_where_both(ds_obs)
 
                         out_file = (
                             session_info["out_dir"]
@@ -1410,7 +1506,7 @@ def gridded_matchup(
                 if on_failed is None:
                     raise
                 # of the model's own file, if it is that: exc can be of a temporary one
-                why = extent.no_places_reason(paths[0], model_expr.names(selection)[0]) if paths and not fvcom else None
+                why = extent.no_places_reason(paths[0], selection[0]) if paths and not fvcom else None
                 why = why or str(exc)
                 if len(out) > 0:
                     why = f"{why} {extent.stale(os.path.dirname(out[0]))}"

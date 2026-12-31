@@ -649,6 +649,14 @@
     $("nemo-note").append(icon("info"), el("span", { text: context.nemo_note }));
     $("nemo-note").hidden = false;
   }
+  // and the map of the total depth, if OceanVal works that thickness out (ROMS and FVCOM output, see oceanval.depth_map)
+  if (context.depth_map) {
+    const bokeh = `${app ? "../" : ""}bokeh.min.js?token=${encodeURIComponent(state.token)}`;
+    $("nemo-note").after(OceanValGUI.depthMapButton({
+      names: [""], ask: () => post("depth_map", {}), bokeh: () => OceanValGUI.loadBokeh(bokeh) }));
+  }
+  // FVCOM's thickness is not asked for
+  $("s-thickness").closest(".g-row").hidden = Boolean(context.fvcom);
   const initialForm = { ...form };
   // what create_recipes found wrong with the last Write, until the box changes
   const serverErrors = {};
@@ -783,7 +791,8 @@
   // a gridded dataset that is a mean over some depths (COPEPOD's, of the top 200 m) needs the water column too
   const depthMeanTicked = () => rows.some((row) => row.status === "ok" && row.datasets.some(
     (dataset) => dataset.kind === "gridded" && dataset.checked && dataset.depth_mean));
-  const needsThickness = () => !context.fvcom && (ownVertical() || KINDS.some(verticalTicked) || depthMeanTicked());
+  const usesDepths = () => ownVertical() || KINDS.some(verticalTicked) || depthMeanTicked();
+  const needsThickness = () => !context.fvcom && usesDepths();
   // the years above are needed only by a point dataset without a first and last of its own
   const lacksOwnYears = (dataset) => !dataset.typed.start || !dataset.typed.end;
   const needsPointYears = () => (ownChipList.length
@@ -815,7 +824,8 @@
     const where = onlyPoint ? "point" : "gridded";
     const group = $("group-thickness");
     if (group.parentNode !== $(`thickness-${where}`)) $(`thickness-${where}`).append(group);
-    group.hidden = !needsThickness();
+    // (for FVCOM output it only says how the thickness is worked out)
+    group.hidden = !usesDepths();
     return where;
   }
 
@@ -960,6 +970,8 @@
       case "output":
         return [{ text: "Empty: the directory you run the script from. The report is built there too." }];
       case "thickness": {
+        // FVCOM's is worked out, which its own line says
+        if (context.fvcom) return [];
         // only shown when a dataset is set to Vertical, or is a mean over some depths, which need it
         const hints = [{ text: "A dataset is set to Vertical, is stratification, or is a mean over some depths, so OceanVal needs the simulation's cell thickness: z_level, a cell thickness variable or a file." }];
         // in the app, a missing thickness is an error instead

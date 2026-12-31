@@ -76,7 +76,9 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
 - **ROMS output** (`oceanval/roms.py`, the user's rule, 2026-12-31): told apart by its dimensions (`xi_rho`, `eta_rho`) or its header (`type`,
   `source`, `model` naming ROMS or CROCO). The variable its time is read from, as `viewer_times.file_times` reads it, and its first date are
   shown and approved exactly as a grid file is (`renderRoms`, `"roms"` in the same event and question details, `roms.not_approved`), and
-  said by `matchup()` and `analyze()`.
+  said by `matchup()` and `analyze()`. Its cell thickness is worked out (see matching-and-recipes.md).
+- **Output with no dates** (steps with no time, no time dimension, or a time in "second" alone, which CDO takes to be in the year 0 or 26) is refused by `matchall._read_times`,
+  which says so; it was said to have no observations "from 2000 to 26".
 - **nctoolkit's `match_points` gives dates only if the time's name starts with "time"**, so `ocean_time` came back without year, month and day,
   and each observation was paired with the mean of every day matched. `matchall._with_dates` works them out from the time column, and raises if it
   cannot: never let matched values go on without the dates the observations are matched by. A cached matchup without them is made again.

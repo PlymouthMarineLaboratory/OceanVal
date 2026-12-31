@@ -34,8 +34,8 @@ next to each other: a file of 3 by 4 has 12. "beside", if given, is another
 variable to read at the same times, in the same opening of the file, which
 takes far less than one of its own ({"name", "axes": as those of the others, an
 index, or some of them, rising, along each dimension but the times}: what says how
-deep the levels are, FVCOM's zeta at the nodes of the cell, or the thickness of
-NEMO's top cell); a file that has none is answered without. Each of
+deep the levels are, FVCOM's zeta at the nodes of the cell, ROMS's at the cell or
+those round it, or the thickness of NEMO's top cell); a file that has none is answered without. Each of
 the files is {"file": its
 number, "path", "start", "stop": the times wanted (stop None: all of them, and
 the answer then has the file's time axis), "levels": the depths wanted}.
@@ -207,6 +207,12 @@ def _levels_read(levels, chunk, size, rows):
     return mates if len(mates) * max(1, rows) <= FREE_VALUES else levels
 
 
+def run_of(places):
+    """Some indices, rising, as a file is asked for them: a slice where they are next to each other, as one place is read
+    quicker so, and several of a block in one request, or it is unpacked for each."""
+    return slice(places[0], places[-1] + 1) if places[-1] - places[0] + 1 == len(places) else places
+
+
 def _packed(values):
     """An array as JSON holds it, unpacked by viewer_point."""
     return [values.dtype.str, base64.b64encode(np.ascontiguousarray(values).tobytes()).decode("ascii")]
@@ -256,13 +262,12 @@ class Cell:
         except ValueError:
             return None
         axes, shape = asked["axes"], variable.shape
-        if len(shape) != len(axes) or axes[0] != "t" or shape[0] != self.rows:
+        if len(shape) != len(axes) or [int(size) for axis, size in zip(axes, shape) if axis == "t"] != self.time_sizes:
             return None
-        places = [axis if isinstance(axis, list) else [axis] for axis in axes[1:]]
-        if any(some[-1] >= size for some, size in zip(places, shape[1:])):
+        places = [axis if axis == "t" or isinstance(axis, list) else [axis] for axis in axes]
+        if any(some != "t" and some[-1] >= size for some, size in zip(places, shape)):
             return None
-        # (one place is read quicker as a slice, and several of a block in one request, or it is unpacked for each)
-        return variable, tuple(slice(some[0], some[0] + 1) if len(some) == 1 else some for some in places)
+        return variable, [some if some == "t" else run_of(some) for some in places]
 
     def __enter__(self):
         return self
@@ -336,8 +341,12 @@ class Cell:
         }
         if self.beside is not None:
             variable, places = self.beside
+            parts = [
+                np.asarray(variable[tuple(next(times) if some == "t" else some for some in places)])
+                for times in map(iter, self._times(start, stop))
+            ]
             answer["beside"] = {
-                "values": _packed(np.asarray(variable[(slice(start, stop), *places)])),
+                "values": _packed(np.concatenate([part.reshape(-1) for part in parts]) if parts else np.empty(0, variable.dtype)),
                 "attributes": self.file.attributes(variable, ATTRIBUTES),
             }
         return answer

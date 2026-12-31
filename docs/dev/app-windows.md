@@ -196,6 +196,15 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   `App.sample_files(exclude=, require=)` lists only the files the filters let through (`filtered_out` when none do). The viewer's
   THREDDS tick (`#row-f-thredds`, `refreshThredds`) is shown only while the simulation box holds a web address. Every Browse… button
   (`[data-browse]`) is a grey pill like any secondary button (`gui.css`).
+- **The map of the total depth** (the user's request, 2026-12-31; `oceanval/depth_map.py`): where the window says it works out the cell
+  thickness itself (ROMS and CROCO, raw FVCOM), a **Show total depth** button opens a pop-out with a map of the depth that gives, to be
+  checked. ROMS's is `roms.total_depth`, the layers matchups use added up (so a wrong layer shows); FVCOM's is `fvcom.total_depth`, `h` + `zeta`
+  on its mesh. Both are at the file's first time, and say so if there is no `zeta`. There is none for NEMO or for a thickness of the user's own.
+  `depth_map.sources` gives the file of each simulation (kept in `analyze_depths`, the recipes window's `context["depth_map"]`), so **the
+  page never sends a path**: `POST /api/analyze_depth_map` sends a simulation's name, `recipes/depth_map` nothing. The map is made in a
+  process of its own, as nctoolkit reads netCDF there without the window's lock, and is kept until its file changes. `OceanValGUI.depthMapButton`
+  (`gui.js`) makes the button and the pop-out for both pages; the recipes window loads Bokeh from `/bokeh.min.js` only when it is pressed.
+  `tests/test_depth_map.py`.
 - **The "directories down" boxes** (`#f-ndown`, shared by Matchup, Validate and Analyze, and `#sc-ndown_1`..`5` of Compare
   simulations) are `depthBox`es: `withChoices` boxes whose arrow lists 0 to 5 ("0 in the directory itself", "1 directory
   down", ...), and any whole number, 0 or more, can still be typed. A new box asking for a depth must be made with `depthBox`.

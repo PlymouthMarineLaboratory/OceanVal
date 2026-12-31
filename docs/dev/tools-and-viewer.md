@@ -174,7 +174,15 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
     same grid (its file at the nearest time), then a file beside the output (`mesh_mask.nc`, `domain_cfg.nc`, `e3t.nc`; old meshes' partial steps, `e3t_ps`). Every cell of
     a column stretches by the same ratio, so a column is read once and then only the top cell's `e3t` at each time, `"beside"` the values if it is in their file; the
     ratio is checked at two other times, and if it does not hold (z-tilde) columns are read. Nothing of it is read on the click (`find_depths`). `CellData.notes` says
-    when only `e3t_0`, or nothing, was found, and the info panel has "Model: NEMO" and "Cell thickness". `Times` keeps the file's calendar: a 30 February is placed as far through its month as it is in the file's.
+    when only `e3t_0`, or nothing, was found, and the info panel has "Model: NEMO" and "Cell thickness". **ROMS's and CROCO's levels are at real depths too**
+    (the user's request, 2026-12-31), by `viewer_roms.py`. Their s (`s_rho`, -1 at the bed to 0) is no depth: `viewer_roms.surface_end` tells s and sigma (by `roms.is_roms`, or
+    CF's standard name of any model's) and `describe_variables` then gives numbered levels, bottom first, with no units and no `level_positive`, so that neither an axis nor the matching
+    of depths (`levelOf`, `in_metres`) can take it for metres; before, it did, and the map opened at the bottom. `described` reads, at the scan, the s levels alone (`Found`, kept as the stream's
+    `"roms"`; `share` lends one file type what another on the same grid says), with `roms.py`'s own finding of the pieces, so that the viewer and matchups agree. Either `Vtransform` puts a level at a
+    share of `h` + `zeta` (`Stretch.shares`), so the mean depth over some times is its share of the mean water, and `viewer_roms.Column` is used as `viewer_mesh.Column` is: `h` and `mask_rho` are read once,
+    when the first plot is (`load`, never on the click and never holding `CellData.changed`), and `zeta` comes `"beside"` the values. A velocity is between two cells (four for psi), told by the sizes of its
+    grid: the mean of their depths, or the one that is sea. Shares that are not in order from the surface to the bed are refused. With a piece missing (`not_found`) the levels keep their numbers and a note names it;
+    the info panel has "Model: ROMS" and "Level depths". `Times` keeps the file's calendar: a 30 February is placed as far through its month as it is in the file's.
 - Tests: `tests/test_viewer_*.py` (simulations in `tests/viewer_simulations.py`, fixture `viewer_simulation`), spread over the CI groups.
   `test_viewer_app.py` reaches a panel as `app.viewers[n]` (`_view(app, sim, panel=n)`, `_wait_for(app, view, panel=n)`); `test_viewer_browser.py`
   drives the page by `[data-panel="n"] [data-vw="name"]`.
@@ -202,6 +210,7 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   - **What goes with what is worked out in the page** (`match`: `asks` for the variable and file type, `stepOf`, `levelOf`). Times are matched by the text of
     their month, day or year (`TIME_PARTS`), never by `stepAt`, which pairs the wrong month where two models stamp months on different days. A time a run lacks is said,
     not replaced. Depths are matched by the nearest, in metres (CESM's are in centimetres), never interpolated.
+    Numbered levels (`level_labels`) go by their number from the surface, and only with numbered ones: beside depths, only the surface has a match.
   - **The difference** is on the coarser grid (`viewer_compare.spacing`), by nctoolkit, with `finite_missing` before regridding and before the means; `Differences` keeps the
     last few as files, so a zoom asks only for `statistics` (`sellonlatbox`, then `robust_spatial_mean`). One is worked out at a time (`_working`).
   - **How the maps were made** is always said, in `#vw-read-how` above them (`renderHow`, 2026-12-30, the user's choice): on their own grids, or for a difference `Difference.note` ("" on one grid,

@@ -135,6 +135,7 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   before `require_thickness`. The windows look once the variables are placed (`analyze_nemo`, `_keep_nemo`): `nemo_note` is the line on the options page and under the
   box, `nemo_thickness` what the box starts with (`is-assumed` until changed; in a comparison only if every simulation that needs one has the same). A file is read by
   `matchall.thickness_in` (see matching-and-recipes.md). `z_level` is never filled in. `tests/test_nemo_thickness.py`.
+- **ROMS's is worked out** in the same places (`analysis.look_for_nemo` asks `roms.look` too): the box starts with the path of the ROMS file it is worked out from.
 - **Raw FVCOM output in Analyze** (the user's design, 2026-11-13: nctoolkit 1.4.0's `open_fvcom`): `analysis.streams` marks a stream
   `"fvcom"` (`fvcom.is_fvcom`; `_variables_of` → `fvcom.variables`, from the header: the variables on `node`/`nele`, not
   `viewer_mesh.MESH_VARIABLES`), `locate_rows` sets `row["fvcom"]`, reads its times with `index_times(fvcom=True)`, and refuses parts on the

@@ -145,6 +145,22 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   thickness alone, at its first time, with its longitudes and latitudes, and **without the cells below the sea bed** (`tmask`, else `bottom_level`/`mbathy`), which would
   otherwise count as water. `is_z_up` takes NEMO's first level as the surface when the file does not say (no `positive`, or no vertical coordinate), unless its depths run the
   other way (`nemo.bottom_first`). `tests/test_nemo_thickness.py`.
+- **ROMS's thickness is worked out if it is left out** (the user's choice, 2026-12-31; `oceanval/roms.py`), asked for wherever NEMO's is (`nemo.look(...) or
+  roms.look(...)`). `roms.look` gives `roms.Found`: the path of the file, or what it lacks. `thickness_in` of a ROMS file is `roms.thickness_dataset`: ROMS's
+  Hz from `s_w`, `Cs_w`, `hc`, `Vtransform` (variables or CROCO's header), `h` (in the file or a grid file beside it) and `zeta` at the first time, by CDO's `expr`.
+  In that `expr`: `clev` and `clevidx` both give a level's **value**; missing * 0 is 0, so land is kept missing by `T-T`; a number for each level times a 2D
+  field gives one level only. The bottom is always first (`roms.bottom_first`), whatever the file says or leaves out. `tests/test_roms_levels.py`.
+  The window shows a map of what the layers add up to (`depth_map.py`, [app-windows.md](app-windows.md)).
+- **Found by matching 40 real ROMS files with themselves** (2026-12-31; `roms/roms_checks.pdf`). nctoolkit 1.4.0's own faults, each worked round and each so for any model:
+  - `match_points(depths=)` drops (1.4.0 only; 1.4.1 on does not) a level with the very value of another unless the vertical axis has "depth" in its name (`_call_levels_depth` renames it, FVCOM's `lev` too), and
+    uses the first time alone of several of a date (`_one_time_a_date` averages them first). Kept matchups that can have either are made again (`_was_matched_wrong`).
+  - `match_points(depths=)` also gave (1.4.0 only) the top cell's value for any depth where the model has a 64-bit value but no depths, as for a velocity beside
+    land: `_match_above_top_cell` leaves such observations out. A kept matchup is not made again for this alone (NEMO's `depthu`; its output is mostly of 32 bits).
+  - `vertical_interp(thickness=)` puts the top cell at 0 m, not at its middle, so gridded matchups through depth use `gridded._to_depths`. That also puts the depths on
+    ROMS's velocity points (`roms.on_points_of`, which Analyze uses too).
+  - A dataset + a mask is CDO's `yearadd` when each year has one time, and stops (`gridded._only_where_both`).
+  - CDO reads only the first five names of a `coordinates` attribute (`extent._CDO_NAMES`): xarray writes six for ROMS, and the latitude was lost.
+  - Gridded observations on the model's own grid are matched cell for cell (`gridded._same_cells`), not interpolated or cropped.
 - **Raw FVCOM output** (the user's design, 2026-11-13: nctoolkit 1.4.0's `open_fvcom`) is found from its files, never said:
   `fvcom.is_fvcom` (the mesh: `node`, `nele` and `nv`, from the header) in `parsers.generate_mapping`, which sets `session_info["fvcom"]`
   (reset to False at the start of each `matchup`). It is then opened by `fvcom.open_model(paths, names, thickness=)` - nctoolkit's

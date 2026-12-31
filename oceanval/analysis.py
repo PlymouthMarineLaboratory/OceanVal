@@ -352,16 +352,16 @@ def _needs_thickness(row):
 
 def look_for_nemo(rows, sim_dir, firsts):
     """What there is of NEMO in the simulation in sim_dir (nemo.Found), with the cell thickness for rows (each with its
-    "files"), or None if it is not NEMO's. firsts: the first file of each of its file types."""
+    "files"), or of ROMS (roms.Found), or None if it is neither's. firsts: the first file of each of its file types."""
     folders = [*dict.fromkeys(os.path.dirname(path) for path in firsts), sim_dir]
     needed = [row["files"][0] for row in rows if not row.get("fvcom") and row.get("levels", 2) > 1]
     with _FILE_READ_LOCK:
-        return nemo.look(firsts, folders, needed=needed)
+        return nemo.look(firsts, folders, needed=needed) or roms.look(needed)
 
 
 def nemo_thickness(rows, thickness, sim_dir, firsts, name=None):
-    """thickness, or, if it is not given and any of rows (located: see locate_rows) needs it, that of NEMO output, told to
-    the user (see oceanval.nemo). firsts: the first file of each file type of the simulation, called name in a comparison."""
+    """thickness, or, if it is not given and any of rows (located: see locate_rows) needs it, that of NEMO or ROMS output, told
+    to the user (see oceanval.nemo and oceanval.roms). firsts: the first file of each file type of the simulation, called name in a comparison."""
     needing = [row for row in rows if not row.get("fvcom") and _needs_thickness(row)]
     if not needing or (thickness is not None and (not isinstance(thickness, str) or thickness.strip())):
         return thickness
@@ -870,6 +870,10 @@ def _reduce_column(ds, layer, thickness):
             z_levels.with_bounds(ds)
             how(fixed=True)
         else:
+            # (FVCOM output has none given: its data has its own, see oceanval.fvcom)
+            if thickness is not None and not isinstance(thickness, str):
+                ds.run()
+                thickness = roms.on_points_of(thickness, ds[0])
             how(thickness=thickness)
 
 
@@ -1861,7 +1865,9 @@ def analyze(
         thickness variable in the output (e.g. "e3t"), a file with the
         thickness in it, or "z_level" for output on fixed depth levels.
         For NEMO output it can be left out: OceanVal finds it (e3t, or its
-        other names; see oceanval.nemo) and says which it uses.
+        other names; see oceanval.nemo) and says which it uses. So it can for
+        ROMS and CROCO output, whose thickness is worked out from its s levels
+        (see oceanval.roms).
         Raw FVCOM output needs none: the thickness of its layers is worked
         out from its sigma levels (siglev), bathymetry (h) and surface
         elevation (zeta), at each time.

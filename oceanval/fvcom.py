@@ -94,6 +94,30 @@ def thickness_dataset(path, variable):
     return ds
 
 
+def total_depth(path):
+    """The depth of the water at each node of the FVCOM file at path, at its first time, as a dataset of roms.TOTAL_DEPTH (h
+    and zeta, which the sigma layers share out), and whether the sea surface was taken to be at rest, as the file has no
+    zeta."""
+    from oceanval.roms import TOTAL_DEPTH
+
+    zeta = "zeta" in _names_in(path)
+    ds = open_model(path, ["h", "zeta"] if zeta else ["h"], fvcom=True)
+    if zeta:
+        ds.subset(time=0)
+        ds.run()
+    ds.cdo_command(f"expr,'{TOTAL_DEPTH}={'h+zeta' if zeta else 'h'}'")
+    ds.run()
+    return ds, not zeta
+
+
+def _names_in(path):
+    """The names of the variables in the file at path."""
+    import netCDF4
+
+    with netCDF4.Dataset(path) as handle:
+        return set(handle.variables)
+
+
 # ---------------------------------------------------------------------------
 # what is in a file, read from its header: nctoolkit's open_fvcom converts every
 # value it opens, far too slow for the window's pages, which only need to know

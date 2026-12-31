@@ -26,6 +26,7 @@ import os
 import numpy as np
 import pandas as pd
 import string
+import tempfile
 import random
 import warnings
 import pickle
@@ -149,7 +150,9 @@ def _vertical_coordinates(ff, var):
                 attrs["axis"] = "T"
         horizontal = [_axis_name(ds[var], axis) for axis in ["longitude", "latitude", "time"]]
         coords = [x for x in list(ds[var].coords) if x not in horizontal]
-        return [x for x in coords if "time" not in x.lower()]
+        coords = [x for x in coords if "time" not in x.lower()]
+        # ROMS and CROCO files can have variables of the numbers of their rows and columns (xi_rho and eta_rho) too
+        return [roms.LEVELS] if roms.LEVELS in coords else coords
 
 
 def _header_levels(ff, variable):
@@ -179,7 +182,8 @@ def is_z_up(ff, variable=None):
     attribute says: True for "up", False for "down". The variable can have
     a time dimension or not, as a static cell thickness has none. NEMO output
     whose levels do not say has the surface first, as NEMO writes it, unless
-    their depths run the other way (nemo.bottom_first).
+    their depths run the other way (nemo.bottom_first), and ROMS output has the
+    bottom first (roms.bottom_first).
     """
     import netCDF4 as nc4
 
@@ -191,6 +195,8 @@ def is_z_up(ff, variable=None):
         coords = _vertical_coordinates(ff, var)
     except Exception:
         found = None if variable is None else nemo.bottom_first(ff, variable)
+        if found is None and variable is not None:
+            found = roms.bottom_first(ff, variable)
         if found is not None:
             return found
         raise ValueError(
@@ -204,6 +210,8 @@ def is_z_up(ff, variable=None):
     if said not in ("up", "down"):
         # (NEMO without XIOS writes "unknown")
         found = nemo.bottom_first(ff, var)
+        if found is None:
+            found = roms.bottom_first(ff, var)
         if found is not None:
             return found
 
@@ -290,8 +298,15 @@ def thickness_in(path):
     (see oceanval.nemo), and if CDO leaves it out (see _thickness_from_file),
     or it does not say where its cells are or has them below the sea bed too,
     as in a mesh file, the file is a copy with it alone, of the water, at its
-    first time, kept as long as this Python runs.
+    first time, kept as long as this Python runs. A file of ROMS output has none:
+    the file is of what is worked out from it (see oceanval.roms).
     """
+    if (path, roms.THICKNESS) not in _cut_down and roms.works_out(path):
+        ds = roms.thickness_dataset(path)
+        nc.session.append_safe(ds[0])
+        _cut_down[path, roms.THICKNESS] = ds
+    if (path, roms.THICKNESS) in _cut_down:
+        return _cut_down[path, roms.THICKNESS][0], roms.THICKNESS
     found = nemo.thickness_of(path)
     try:
         name = _thickness_from_file(path)
@@ -1207,15 +1222,20 @@ def _match_above_top_cell(df, top):
     0 m, are in the top cell, but nctoolkit only interpolates between cell
     centres. So they are matched just below the top cell's centre. The depth
     observed is kept as obs_depth, to be put back once matched.
+
+    Those where the model has no depths are left out. A velocity can have a
+    value beside land where the thickness, which is on other points, has none,
+    and nctoolkit 1.4.0's match_points then gave the top cell's, whatever the
+    depth observed, if the values were of 64 bits.
     """
     if isinstance(top, pd.DataFrame):
         top_depth = pd.Series(
             df.loc[:, ["lon", "lat"]].merge(top, how="left").top_depth.values,
             index=df.index,
         )
+        df, top_depth = df.loc[top_depth.notna()], top_depth.dropna()
     else:
         top_depth = pd.Series(top, index=df.index)
-    # a location with no top cell (land) is never above it
     above = df.depth < top_depth
     return df.assign(
         obs_depth=df.depth,
@@ -1461,6 +1481,60 @@ def _with_dates(found, places):
     raise ValueError("the dates of the model's values cannot be read, so they cannot be paired with the observations' dates")
 
 
+def _one_time_a_date(ds, dates):
+    """Average ds, a model on its levels, over the times of each date it is matched by, the columns dates of the
+    observations (all its times, if none). nctoolkit (1.4.0)'s match_points, given the depths of the levels, uses the first
+    of them alone: the first hour of a day of hourly output, or the first day of a month."""
+    if dates:
+        ds.tmean(dates)
+    else:
+        ds.tmean()
+    ds.run()
+
+
+def _levels_axis(path, model_variable):
+    """(name, size) of the vertical dimension of a model variable (of the first, of a formula) in a file, or None."""
+    with xr.open_dataset(path, decode_times=False) as data:
+        for name in model_expr.names(model_variable):
+            if name in data.variables and data[name].ndim > 2:
+                axis = str(data[name].dims[-3])
+                return axis, data.sizes[axis]
+    return None
+
+
+def _was_matched_wrong(path, model_variable, times, dates, fvcom=False):
+    """Whether a matchup through depth kept by an earlier version of OceanVal can have the values of other depths or of the
+    first time alone (see _call_levels_depth and _one_time_a_date). times: those of the file, by year, month and day."""
+    if len(times) > len(times.loc[:, dates].drop_duplicates() if dates else times.head(1)):
+        return True
+    if fvcom:
+        # (its layers are called lev once it is opened; see oceanval.fvcom)
+        return True
+    try:
+        axis = _levels_axis(path, model_variable)
+    except Exception:  # noqa: BLE001 - what cannot be read is found out when it is matched
+        return False
+    return axis is not None and axis[1] > 1 and "depth" not in axis[0]
+
+
+def _call_levels_depth(ds, fvcom=False):
+    """Call the vertical axis of ds, a model on its levels, "depth_level", if its name does not have depth in it. nctoolkit
+    (1.4.0)'s match_points keeps the levels of a water column apart by such a column only: of ROMS's s_rho, or a lev, it
+    drops a level with the very value of another, as in well mixed water or where there is no nutrient, and those left are
+    given the depths of others. The cells of FVCOM's mesh are along one dimension, not two."""
+    cells = 1 if fvcom else 2
+    with xr.open_dataset(ds[0], decode_times=False) as data:
+        axis = next((data[name].dims[-cells - 1] for name in ds.variables if name in data and data[name].ndim > cells), None)
+        if axis is None or "depth" in str(axis) or data.sizes[axis] < 2:
+            return
+        count = data.sizes[axis]
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", prefix="oceanval_levels_") as axis_file:
+        axis_file.write(f"zaxistype = generic\nname = depth_level\nsize = {count}\nlevels = {' '.join(map(str, range(1, count + 1)))}\n")
+        axis_file.flush()
+        ds.cdo_command(f"setzaxis,{axis_file.name}")
+        ds.run()
+
+
 def mm_match(
     ff, model_variable, df, df_times, ds_depths, variable, df_all, layer=None, surface_fast=False, small_cache=False,
     salinity_variable=None, cache_tag=None,
@@ -1506,6 +1580,12 @@ def mm_match(
     elif use_cache and not session_info.get("fvcom", False) and _placed_here(ff, model_variable):
         # nor one of before OceanVal placed such cells itself
         cached_as = f"{cached_as}|placed"
+
+    dates = [x for x in DATE_COLUMNS if x in df.columns]
+    if use_cache and ds_depths is not None and _was_matched_wrong(
+        ff, model_variable, df_times.query("path == @ff"), dates, bool(session_info.get("fvcom", False))
+    ):
+        cached_as = f"{cached_as}|by time and level"
 
     if use_cache:
         try:
@@ -1650,6 +1730,10 @@ def mm_match(
                 prepare(ds)
                 if len(df_locs) > 0:
                     ds.run()
+                    if ds_depths is not None:
+                        if len(ff_indices) > len(ff_times.loc[:, dates].drop_duplicates() if dates else [0]):
+                            _one_time_a_date(ds, dates)
+                        _call_levels_depth(ds, fvcom)
                     with _one_remap():
                         if ds_depths is not None:
                             df_ff = ds.match_points(
@@ -1918,11 +2002,21 @@ def _read_times(ff, fvcom, time_name, read=None):
     read), or by nctoolkit where that gives no dates."""
     if fvcom:
         return fvcom_times(ff)
-    found = _viewer_times(viewer_times.file_times(ff) if read is None else read, time_name)
+    read = viewer_times.file_times(ff) if read is None else read
+    found = _viewer_times(read, time_name)
     if found is not None:
         return found
     ds = nc.open_data(ff, checks=False)
     ds_times = ds.times
+    # what has no dates, as a time in units of "second" alone, CDO takes to be in the year 0 or so, and nctoolkit can give the
+    # numbers of the steps. (Where no time was found at all, there are no labels or they are only "numbered", and what
+    # nctoolkit gives is all there is to go by.)
+    undated = bool(read) and bool(read.get("labels")) and not read.get("times") and not read.get("numbered")
+    if undated or len(ds_times) == 0 or any("-" not in str(x) or str(x).startswith("0000-00-00") for x in ds_times):
+        raise ValueError(
+            f"The output in {ff} has no dates, so it cannot be matched with observations. It needs a time dimension and variable, "
+            'with units such as "days since 2000-01-01".'
+        )
     try:
         years = [int(x.year) for x in ds_times]
         months = [int(x.month) for x in ds_times]
@@ -2428,6 +2522,7 @@ def matchup(
         or "z_level" for output on fixed depth levels. It must be given whenever a matchup needs the water column: a vertical
         gridded comparison, a gridded depth mean (depth_mean) or point observations through the water column; matchup raises otherwise.
         For NEMO output it can be left out: OceanVal finds it (e3t, or its other names; see oceanval.nemo) and says which it uses.
+        So it can for ROMS and CROCO output, whose thickness is worked out from its s levels (see oceanval.roms).
         A name must be the variable's exact name in the model output, e.g. "e3t": a variable that only has it in its name, such as O3_c_e3t, is not used.
         A thickness file must hold only the thickness variable (or one with cell_thickness in its name), unless it is NEMO's (its output, or a mesh_mask.nc
         or domain_cfg.nc). The thickness can have a time dimension or not, and its vertical coordinate needs a positive attribute ("down" or "up"), to tell
@@ -2887,10 +2982,10 @@ def matchup(
 
         # one file of each file type that was looked at
         looked = filter_paths(sorted(raw_options), exclude, session_info["require"])
+        looked = list({_file_pattern(path): path for path in looked}.values())
         nemo_found = nemo.look(
-            {_file_pattern(path): path for path in looked}.values(),
-            folders=[*dict.fromkeys(os.path.dirname(path) for path in raw_options), sim_dir], anywhere=True,
-        )
+            looked, folders=[*dict.fromkeys(os.path.dirname(path) for path in raw_options), sim_dir], anywhere=True,
+        ) or roms.look(looked)
         if nemo_found is not None and nemo_found.thickness:
             print(nemo_found.using())
             thickness = nemo_found.thickness

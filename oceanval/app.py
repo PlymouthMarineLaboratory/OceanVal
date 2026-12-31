@@ -6894,7 +6894,7 @@ class _Handler(recipes_gui._Handler):
             return
         payload = payload if isinstance(payload, dict) else {}
 
-        if path in ("/recipes/write", "/recipes/cancel"):
+        if path in ("/recipes/write", "/recipes/cancel", "/recipes/depth_map"):
             self._recipes(path, payload)
             return
         app = self.app
@@ -6988,6 +6988,9 @@ class _Handler(recipes_gui._Handler):
             return
         if path == "/api/domain_mask":
             self._reply_json(*app.domain_mask_map(payload.get("path")))
+            return
+        if path == "/api/analyze_depth_map":
+            self._reply_json(*app.analyze_depth_map(payload.get("name")))
             return
         if path == "/api/analyze_option":
             self._reply_json(*app.analyze_option(payload.get("kind"), payload.get("form")))
@@ -7127,6 +7130,8 @@ class _Handler(recipes_gui._Handler):
         page = self.app.recipes_page
         if page is None:
             self._reply_json(409, {"ok": False, "error": "The recipes step is over."})
+        elif path.endswith("/depth_map"):
+            self._reply_json(*page.depth_map())
         elif path.endswith("/write"):
             status, reply = page.submit(payload)
             try:

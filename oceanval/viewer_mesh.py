@@ -70,9 +70,33 @@ class Column(NamedTuple):
     h: float
     nodes: list
 
+    # (of ROMS's levels too, see viewer_roms.Column: why there are no depths there, and whether zeta is missing there)
+    failed = None
+    still = False
+
+    @property
+    def beside(self):
+        """What is read with the values, for the sea surface at their times (see viewer_point_read)."""
+        return {"name": "zeta", "axes": ["t", self.nodes]}
+
+    def load(self):
+        """(it has been read, with the mesh)"""
+
+    def water(self, surface):
+        """The mean depth of the water over some times, for zeta at each of the nodes then (times by nodes, NaN: missing, which
+        is taken as 0), or None if there is none. A layer is always the same share of it, so its mean depth is that share of
+        this."""
+        water = self.h + np.where(np.isfinite(surface), surface, 0.0).mean(axis=1)
+        water = water[water > 0]
+        return float(water.mean()) if len(water) else None
+
     def depths(self, water):
         """The depth of each below the sea surface, in m, where the water is so deep."""
         return self.shares * water
+
+    def rest(self):
+        """The depth of each where the sea is at rest, in m."""
+        return self.depths(self.h)
 
 
 class Layers:

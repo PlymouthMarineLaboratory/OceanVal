@@ -42,6 +42,7 @@ from oceanval import (
     analysis,
     analysis_examples,
     analysis_forms,
+    depth_map,
     grid_beside,
     missing_probe,
     model_types,
@@ -187,6 +188,8 @@ class AnalyzeSteps:
         self.analyze_thickness = None
         # what there is of NEMO in each simulation, {name: nemo.Found or None}, with the thickness of the variables chosen
         self.analyze_nemo = {}
+        # {name: the depth_map.Source} of the simulations whose cell thickness OceanVal works out, for the map of their depth
+        self.analyze_depths = {}
         # the regions, lon/lat box and stations of the time series, as the
         # boxes last left, and what they were checked to
         self.analyze_area = analysis_forms.default_area()
@@ -247,6 +250,8 @@ class AnalyzeSteps:
         self.analyze_community = None
         self.analyze_thickness = None
         self.analyze_nemo = {}
+        # {name: the depth_map.Source} of the simulations whose cell thickness OceanVal works out, for the map of their depth
+        self.analyze_depths = {}
         self.analyze_area = analysis_forms.default_area()
         self.analyze_times_dir = None
         self.analyze_missing = {"from": "", "to": ""}
@@ -356,11 +361,13 @@ class AnalyzeSteps:
         self.analyze_refilled = any(row.get("filled") for row in self.analyze_rows) or bool(refilled)
         self.analyze_rows = kept + refilled
 
-    def _keep_nemo(self, nemos):
-        """Keep what there is of NEMO in the simulations, {name: nemo.Found or None}. A pop-out whose cell thickness was the
+    def _keep_nemo(self, nemos, depths):
+        """Keep what there is of NEMO in the simulations, {name: nemo.Found or None}, and what the maps of their total depth
+        are made from (see oceanval.depth_map). A pop-out whose cell thickness was the
         one found before has the one found now, as another variable's can be in another file. Called with the lock held."""
         before = self._nemo_thickness()
         self.analyze_nemo = nemos
+        self.analyze_depths = depths
         now = self._nemo_thickness()
         if before and now and before != now:
             for kept in (self.analyze_forms, self.analyze_chosen):
@@ -404,10 +411,11 @@ class AnalyzeSteps:
             # they are the community composition's only, not a variable of the other analyses
             row["community"] = row["index"] >= len(rows)
         nemos = {"": look_for_nemo(placed, simdir, streams)}
+        depths = depth_map.sources({"": placed}, nemos)
         with self._lock:
             if self.view != "analyze_variables":
                 return 409, {"ok": False, "error": "This step is over."}
-            self._keep_nemo(nemos)
+            self._keep_nemo(nemos, depths)
             self._keep_community(section)
             changed = _placed_key(placed) != _placed_key(self.analyze_placed)
             self.analyze_placed = placed
@@ -781,6 +789,13 @@ class AnalyzeSteps:
         """Whether the simulation Analyze is working on is raw FVCOM output.
         Called with the lock held."""
         return bool((self.analyze_found or {}).get("fvcom"))
+
+    def analyze_depth_map(self, name):
+        """The map of the total depth of the simulation called name ("" outside a comparison): see oceanval.depth_map. Returns
+        the HTTP status and the reply for the page."""
+        with self._lock:
+            which = self.analyze_depths.get(str(name or "")) if self.view == "analyze_options" else None
+        return depth_map.reply(which)
 
     def analyze_option(self, kind, form):
         """A pop-out's Confirm, with its boxes. The time series' also hold the
@@ -1195,4 +1210,6 @@ class AnalyzeSteps:
             # NEMO output: what the user is told of it, and its cell thickness, which its box starts with (see oceanval.nemo)
             "nemo_note": nemo.sentence_of(self.analyze_nemo),
             "nemo_thickness": self._nemo_thickness(),
+            # the simulations with a map of the total depth, as OceanVal works out their cell thickness
+            "depth_maps": list(self.analyze_depths),
         }
