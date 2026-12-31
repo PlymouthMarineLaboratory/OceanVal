@@ -660,6 +660,8 @@ class AnalyzeSteps:
             check = self.analyze_check
             if check is not None and check.status == "running":
                 return 409, {"ok": False, "error": "The dates of the files are still being read."}
+            if check is not None and check.cannot_read:
+                return 409, {"ok": False, "error": check.error}
             if check is not None and grid_beside.not_approved(check.grids, grids):
                 return 409, {"ok": False, "error": grid_beside.NOT_APPROVED}
             if check is not None and roms.not_approved(check.roms, times):

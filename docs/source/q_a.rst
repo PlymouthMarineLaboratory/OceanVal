@@ -12,6 +12,17 @@ Python ``matchup``, ``analyze`` and ``compare_simulations`` stop with an error n
 A segmentation fault on ``cdo sinfo`` indicates that the data could potentially not be CF-compliant.
 Try changing the CDO version: https://anaconda.org/conda-forge/cdo
 
+OceanVal says CDO cannot read a variable. What can I do?
+--------------------------------------------------------
+
+OceanVal reads model output with CDO, which leaves out variables laid out in ways it does not support, though the simulation viewer can still draw them. ``matchup``, ``analyze`` and ``compare_simulations``, the file check of Analyze simulations and the compatibility check say which variable and why. OceanVal never changes your files, but the message gives a command (from NCO, installed with OceanVal) where one puts it right:
+
+* **An extra dimension of size 1**, such as a ``record`` or an experiment: ``ncwa -a record in.nc out.nc`` removes it.
+* **Time is not the first dimension**: ``ncpdq -a time,nodes in.nc out.nc`` puts it first.
+* **A coordinate of text**, such as the names of the runs: ``ncks -C -x -v run in.nc out.nc`` leaves it out.
+
+Do this for every file, and give OceanVal the folder of the new ones. A grid in several pieces (MITgcm's LLC or a cubed sphere) or an unstructured mesh other than FVCOM's has to be regridded to a longitude-latitude grid first.
+
 OceanVal says no matchup was made. Why?
 ---------------------------------------
 

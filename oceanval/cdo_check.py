@@ -11,6 +11,10 @@ App._start_cdo_check) and blocks everything after it if a file fails; matchup(),
 analyze() and compare_simulations() start one when they have found their files
 and raise an error before doing any work if one fails (see require). A run the
 window started leaves it to the window (prompts.news_marker()).
+
+unreadable() is another matter: a file CDO survives, but with a variable that it
+skips or cannot open, though its header lists it and the viewer draws it. It
+says why, in words for the user, so that nothing is said to be missing that is there.
 """
 
 import contextlib
@@ -20,7 +24,7 @@ import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from oceanval import file_workers, processes, prompts
+from oceanval import file_workers, netcdf_lock, processes, prompts
 
 # where to find other versions of CDO
 LINK = "https://anaconda.org/conda-forge/cdo"
@@ -218,3 +222,161 @@ def require(check):
     text = check.message()
     if text:
         raise ValueError(text)
+
+
+# ---- why CDO cannot read a variable ----
+
+# what `cdo showname` said, by file, its size and its modification time
+_shown = {}
+# the most dimensions of a variable CDO reads: time, a vertical one and two horizontal
+MOST_DIMENSIONS = 4
+
+
+def _is_address(path):
+    return str(path).lower().startswith(("http://", "https://"))
+
+
+def _showname(path):
+    """(names, returncode, stderr) of `cdo showname`, which reads the header
+    only, or None if it could not be run, took too long or crashed (which is
+    for require to say)."""
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    key = (os.path.abspath(path), stat.st_size, stat.st_mtime_ns)
+    if key in _shown:
+        return _shown[key]
+    try:
+        process = processes.Popen(
+            ["cdo", "-s", "showname", path],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            start_new_session=True,
+        )
+    except OSError:
+        return None
+    try:
+        stdout, stderr = process.communicate(timeout=TIMEOUT)
+    except subprocess.TimeoutExpired:
+        Check._kill(process)
+        process.communicate()
+        return None
+    if crashed(process.returncode, stderr):
+        return None
+    _shown[key] = (set(stdout.split()), process.returncode, stderr or "")
+    return _shown[key]
+
+
+def _header(path):
+    """{name: {"dims", "text", "time", "vertical"}} of the variables of a
+    file, and the sizes of its dimensions, from its header."""
+    import netCDF4
+
+    with netcdf_lock.LOCK, netCDF4.Dataset(path) as data:
+        variables = {}
+        for name, variable in data.variables.items():
+            said = {key: str(getattr(variable, key, "")) for key in ("units", "axis", "positive", "standard_name")}
+            variables[name] = {
+                "dims": tuple(variable.dimensions),
+                "text": variable.dtype is str or getattr(variable.dtype, "kind", "") in "SU",
+                "time": " since " in said["units"] or said["standard_name"] == "time" or said["axis"].upper() == "T",
+                "vertical": said["axis"].upper() == "Z" or said["positive"].lower() in ("up", "down"),
+            }
+        return variables, {name: len(dim) for name, dim in data.dimensions.items()}
+
+
+def _is_time(dim, variables):
+    return dim.lower() in ("t", "time", "time_counter", "ocean_time") or variables.get(dim, {}).get("time", False)
+
+
+def _is_vertical(dim, variables):
+    return dim.lower().startswith(("z", "dep", "lev", "lay", "s_", "sig")) or variables.get(dim, {}).get("vertical", False)
+
+
+def _time_is_first(dims, variables):
+    times = [dim for dim in dims if _is_time(dim, variables)]
+    return not times or _is_time(dims[0], variables)
+
+
+def _why(path, name, stderr, failed):
+    """Why CDO cannot read the variable name of path, which its header has, as
+    (what is wrong, the command that puts it right or None)."""
+    variables, sizes = _header(path)
+    dims = variables[name]["dims"]
+    shape = ", ".join(dims)
+    # a coordinate of text, such as the names of the runs, stops CDO opening the file at all
+    text = [key for key, about in variables.items() if about["text"] and key in about["dims"]]
+    laid_out = len(dims) <= MOST_DIMENSIONS and _time_is_first(dims, variables)
+    if laid_out:
+        if failed and text:
+            one = len(text) == 1
+            return (
+                f"the file has {'a coordinate' if one else 'coordinates'} of text, {', '.join(text)}, with which CDO cannot "
+                f"open it. {'It' if one else 'They'} can be left out of each file",
+                f"ncks -C -x -v {','.join(text)} in.nc out.nc",
+            )
+        said = [" ".join(line.split()) for line in stderr.splitlines() if line.strip()]
+        said = next((line for line in said if name in line), said[-1] if said else "no reason given")
+        return f"CDO does not support how it is laid out ({shape}). It says: {said[:200].rstrip('!.')}", None
+    if len(dims) > MOST_DIMENSIONS:
+        wrong = f"it has {len(dims)} dimensions ({shape}), and CDO reads at most {MOST_DIMENSIONS}"
+        from oceanval import extent
+
+        pieces = extent.pieces_reason(path, name)
+        if pieces is not None:
+            return f"{wrong}. {pieces.rstrip('.')}", None
+    else:
+        wrong = f"its dimensions are ({shape}), and CDO needs time to be the first"
+    # of one cell, and neither time, the depth nor the grid
+    spare = [
+        dim for dim in dims[:-2]
+        if sizes[dim] == 1 and not _is_time(dim, variables) and not _is_vertical(dim, variables)
+    ]
+    left = [dim for dim in dims if dim not in spare]
+    if spare and len(left) <= MOST_DIMENSIONS and _time_is_first(left, variables):
+        one = len(spare) == 1
+        return (
+            f"{wrong}. {spare[0] if one else ' and '.join(spare)} {'has' if one else 'have'} a size of 1, so can be removed "
+            "from each file",
+            f"ncwa -a {','.join(spare)} in.nc out.nc",
+        )
+    if len(dims) <= MOST_DIMENSIONS and not text:
+        order = sorted(dims, key=lambda dim: not _is_time(dim, variables))
+        return f"{wrong}. They can be put in order in each file", f"ncpdq -a {','.join(order)} in.nc out.nc"
+    return wrong, None
+
+
+def unreadable(path, names):
+    """Why CDO, and so OceanVal, cannot read the variables names of the model
+    file path, as a sentence for the user, or None if it can. None too if there
+    is no telling (no cdo, a crash, a web address, a name the file does not
+    have, a name CDO leaves out without saying so): a file is never refused in doubt.
+    Not to be asked of raw FVCOM output, which CDO does not read. The caller
+    does not hold netcdf_lock.LOCK."""
+    path = os.fspath(path)
+    if _is_address(path):
+        return None
+    shown = _showname(path)
+    if shown is None:
+        return None
+    readable, returncode, stderr = shown
+    # CDO names each variable it skips: "skipped variable PH!"
+    skipped = {word.strip("!.,:<>") for line in stderr.splitlines() if "skipped" in line for word in line.split()}
+    for name in names:
+        if name in readable or (returncode == 0 and name not in skipped):
+            continue
+        try:
+            why, command = _why(path, name, stderr, returncode != 0)
+        except (OSError, KeyError, RuntimeError):
+            # not a netCDF file, or it does not have the variable
+            continue
+        return (
+            f"CDO, which OceanVal reads model files with, cannot read {name} in {os.path.basename(path)}: {why}"
+            + (f", e.g. with: {command}" if command else ".")
+        )
+    return None

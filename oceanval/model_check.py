@@ -30,7 +30,7 @@ import tempfile
 import threading
 import time
 
-from oceanval import file_workers, processes
+from oceanval import cdo_check, file_workers, processes
 
 MARKER = "\x1eoceanval-check "
 
@@ -307,7 +307,13 @@ def load_times_index(path, paths):
 # ---- the process that checks ----
 
 
+class CannotRead(ValueError):
+    """CDO cannot read a variable: said whole, as it can hold the command that puts it right."""
+
+
 def _short(error):
+    if isinstance(error, CannotRead):
+        return str(error)
     text = str(error).strip() or type(error).__name__
     text = text.splitlines()[-1] if text.splitlines() else text
     return text if len(text) < 300 else text[:297] + "..."
@@ -430,6 +436,11 @@ def check(request, emit):
             "grids": extent.grids_beside(request["grids_of"], sim_dir),
             "roms": roms.times_read(request["grids_of"]),
         })
+        # said here, not as whatever goes wrong when their times are read
+        cannot = [cdo_check.unreadable(path, [name]) for path, name in request["grids_of"]]
+        cannot = list(dict.fromkeys(why for why in cannot if why is not None))
+        if cannot:
+            raise CannotRead("\n".join(cannot))
     progress(0)
     index_times(listed, fvcom=fvcom, times=times, progress=progress)
     progress(total)
@@ -495,7 +506,7 @@ def main():
     try:
         check(request, emit)
     except Exception as error:
-        emit({"event": "failed", "error": _short(error)})
+        emit({"event": "failed", "error": _short(error), "cannot_read": isinstance(error, CannotRead)})
         sys.exit(1)
 
 
@@ -529,6 +540,8 @@ class ModelCheck:
         # and what the time of ROMS output is read from
         self.roms = []
         self.error = None
+        # whether that is that CDO cannot read a variable, so there is no going on
+        self.cannot_read = False
         self.process = None
         self._lock = threading.Lock()
         self._stopped = False
@@ -634,6 +647,7 @@ class ModelCheck:
                     )
             elif kind == "failed":
                 self.error = event.get("error")
+                self.cannot_read = bool(event.get("cannot_read"))
                 return
             elif kind == "done":
                 self._finished = True
@@ -710,6 +724,7 @@ class ModelCheck:
                 "status": self.status,
                 "progress": dict(self.progress),
                 "error": self.error,
+                "cannot_read": self.cannot_read,
                 "grids": [dict(grid) for grid in self.grids],
                 "roms": [dict(time) for time in self.roms],
                 "rows": rows,

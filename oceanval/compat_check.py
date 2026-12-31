@@ -169,6 +169,9 @@ def _cdo(path, emit, found):
             "This indicates that the data could potentially not be CF-compliant. "
             f"Try changing the CDO version: {cdo_check.LINK}",
         )
+    cannot = cdo_check.unreadable(path, [found["variable"]]) if found["variable"] is not None else None
+    if cannot is not None:
+        return _row(emit, "cdo", FAILED, cannot)
     if done.returncode != 0:
         lines = [line.strip() for line in done.stderr.splitlines() if line.strip()]
         return _row(emit, "cdo", FAILED, "CDO could not read the file: " + _short(lines[-1] if lines else "no error given"))
@@ -576,7 +579,7 @@ def run(path, emit, variable=None, choose=None):
         if found.get("grid_types") is None:
             # CDO could not read it: nothing else can be tried
             for key in ("regrid", "mean", "time", "interactive", "climatology"):
-                _row(emit, key, SKIPPED, "Not tried: CDO cannot open the file.")
+                _row(emit, key, SKIPPED, "Not tried: CDO cannot read the data.")
             return
         if variable is None:
             why = "The variables of the file could not be read: " + (trouble or "it has none that can be drawn.")

@@ -51,6 +51,13 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   window (whose heartbeat answers `blocked`, so `gui.js` goes to the main page), and `start_run` refuses while `_cdo_failed` is set.
   `state()["cdo_check"]` shows the pop-out `#cdo-failed` (`renderCdoFailed`): modal, above every other pop-out, **no Escape, backdrop or
   Back; Start again (`/api/restart_all`) is the only way on** (`reset` and `quit` drop the check).
+- **A variable CDO cannot read** (`cdo_check.unreadable(path, names)`, 2026-12-31): the header has it, and the viewer draws it, but CDO skips it
+  (time not first, over 4 dimensions, some meshes) or cannot open the file (a coordinate of text). It asks `cdo -s showname` (the header only, kept
+  per file) and returns a sentence with the reason, from the dimensions, and an NCO command where one puts it right; every command is run in
+  `tests/test_cdo_unreadable.py`, so add none that is not. Used by `matchall._why_cdo_cannot` (when a variable was not found), `analysis.locate_rows`
+  (before the times are read; so Compare too), `model_check.check` and `compat_check._cdo`. OceanVal reorders nothing itself (the user's
+  choice). **Never refuse in doubt**: no cdo, a crash, a timeout, or a name CDO leaves out without saying "skipped" gives None. Never ask it of raw
+  FVCOM output, or while holding `netcdf_lock.LOCK`.
 - **A grid file beside the output** (`oceanval/grid_beside.py`, the user's choice, 2026-12-30): positions in `ocean_static.nc`, a `mesh_mask` or
   a bathymetry file are read by matchup, Analyze, Compare and the compatibility check, as the viewer does. `extent.grid_file` asks
   `grid_beside.find` when the output has no positions, only nominal ones or the same in every cell, and `extent.place` puts what it finds on the

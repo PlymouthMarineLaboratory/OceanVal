@@ -939,6 +939,7 @@
   #view-viewer-menu .choice__icon svg, #view-matchups-menu .choice__icon svg, #view-datastore .choice__icon svg { width: 24px; height: 24px; }
   #view-viewer-menu .choice__text, #view-matchups-menu .choice__text, #view-datastore .choice__text { font-size: 16px; }
   /* a kind there are no matchups of cannot be pressed, so it does not move */
+  #af-note > span { white-space: pre-line; }  /* a variable CDO cannot read on a line each */
   #view-datastore .choice__text { white-space: pre-line; }  /* the counts, then the size, on a line each */
   #view-matchups-menu .choice:disabled, #view-datastore .choice:disabled { border-color: var(--line); box-shadow: none; transform: none; cursor: default; }
   :is(#view-matchups-menu, #view-datastore) .choice:disabled :is(.choice__icon, .choice__title) { opacity: 0.35; }
@@ -10683,7 +10684,9 @@
     $("af-note").hidden = !failed;
     if (failed) {
       $("af-note").replaceChildren(icon("error"), el("span", {
-        text: `The dates of the files could not be read: ${check.error || "the check stopped."} OceanVal reads them again as it analyses the simulation.`,
+        text: check.cannot_read
+          ? check.error
+          : `The dates of the files could not be read: ${check.error || "the check stopped."} OceanVal reads them again as it analyses the simulation.`,
       }));
     }
     const found = {};
@@ -10702,7 +10705,7 @@
     const check = state.analyze.check;
     if (shift.status === "checking" || !shift.status) return false;
     if (shift.status === "asked" && !shift.choice) return false;
-    return Boolean(check) && check.status !== "running" && gridsReady(check.grids) && romsReady(check.roms);
+    return Boolean(check) && check.status !== "running" && !check.cannot_read && gridsReady(check.grids) && romsReady(check.roms);
   }
 
   async function openAnalyzeFiles(shown) {

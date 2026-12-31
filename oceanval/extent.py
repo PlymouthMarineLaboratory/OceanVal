@@ -415,6 +415,28 @@ def find(data, name=None, corners=False, nominal=False):
     return places(own, AXES) if own is not None and nominal else None
 
 
+def _pieces(data, variable, pair, file):
+    """What is said of a variable whose grid is cut up into tiles (see _tiles), else None."""
+    tiles = None if pair is None else _tiles(data, data[pair[1]], variable)
+    if tiles is None:
+        return None
+    return (
+        f"The grid of {variable.name} in {file} is in {data.sizes[tiles]} pieces (its dimension {tiles}), which OceanVal "
+        "cannot read. Use the model's output on a longitude-latitude grid, or put the pieces together first."
+    )
+
+
+def pieces_reason(path, name):
+    """_pieces of the variable name of the file path, or None."""
+    try:
+        with netcdf_lock.LOCK, xr.open_dataset(path, decode_times=False) as data:
+            variable = data[name]
+            others = _attribute(variable, "coordinates").split() + [str(key) for key in data.variables]
+            return _pieces(data, variable, _pair(data, variable, others), os.path.basename(path))
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 def why_not(data, name=None, path=None):
     """What is said to the user of a variable whose file does not say where its
     cells are (find gives None)."""
@@ -433,12 +455,9 @@ def why_not(data, name=None, path=None):
             f"The latitudes of {variable.name} in {file}, {pair[1]}, go beyond the poles, so there is no telling where its cells "
             f"are. Are {pair[0]} and {pair[1]} the wrong way round?"
         )
-    tiles = None if pair is None else _tiles(data, data[pair[1]], variable)
-    if tiles is not None:
-        return (
-            f"The grid of {variable.name} in {file} is in {data.sizes[tiles]} pieces (its dimension {tiles}), which OceanVal "
-            "cannot read. Use the model's output on a longitude-latitude grid, or put the pieces together first."
-        )
+    pieces = _pieces(data, variable, pair, file)
+    if pieces is not None:
+        return pieces
     own = _pair(data, variable, [dim for dim in variable.dims if dim in data.variables])
     if own is not None and _nominal(data, own):
         return (

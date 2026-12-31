@@ -106,6 +106,19 @@
     </div>
 
     <div class="faq-item">
+      <button class="faq-question">OceanVal says CDO cannot read a variable. What can I do?<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
+      <div class="faq-answer"><div>
+        <p>OceanVal reads model output with CDO, which leaves out variables laid out in ways it does not support, though the simulation viewer can still draw them. <code>matchup</code>, <code>analyze</code> and <code>compare_simulations</code>, the file check of Analyze simulations and the compatibility check say which variable and why. OceanVal never changes your files, but the message gives a command (from NCO, installed with OceanVal) where one puts it right:</p>
+        <ul>
+          <li><strong>An extra dimension of size 1</strong>, such as a <code>record</code> or an experiment: <code>ncwa -a record in.nc out.nc</code> removes it.</li>
+          <li><strong>Time is not the first dimension</strong>: <code>ncpdq -a time,nodes in.nc out.nc</code> puts it first.</li>
+          <li><strong>A coordinate of text</strong>, such as the names of the runs: <code>ncks -C -x -v run in.nc out.nc</code> leaves it out.</li>
+        </ul>
+        <p>Do this for every file, and give OceanVal the folder of the new ones. A grid in several pieces (MITgcm&rsquo;s LLC or a cubed sphere) or an unstructured mesh other than FVCOM&rsquo;s has to be regridded to a longitude-latitude grid first.</p>
+      </div></div>
+    </div>
+
+    <div class="faq-item">
       <button class="faq-question">OceanVal says no matchup was made. Why?<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
       <div class="faq-answer"><div>
         <p>OceanVal gives the reason for each matchup it could not make, at the end of the run in the terminal and under the list of matchups in the app. The usual ones are:</p>

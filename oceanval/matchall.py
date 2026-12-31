@@ -63,6 +63,7 @@ from oceanval import surface
 from oceanval import model_check
 from oceanval import model_expr
 from oceanval import nemo
+from oceanval import netcdf_lock
 from oceanval import prompts
 from oceanval import roms
 from oceanval import selection
@@ -70,6 +71,7 @@ from oceanval import server_trouble
 from oceanval import time_res
 from oceanval import time_stamps
 from oceanval import user_cache
+from oceanval import viewer_catalogue
 
 # the module that downloads each built-in point source, by the "kind" of the
 # recipe dict add_point_comparison keeps
@@ -2124,6 +2126,38 @@ def _files_found(sim_dir, patterns, exclude, require, strict_names):
     return found
 
 
+def _why_cdo_cannot(variables):
+    """Raise a ValueError saying why CDO cannot read the model variables of
+    variables (of definitions), none of which was found, if they are in the
+    headers of the files just searched (random_files). Files that do not
+    have them, and what CDO reads, are passed over."""
+    if session_info.get("fvcom", False):
+        return
+    from oceanval.create_recipes import _file_pattern
+
+    problems = []
+    headers = {}
+    # one file of each type
+    searched = list({_file_pattern(ff): ff for ff in random_files}.values())
+    for vv in variables:
+        for ff in searched:
+            if ff not in headers:
+                with netcdf_lock.LOCK:
+                    headers[ff] = viewer_catalogue.file_variables(ff) or {}
+            try:
+                names = model_expr.names(definitions[vv].model_variable, list(headers[ff]))
+            except ValueError:
+                continue
+            if not names or any(name not in headers[ff] for name in names):
+                continue
+            why = cdo_check.unreadable(ff, names)
+            if why is not None:
+                problems.append(f"{vv}: {why}")
+                break
+    if problems:
+        raise ValueError("\n".join(problems))
+
+
 def extract_variable_mapping(folder, exclude=[], n_check=None):
     """
     Find paths to netCDF files
@@ -2258,8 +2292,10 @@ def extract_variable_mapping(folder, exclude=[], n_check=None):
     
     try: 
         all_df = pd.concat(all_df).reset_index(drop=True)
-    except:
-        raise ValueError("No netCDF files found with any of the model variables.")
+    except ValueError:
+        # nothing to join: no file has any of them, as far as CDO can tell
+        _why_cdo_cannot(definitions.keys)
+        raise ValueError("No netCDF files found with any of the model variables.") from None
     #  rename variable-value, and value-variable
     all_df = all_df.rename(columns={"variable": "value", "value": "variable"}) 
 
@@ -2713,6 +2749,7 @@ def matchup(
     missing = ",".join([x for x in all_vars if x not in var_found])
     # 
     if len(missing) > 0:
+        _why_cdo_cannot([x for x in all_vars if x not in var_found])
         error = f"The model variables specified do not appear to be in the simulation output for the following: {missing}. Please check the model_variable names and try again."
         raise ValueError(error)
 

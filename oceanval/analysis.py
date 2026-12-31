@@ -1504,6 +1504,11 @@ def _first_level_is_surface(row, stream):
     return fast, why, fast and surface.small_cache_helps(stream["files"][0], names, nlevels)
 
 
+def _cdo_cannot_read(stream, names):
+    """Why CDO cannot read the variables names of a stream (see cdo_check.unreadable), or None."""
+    return None if stream.get("fvcom") else cdo_check.unreadable(stream["files"][0], names)
+
+
 def locate_rows(rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_index=None, skip_unfinished=True):
     """Find the output of each of rows (check_arguments's, with "as_missing")
     in the simulation in sim_dir, and say what it is: the stream, files, units,
@@ -1560,6 +1565,9 @@ def locate_rows(rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_
             row["read_as"], row["parts"] = read.text, read.names
             row["formula"] = read.text if read.kind == model_expr.FORMULA else None
             holding = place(row["model_variable"], found)
+            if len(holding) > 1:
+                # those CDO can read, if there are any, as matchup chooses among
+                holding = [one for one in holding if _cdo_cannot_read(one, row["parts"]) is None] or holding
             # with one stream there is nothing to choose between, and the resolution is
             # worked out from all the files' times below
             stream, res = (holding[0], None) if len(holding) == 1 else choose_stream(holding, time_res_of)
@@ -1582,6 +1590,10 @@ def locate_rows(rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_
                 problems.append(f"{row['name']} ({row['model_variable']}): {error}")
                 continue
             row["nominal"] = nominal
+            cannot = _cdo_cannot_read(stream, row["parts"])
+            if cannot is not None:
+                problems.append(f"{row['name']} ({row['model_variable']}): {cannot}")
+                continue
             if nominal is not None:
                 nominal = (
                     f"{row['name']} ({row['model_variable']}): {nominal} Its maps, regions, transects and any lon/lat box "

@@ -34,7 +34,7 @@ Check that your data is compatible
 
 The OceanVal app checks your model output files for you. Run ``oceanval`` and, when you reach the output step of a matchup run, OceanVal checks each file pattern (one file of each, and one of its variables if it has more than one) and answers, with a turning circle while it works and then a tick, a warning or a cross, and a message under each. The matchups cannot be run while a pattern fails its checks:
 
-* **Can CDO open my data?** ``cdo sinfo`` must run without crashing and find a variable on a grid. A crash means the data may not be CF-compliant; try another CDO version.
+* **Can CDO open my data?** ``cdo sinfo`` must run without crashing and find a variable on a grid. A crash means the data may not be CF-compliant; try another CDO version. If CDO cannot read the variable you chose, you are told why, with a command that puts it right where there is one.
 * **Can my data be regridded?** The first time step at the surface is regridded to a 360x180 grid, by bilinear and by nearest-neighbour interpolation. If only one works you are warned, with CDO's reason. A *generic* grid, with no longitudes and latitudes CDO can use, cannot be regridded.
 * **Can a spatial average be calculated from my data?** The areas of the cells are taken from the file or, if it has none, worked out from the positions of the cells, and the report says so. You are warned if the areas cannot be worked out (an unstructured mesh with no cell corners), when there are no spatial averages and no totals.
 * **Is the time axis understood?** The dates, the time resolution and the calendar are read; times that look like the ends of their periods are flagged.
