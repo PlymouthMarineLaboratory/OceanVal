@@ -403,7 +403,7 @@ class SimCompareSteps:
         for sim, sim_rows in placed.items():
             chosen = pd.DataFrame(
                 [
-                    {"variable": row["name"], "model_variable": row["model_variable"], "pattern": row["pattern"]}
+                    {"variable": row["name"], "model_variable": row["read_as"], "pattern": row["pattern"]}
                     for row in sim_rows
                 ]
             )

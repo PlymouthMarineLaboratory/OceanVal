@@ -26,7 +26,22 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   `sim_compare_forms.unit_rows` give status `formula` (`unit_conversion.formula`), and the units steps show the row in amber with a
   Formula tag (`unitsFormula`, `tr.is-formula`) and its boxes outlined in red until filled (as an `unknown` row's are; see app-windows.md,
   `data-check-needed`); Compare always shows a formula's row, except for raw FVCOM on its mesh (`formulas=False`).
-  **Units parser** (`unit_conversion.suggest`, shared by validate and Compare): units are read word by word against `_UNITS`, with pint doing
+- **A name with a `-` in it (`siconc-t`) is told from a subtraction by the output's names** (the user's design, 2026-12-30). CDO's `expr`
+  has no quoting and reads it as `siconc - t`, without a word if both are there. `parse(text, available)` looks at every way of taking
+  the names in `available` whole: one whose variables are all there is it; two raise `AmbiguousError` (never a guess), whose message gives
+  both spellings (`"a-b"` in double quotes, `(a)-b`); none, and the longest names are taken whole, so what is missing can be said.
+  Without `available` a `-` is a minus, as before: **pass `available` wherever the output's names are known** (`parse_among(text, outputs)`
+  for several kinds of files: a reading needs its names in one kind), once, and hand on the result's `text`, not what was typed. `text`
+  has such names in double quotes, so it reads the same with no `available`: it is what `row["read_as"]`, a monitor row's and the
+  matchup mapping's `model_variable` hold. Scripts, boxes and saved choices keep what was typed (`kept`, `written`: quotes only where
+  needed), and **anything a person reads goes through `shown`** (no quotes). `row["parts"]` are the files' own names.
+  **CDO**: `select`, `chname`, `subset` and `rename` take `siconc-t` as it is, so a variable on its own keeps its name, and the h5py readers
+  need it. Only `expr` does not: `cdo_operator` renames it as the file is read (`-expr,'total=siconc_t__ov*100;' -chname,siconc-t,siconc_t__ov`),
+  and back again when the variables are kept (`aexpr`). The `__ov` (and a number if needed) keeps it apart from a `siconc_t`. Never write
+  a formula for `expr` any other way. `_QUOTABLE` are the characters both CDO and nctoolkit's `rename` take (`.` `-` `@` `%` `:` `=`, a digit
+  first); `+` and accents fail in nctoolkit's `rename`, `*` and `?` are CDO's wildcards, spaces, commas and brackets split its arguments:
+  refused, with "Rename it in the files". `tests/test_hyphen_names.py` checks each part of OceanVal on such files.
+- **Units parser** (`unit_conversion.suggest`, shared by validate and Compare): units are read word by word against `_UNITS`, with pint doing
   the arithmetic. Time units are `s`/`min`/`h`/`d`/`month`/`yr` (no prefix on `min`/`h`/`d`/`month`: `_NO_PREFIX`); a year is pint's 365.25 days
   and the note says so (`_parse` marks `time:long`/`time:short`, `_suggest` turns a year meeting a shorter time into the `year length`
   assumption). A mass per area per time (`_KINDS`) is turned into moles by `_MASS_PARTNERS`, as a mass per volume is; for `co2flux` a label `C`
@@ -256,8 +271,14 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   asks the **cores**, `check_cores`, then the **missing values**, `#v-group-missing`, and its subset boxes are then
   matchup's, not validate's: `_checked_report` pops `lon_lim`/`lat_lim` from the report) are answered: the recipes
   window asks none of these in the app (`#settings-more` hidden). `app.check_matchup_boxes` checks the subset and
-  missing values (`recipes_gui.check_limits`/`check_missing`); a NEMO-ERSEM simulation (`state.nemo_ersem`) starts at
-  0–0 (`assumeMissing`) in the ordinary style, with no colour or note. `App._yes` sends `out_dir`, `overwrite`, `cores`, `lon_lim`/`lat_lim` and
+  missing values (`recipes_gui.check_limits`/`check_missing`); **the value is
+  suggested** (2026-12-30), as in Analyze: as the matchups are asked about, `App._new_missing_look` runs `missing_probe.probe` in a
+  thread on the first variable matched up (`missing_look_at`; not sea ice, whose 0 is open water), `state.missing_look` is
+  `{looking, value}` for the question held (dropped with the pattern checks by `_drop_model_check`, so a guess for matchups since
+  left is not used), and `suggestMissing` puts it in the `f-`/`v-missing_*` boxes in amber (`is-found`), until the user types in or
+  clears one (`missing_set` in both forms, kept on Back; `App.setup` empties them for another simulation). Nothing waits on the
+  search. With none found (one time step in all is not enough to tell), a NEMO-ERSEM simulation (`state.nemo_ersem`) gets
+  0–0 in the ordinary style, with no colour or note. `App._yes` sends `out_dir`, `overwrite`, `cores`, `lon_lim`/`lat_lim` and
   `as_missing` (`_run_output`) with yes, which `matchup` applies (`_full_out_dir`, `_checked_overwrite`,
   `_checked_cores`, `_checked_limits`, `_checked_missing`; the thickness, read before the question, is worked out again
   by `_thickness_and_depths` from `thickness_selected` when `as_missing` changes). The script is written
@@ -439,3 +460,10 @@ to every worker before. In the window, the line under EN4's years says what is k
 it is not the default, kept for Back by `app._dataset_options`). The report's point and stratification pages say how the profiles
 were thinned under their titles (`thinning.report_text`, from `matchup_dict.pkl`'s `thinning` and `salinity_needed`, the latter
 set by `_stratification_matchup` for its own matchup and those it gives when profiles without salinity were left out).
+
+- **Why a matchup was not made** (2026-12-30): every way out of `point_match` without a matchup adds to `reasons`, and `_Told.not_made(...,
+  reason, error)` puts "No matchup was made for X (source): why" in `end_messages` (`end_message`, which also tells the window at once: news of
+  kind `message`; `matchups_finished` carries them all). A worker's error comes back from `mm_match` as a `_NotMatched` (text: not every exception
+  survives pickling), and a matchup that raises is recorded and the others go on. `matchup` raises at the very end, only if an error stopped at
+  least one and nothing was made; finding no observations is not an error. The app shows them under the grid (`#run-messages`,
+  `renderRunMessages`) and in the cross's tooltip. A csv there from before is told by its modification time: it is not "made", and is said to be the old one.

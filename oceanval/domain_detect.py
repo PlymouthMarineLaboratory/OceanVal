@@ -59,6 +59,7 @@ def share_of_grid(path, name=None):
             with warnings.catch_warnings(record=True):
                 ds_model = nc.open_data(path, checks=False)
                 ds_model.cdo_command(choice)
+                extent.place(ds_model, name, nominal=True)
                 ds_model.run()
                 model = ds_model.current[0]
                 total = _count(model, name)
@@ -130,8 +131,20 @@ def _file_with(files, name):
     return files[0]
 
 
-def _first_name(variable):
-    """The variable a model variable (a sum of them is read by its first) is read by."""
+def _first_name(variable, files=()):
+    """The variable a model variable (a sum of them is read by its first) is
+    read by. The names in files tell one with a "-" in it (siconc-t) from a
+    subtraction."""
+    if variable and model_expr.kind(variable) == model_expr.FORMULA:
+        for path in files:
+            try:
+                with netcdf_lock.LOCK, xr.open_dataset(path, decode_times=False) as data:
+                    names = [str(name) for name in data.data_vars]
+                found = model_expr.parse(variable, names).names
+            except Exception:
+                continue
+            if set(found) <= set(names):
+                return found[0]
     found = model_expr.names(variable) if variable else []
     return found[0] if found else None
 
@@ -147,7 +160,7 @@ def detect(files, variable=None, fvcom=False):
         if fvcom:
             share = share_of_mesh(files[0])
         else:
-            name = _first_name(variable)
+            name = _first_name(variable, files)
             path = _file_with(files, name)
             share = share_of_grid(path, name)
             if share is None and name:
@@ -179,11 +192,11 @@ def is_global(files, variable=None, fvcom=False):
     try:
         if fvcom or not files:
             return False
-        name = _first_name(variable)
+        name = _first_name(variable, files)
         path = _file_with(files, name)
-        cells = extent.of_file(path, name)
+        cells = extent.of_file(path, name, nominal=True)
         if cells is None and name:
-            cells = extent.of_file(path)
+            cells = extent.of_file(path, nominal=True)
         return cells is not None and covers_globe(*cells)
     except Exception:
         return False

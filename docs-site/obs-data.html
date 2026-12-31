@@ -121,7 +121,7 @@
     <ul>
       <li><strong>Can CDO open my data?</strong> <code>cdo sinfo</code> must run without crashing and find a variable on a grid. A crash means the data may not be CF-compliant; try another CDO version.</li>
       <li><strong>Can my data be regridded?</strong> The first time step at the surface is regridded to a 360x180 grid, by bilinear and by nearest-neighbour interpolation. If only one works you are warned, with CDO's reason. A <em>generic</em> grid, with no longitudes and latitudes CDO can use, cannot be regridded.</li>
-      <li><strong>Can a spatial average be calculated from my data?</strong> A grid without cell areas gets a warning: OceanVal will regrid it to work out spatial averages, and the report says so.</li>
+      <li><strong>Can a spatial average be calculated from my data?</strong> The areas of the cells are taken from the file or, if it has none, worked out from the positions of the cells, and the report says so. You are warned if the areas cannot be worked out (an unstructured mesh with no cell corners), when there are no spatial averages and no totals.</li>
       <li><strong>Is the time axis understood?</strong> The dates, the time resolution and the calendar are read; times that look like the ends of their periods are flagged.</li>
       <li><strong>Can my data be plotted interactively?</strong> The map View simulation output draws, which you can zoom and pan.</li>
       <li><strong>Can my data be plotted as a climatology?</strong> The map Analyze simulations draws: the sea surface's climatology, a mean over the file's first 12 time steps.</li>

@@ -12,6 +12,18 @@ Python ``matchup``, ``analyze`` and ``compare_simulations`` stop with an error n
 A segmentation fault on ``cdo sinfo`` indicates that the data could potentially not be CF-compliant.
 Try changing the CDO version: https://anaconda.org/conda-forge/cdo
 
+OceanVal says no matchup was made. Why?
+---------------------------------------
+
+OceanVal gives the reason for each matchup it could not make, at the end of the run in the terminal and under the list of matchups in the app. The usual ones are:
+
+* **No observations at the times the model has output for.** The message gives the dates of both. Check ``start`` and ``end``, and ``point_time_res``: with daily matching, monthly output finds only the observations made on its own dates.
+* **No model values where the observations are.** They are on the model's land or outside its area.
+* **OceanVal cannot tell where the model's cells are.** The output has no longitudes and latitudes, or only nominal ones. Put the model's grid file (such as ``ocean_static.nc`` or ``mesh_mask.nc``) in the simulation's folder.
+* **The model's grid cannot be read.** For example, an unstructured mesh other than FVCOM's. Regrid it to a regular grid first.
+
+The other matchups are still made. ``matchup`` stops with an error only if something went wrong and nothing at all was made.
+
 How do I validate multiple simulations?
 ---------------------------------------
 
@@ -84,6 +96,8 @@ For example, if any 0 values should really be missing values, you can do:
 .. code:: ipython3
 
     oceanval.matchup(..., as_missing = 0, .... )
+
+The `oceanval` command's window looks for such a value itself, as many models store land as 0. While you check the matchups, it looks for a value that many cells share at every time, and puts it, in amber, in the boxes of **What should be treated as missing values?**. Please check it: you can change it, or clear the boxes to treat nothing as missing. It cannot tell from output with a single time step, so fill the boxes in yourself then. ``oceanval.matchup`` called from Python does not look: give it `as_missing`.
 
 How do I spatially subset data before validation?
 -------------------------------------------------

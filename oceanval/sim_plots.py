@@ -828,8 +828,8 @@ def daily_cycle(results_dir, key):
     """The mean over the model's domain of a variable's daily climatology at the
     surface, a line for each simulation with its peak marked. Drawn.found holds
     "peaks", for each simulation its "day", its "month_day" and its "value" (all None if
-    there are no values), and "notes", for each simulation what the report must say
-    about how its domain's means were worked out (which may be nothing)."""
+    there are no values), and "methods", for each simulation how its domain's means
+    were worked out (see oceanval.mean_method)."""
     info = load(results_dir)
     variable = entry(info, key)
     sims = _having(variable, "phenology")
@@ -845,10 +845,10 @@ def daily_cycle(results_dir, key):
         f"month_names = {_py(names)}",
         _call("fig, ax = plt.subplots", {"figsize": (8, 4.0)}),
         "peaks = {}",
-        "notes = {}",
+        "methods = {}",
         "longest = 0",
         "for name, colour, path in simulations:",
-        f"    _, values, notes[name] = domain_mean(path, {_py(key)})",
+        f"    _, values, methods[name] = domain_mean(path, {_py(key)})",
         "    # the days in order through the year, in the model's calendar, and the month and day of each",
         f"    order, month_days = day_order(path, {_py(key)})",
         "    values = values[order]",
@@ -872,7 +872,8 @@ def daily_cycle(results_dir, key):
         "fig.tight_layout(rect=(0, 0.08, 1, 1))",
     )
     done = _run(code, "sim_daily_cycle")
-    return Drawn(code, False, {"peaks": done["peaks"], "notes": done["notes"]}, _about(info))
+    methods = {sim: {**record, **_own(variable, sim)["phenology"].get("grid_origin", {})} for sim, record in done["methods"].items()}
+    return Drawn(code, False, {"peaks": done["peaks"], "methods": methods}, _about(info))
 
 
 # ---- the time series ----

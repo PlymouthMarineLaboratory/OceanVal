@@ -402,7 +402,7 @@ def check_entry(kind, form, existing=(), cwd=None):
         # one variable, a sum or a formula (see oceanval.model_expr)
         problem = model_expr.problem(model_variable)
         if problem is not None:
-            errors["model_variable"] = problem.message
+            errors["model_variable"] = problem.message + model_expr.quotes_hint(model_variable)
 
     obs_path = arguments.get("obs_path")
     if obs_path and "obs_path" not in errors:

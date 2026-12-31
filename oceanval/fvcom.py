@@ -327,8 +327,8 @@ def on_mesh(path, source=None):
 def domain_mean(path, key):
     """The mean over the mesh of key at each time in path, a results file on
     the mesh (see on_mesh), weighted by the areas of its cells (AREA), as
-    analysis_plots.domain_mean gives it: (times, values, note), note "" as the
-    areas are the cells' own."""
+    analysis_plots.domain_mean gives it: (times, values, record)."""
+    from oceanval import mean_method
     import cftime
     import netCDF4
 
@@ -343,7 +343,12 @@ def domain_mean(path, key):
     weights = np.where(np.isfinite(values), areas[None, :], 0.0)
     with np.errstate(invalid="ignore", divide="ignore"):
         means = np.nansum(np.nan_to_num(values) * weights, axis=1) / weights.sum(axis=1)
-    return list(np.atleast_1d(times)), np.where(weights.sum(axis=1) > 0, means, np.nan), ""
+    return list(np.atleast_1d(times)), np.where(weights.sum(axis=1) > 0, means, np.nan), {
+        "route": mean_method.MESH,
+        "cells": [int(x) for x in ((weights > 0).sum(axis=1).min(), (weights > 0).sum(axis=1).max())],
+        "area_km2": [float(x / 1e6) for x in (weights.sum(axis=1).min(), weights.sum(axis=1).max())],
+        "no_values": int((~np.isfinite(values[0])).sum()),
+    }
 
 
 def fvcom_extent(ff):

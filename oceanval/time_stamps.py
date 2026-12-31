@@ -262,7 +262,7 @@ def check_rows(chosen, files, titles=None):
                     "key": row.variable,
                     "variable": row.variable,
                     "title": (titles or {}).get(row.variable, row.variable),
-                    "model_variable": row.model_variable,
+                    "model_variable": model_expr.shown(row.model_variable),
                     "pattern": row.pattern,
                 },
                 **evidence,

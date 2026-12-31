@@ -7,10 +7,10 @@ mean or depth integral) the model's mean of each month of each year is worked ou
 as the climatology does. The means over the domain, over each region and at
 each station are then taken from it:
 
-- the domain, and the regions, are area-weighted means, worked out as
-  validate's regional summaries are: a region's map is put on the model's grid
-  by nearest neighbour, the model's field is multiplied by it, and its spatial
-  mean taken. A lon/lat box (lon_lim and lat_lim) is cut out of the model's
+- the domain is an area-weighted mean of the model's own cells (robust_spatial_mean),
+  and each region one of the model's field regridded (bilinear) to the regions'
+  own lon-lat grid and multiplied by the region's map (region_values). How each
+  was worked out is recorded where it is (oceanval.mean_method). A lon/lat box (lon_lim and lat_lim) is cut out of the model's
   domain first, which leaves the stations as they are.
 - a station is the nearest cell of the model's grid that has a value.
 
@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from oceanval import extent, surface
+from oceanval import cell_areas, extent, mean_method, surface
 from oceanval.analysis import (
     BOTTOM,
     SHOW_ABSOLUTE,
@@ -51,6 +51,10 @@ COLUMNS = ["kind", "name", "year", "month", "value"]
 # a station further than this many grid cells from a cell with values is not in the model
 STATION_CELLS = 2
 EARTH_KM = 6371.0
+
+
+class NoMean(ValueError):
+    """The spatial mean of a grid cannot be worked out: it has no cell areas, and cannot be regridded."""
 
 
 def station_name_ok(name):
@@ -118,15 +122,16 @@ def check_limits(lon_lim, lat_lim):
 # ---- the model's grid ----
 
 
-def _grid(ds_xr, variable):
+def _grid(ds_xr, variable, nominal=False):
     """The longitudes and latitudes of the cells of variable, as 2D arrays in
     the order of its (squeezed) spatial dimensions, with the longitudes in -180
-    to 180."""
-    names = list(ds_xr.coords) + list(ds_xr.variables)
-    lon_name = next(name for name in names if "lon" in name.lower())
-    lat_name = next(name for name in names if "lat" in name.lower())
-    lon, lat = ds_xr[lon_name], ds_xr[lat_name]
-    if lon.ndim == 1 and lat.ndim == 1 and lon.dims == lat.dims:
+    to 180. Raises extent.NoPlaces if the file does not say where they are, or
+    says only nominally, without nominal."""
+    lon, lat = extent.coordinates(ds_xr, variable.name, nominal=nominal)
+    if lon.ndim == lat.ndim == 0:
+        # one column of water, at a place with no dimensions
+        lon2, lat2 = lon.values.reshape(1, 1), lat.values.reshape(1, 1)
+    elif lon.ndim == 1 and lat.ndim == 1 and lon.dims == lat.dims:
         # the cells of an unstructured grid (FVCOM's, as nctoolkit's open_fvcom gives it,
         # ICON's, FESOM's), one dimension of cells, kept as a row of cells
         lon2, lat2 = lon.values[None, :], lat.values[None, :]
@@ -136,9 +141,23 @@ def _grid(ds_xr, variable):
         if variable.dims[-1] == lat.dims[0] and variable.dims[-2] == lon.dims[0]:
             lon2, lat2 = lon2.T, lat2.T
     else:
+        # in the variable's own order of their dimensions
+        dims = [dim for dim in variable.dims if dim in lon.dims]
+        if set(dims) == set(lon.dims):
+            lon, lat = lon.transpose(*dims), lat.transpose(*dims)
         lon2, lat2 = lon.values, lat.values
     lon2 = (np.asarray(lon2, dtype="float64") + 180) % 360 - 180
     return lon2, np.asarray(lat2, dtype="float64")
+
+
+def _one_level(ds_xr, variable, time_dim):
+    """variable without its dimensions of size one that are not a time or of the
+    horizontal grid, which a model of one row, or one column, has."""
+    lon, lat = extent.coordinates(ds_xr, variable.name, nominal=True)
+    horizontal = {*lon.dims, *lat.dims}
+    return variable.squeeze([
+        dim for dim in variable.dims if dim != time_dim and dim not in horizontal and variable.sizes[dim] == 1
+    ])
 
 
 def _distance(lon1, lat1, lon2, lat2):
@@ -197,13 +216,15 @@ def station_values(path, key, stations, times):
         variable = ds_xr[key]
         time_dim = _time_dim(variable, ds_xr)
         # the horizontal grid only: any level dimension has been taken, or has one level
-        extra = [dim for dim in variable.dims if dim != time_dim and variable.sizes[dim] == 1]
-        variable = variable.squeeze(extra)
+        variable = _one_level(ds_xr, variable, time_dim)
         variable = variable.transpose(time_dim, *[dim for dim in variable.dims if dim != time_dim])
         lon, lat = _grid(ds_xr, variable)
         if variable.ndim == 2 and lon.shape == (1, variable.shape[1]):
             # the cells of an unstructured grid, as one row of them
             variable = variable.expand_dims("row", axis=1)
+        if variable.ndim == 1 and lon.shape == (1, 1):
+            # one column of water
+            variable = variable.expand_dims(["row", "column"], axis=[1, 2])
         if variable.ndim != 3 or lon.shape != variable.shape[1:]:
             raise ValueError(f"The grid of {key} cannot be read, to find the stations on it.")
         # which cells have values at any time, a year of times at a time: the series can be too big to hold
@@ -213,7 +234,8 @@ def station_values(path, key, stations, times):
         spacing = _spacing(lon, lat)
         for name, (station_lon, station_lat) in stations.items():
             distance = _distance(station_lon, station_lat, lon, lat)
-            distance = np.where(has_values, distance, np.inf)
+            # (a cell can have a value and no place, see oceanval.extent)
+            distance = np.where(has_values & np.isfinite(distance), distance, np.inf)
             if not np.isfinite(distance).any():
                 problems.append(f"{name} has no cell with values near it.")
                 continue
@@ -274,17 +296,32 @@ def _forget_pending_warnings():
         pass
 
 
-def _mean_once(ds, key, n_times):
+def _mean_once(ds, key, n_times, areas=None):
     """The spatial mean of key in ds at each time, as (values, problem). ds
     itself is left as it is: the mean is of a copy of it, so that it can be
     calculated again, and problem is whether the weights could not be
-    worked out. Every warning is caught and looked at."""
+    worked out. Every warning is caught and looked at. areas is a file of the
+    cells' areas to weight them by (see oceanval.cell_areas), if not those of CDO."""
+    values, problem = _mean_of(ds, key, n_times, areas)
+    if np.isnan(values).any():
+        # a file can have NaN on land and declare another missing value, which CDO then takes for the values of cells
+        again, _ = _mean_of(ds, key, n_times, areas, nan_is_missing=True)
+        values = np.where(np.isnan(values), again, values)
+    return values, problem
+
+
+def _mean_of(ds, key, n_times, areas=None, nan_is_missing=False):
+    """See _mean_once."""
     work = ds.copy()
     _forget_pending_warnings()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         # CDO 2.4.1's mean of a field with missing cells is missing too if the missing value is NaN
         surface.finite_missing(work)
+        if nan_is_missing:
+            work.cdo_command("setctomiss,nan")
+        if areas is not None:
+            work.cdo_command(f"-setgridarea,{areas}")
         work.spatial_mean()
         work.run()
     # so that this mean's warnings are not given again for the next
@@ -301,15 +338,12 @@ def grid_geometry(path, key):
     with xr.open_dataset(path, decode_times=False) as ds_xr:
         variable = ds_xr[key]
         time_dim = _time_dim(variable, ds_xr)
-        extra = [dim for dim in variable.dims if dim != time_dim and variable.sizes[dim] == 1]
-        variable = variable.squeeze(extra)
-        names = list(ds_xr.coords) + list(ds_xr.variables)
-        lon = ds_xr[next(name for name in names if "lon" in name.lower())]
-        lat = ds_xr[next(name for name in names if "lat" in name.lower())]
+        variable = _one_level(ds_xr, variable, time_dim)
+        lon, lat = extent.coordinates(ds_xr, key, nominal=True)
         if lon.ndim == 1 and lat.ndim == 1 and lon.dims == lat.dims:
             lon2, lat2, shape = lon.values, lat.values, None
         else:
-            lon2, lat2 = _grid(ds_xr, variable)
+            lon2, lat2 = _grid(ds_xr, variable, nominal=True)
             shape = lon2.shape
     lon2 = (np.asarray(lon2, dtype="float64") + 180) % 360 - 180
     return lon2, np.asarray(lat2, dtype="float64"), shape
@@ -329,7 +363,7 @@ def estimate_grid(path, key):
     finite = np.isfinite(lon) & np.isfinite(lat)
     # the extent of the cells with values, not of the whole grid (see oceanval.extent)
     with xr.open_dataset(path, decode_times=False) as ds_xr:
-        found = extent.valid_lonlat(ds_xr, key)
+        found = extent.valid_lonlat(ds_xr, key, nominal=True)
     valid_lon, valid_lat = found if found is not None else (lon[finite], lat[finite])
     valid_lon = (np.asarray(valid_lon, dtype="float64") + 180) % 360 - 180
     lon_min, lon_max = float(np.nanmin(valid_lon)), float(np.nanmax(valid_lon))
@@ -348,7 +382,7 @@ def estimate_grid(path, key):
             res_lat = max(res_lat, float(np.nanmedian(step_lat)))
     else:
         # cells with no neighbours: the side of the square each would have if they covered the extent evenly
-        res_lon = res_lat = float(np.sqrt(max((lon_max - lon_min) * (lat_max - lat_min), 1e-6) / max(lon.size, 1)))
+        res_lon = res_lat = float(np.sqrt(max((lon_max - lon_min) * (lat_max - lat_min), 1e-6) / max(int(finite.sum()), 1)))
     res_lon = res_lon or res_lat or 1.0
     res_lat = res_lat or res_lon
     res_lon, res_lat = max(res_lon, 0.01), max(res_lat, 0.01)
@@ -364,55 +398,54 @@ def estimate_grid(path, key):
     return {"lon": lon_lim, "lat": lat_lim, "res": [res_lon, res_lat]}
 
 
-def robust_spatial_mean(ds, key, n_times):
+def robust_spatial_mean(ds, key, n_times, facts=False):
     """The mean of key over the domain of ds at each of its n_times, by
-    nctoolkit's spatial_mean, as (values, note).
+    nctoolkit's spatial_mean, as (values, record): record says how it was worked out (see oceanval.mean_method), with the
+    cells it is of if facts is true.
 
     The mean is of a copy of ds, with every warning caught. If nctoolkit
     warns that the grid has no cell bounds, so that its cells are weighted
-    equally whatever their areas, the mean cannot be relied on. The grid is
-    then regridded with to_latlon to a regular lon-lat grid, as fine as the
-    grid itself and a little larger, and the mean worked out again, from a copy
-    of ds each time, once regridded by nearest neighbour ("nn") and once by
-    bilinear interpolation ("bil"). The values are the bilinear ones, and the
-    nearest neighbour's are the check of them. note is what the report must say
-    about that, "" if it was not done."""
+    equally whatever their areas, the mean cannot be relied on. The areas are
+    then worked out from the places of the cells' centres, and the mean of the
+    same field is taken with them (oceanval.cell_areas). Areas and corners in the
+    file are used as they are, never checked against the centres.
+
+    A grid whose cells have no neighbours to tell (a mesh without corners, a single row of cells) is
+    regridded with to_latlon to a regular lon-lat grid, as fine as the
+    grid itself and a little larger, by bilinear interpolation, and the mean is that of the
+    new grid, which loses the cells beside land. Raises NoMean if it cannot be regridded either, as a mesh cannot be."""
+
+    def record(route, of, areas=None, **more):
+        return {"route": route, **(mean_method.count(of, key, n_times, areas) if facts else {}), **more}
+
     values, problem = _mean_once(ds, key, n_times)
-    if not problem:
-        return values, ""
     ds.run()
+    if cell_areas.one_cell_of_a_mesh(ds[0], key):
+        raise NoMean("CDO cannot read the mesh the output is on, and takes one of its cells for all of them. " + mean_method.MESH_ADVICE)
+    if not problem:
+        return values, record(mean_method.route_of_cdo(ds[0], key), ds)
+    areas = cell_areas.centre_areas(ds[0], key)
+    if areas is not None:
+        values, _ = _mean_once(ds, key, n_times, areas)
+        return values, record(mean_method.CENTRES, ds, areas)
     grid = estimate_grid(ds[0], key)
-    means, still = {}, False
-    for method in ("nn", "bil"):
-        regridded = ds.copy()
-        try:
-            surface.finite_missing(regridded)
-            regridded.to_latlon(lon=grid["lon"], lat=grid["lat"], res=grid["res"], method=method)
-            regridded.run()
-        except Exception as error:
-            raise ValueError(
-                "The grid of the model has no cell bounds, so its spatial mean cannot be weighted by cell "
-                f"area, and regridding it to a regular lon-lat grid to work it out by {method} failed: {error}"
-            )
-        means[method], more = _mean_once(regridded, key, n_times)
-        still = still or more
-    bil = means["bil"]
-    note = (
-        "The model's grid did not have cell areas, so its spatial means were "
-        "calculated after regridding to a regular lon-lat grid."
-    )
-    return bil, note
+    regridded = ds.copy()
+    try:
+        surface.finite_missing(regridded)
+        regridded.to_latlon(lon=grid["lon"], lat=grid["lat"], res=grid["res"], method="bil")
+        regridded.run()
+    except Exception as error:
+        raise NoMean(
+            "the files do not give the areas or the corners of the cells of the model's grid, and they cannot be worked "
+            "out from the positions of the cells. " + mean_method.MESH_ADVICE
+        ) from error
+    values, _ = _mean_once(regridded, key, n_times)
+    return values, record(mean_method.REGRIDDED, regridded, res=[float(x) for x in grid["res"]])
 
 
-def _spatial_means(ds, key, times):
-    """The mean of key over the domain of ds at each of times, and what the
-    report must say about how it was worked out (see robust_spatial_mean)."""
-    return robust_spatial_mean(ds, key, len(times))
-
-
-def _box(ds, lon_lim, lat_lim):
+def _box(ds, lon_lim, lat_lim, regrid=True):
     """ds in the lon/lat box. A grid the box cannot be cut from is regridded to
-    a regular lon-lat grid first."""
+    a regular lon-lat grid first, or raises without regrid. Its "res" attribute is then that grid's resolution."""
     from oceanval import analysis_plots
 
     out = ds.copy()
@@ -421,10 +454,24 @@ def _box(ds, lon_lim, lat_lim):
         out.run()
         return out
     except Exception:
+        if not regrid:
+            raise
         out = analysis_plots.regridded(ds)
         out.subset(lon=lon_lim, lat=lat_lim)
         out.run()
+        out.regridded_res = _resolution(out[0])
         return out
+
+
+def _resolution(path):
+    """The steps in longitude and latitude of the regular lon-lat grid in path, or None."""
+    with xr.open_dataset(path, decode_times=False) as data:
+        axes = [next((data[name] for name in data.variables if str(name).lower() == word), None) for word in ("lon", "lat")]
+        if any(axis is None or axis.ndim != 1 or axis.size < 2 for axis in axes):
+            axes = [next((data[name] for name in data.variables if str(name).lower() == word), None) for word in ("longitude", "latitude")]
+        if any(axis is None or axis.ndim != 1 or axis.size < 2 for axis in axes):
+            return None
+        return [float(np.abs(np.diff(axis.values)).mean()) for axis in axes]
 
 
 def region_masks(region_file):
@@ -445,23 +492,35 @@ def region_masks(region_file):
     return ds_regions, names
 
 
-def region_values(ds, key, times, region_file, lon_lim, lat_lim, masks_for):
+def region_values(ds, key, times, region_file, lon_lim, lat_lim, masks_for, origin=None):
     """The mean of key over the domain, and over each region in region_file
     (if any), at each of times, in the lon/lat box if there is one: (rows,
-    notes). rows are (kind, name, year, month, value), notes what was left out.
+    notes, record). rows are (kind, name, year, month, value), notes what was left out, and record says how the domain's mean
+    was worked out (see oceanval.mean_method), with what origin says of the grid.
     The domain mean is of ds as it is. The regions are lon-lat grids already, so
     the raw ds is regridded (bilinear) to them once, and each region's mean is
-    of that. masks_for keeps the regions of each region_file."""
+    of that. masks_for keeps the regions of each region_file. Where the mean cannot be worked out (NoMean) the domain's
+    values are missing, there are no regions, and the record says why."""
     notes = []
     if lon_lim is not None:
         ds = _box(ds, lon_lim, lat_lim)
+    # a grid the box could not be cut from was regridded first
+    res = getattr(ds, "regridded_res", None)
     times = [(time.year, time.month) for time in ds.times]
-    values, grid_note = _spatial_means(ds, key, times)
+    try:
+        values, record = robust_spatial_mean(ds, key, len(times), facts=True)
+    except NoMean as error:
+        record = {"route": mean_method.NONE, "why": str(error)}
+        _say(mean_method.speak_up(record))
+        return [("domain", DOMAIN, y, m, np.nan) for y, m in times], [], record
+    if res is not None:
+        record.update(route=mean_method.REGRIDDED, res=res)
+    record.update(origin or {})
+    if mean_method.speak_up(record):
+        _say(mean_method.speak_up(record))
     rows = [("domain", DOMAIN, y, m, v) for (y, m), v in zip(times, values)]
-    if grid_note:
-        notes.append(grid_note)
     if region_file is None:
-        return rows, notes
+        return rows, notes, record
     if region_file not in masks_for:
         masks_for[region_file] = region_masks(region_file)
     ds_regions, names = masks_for[region_file]
@@ -481,14 +540,13 @@ def region_values(ds, key, times, region_file, lon_lim, lat_lim, masks_for):
         with warnings.catch_warnings(record=True):
             ds_masked.multiply(ds_region)
             ds_masked.run()
-        values, grid_note = _spatial_means(ds_masked, key, times)
-        if grid_note and grid_note not in notes:
-            notes.append(grid_note)
+        # on the regions' own lon-lat grid, whatever the model's is
+        values, _ = robust_spatial_mean(ds_masked, key, len(times))
         if not np.isfinite(values).any():
             notes.append(f"{name} has no cells in the model's domain{' and box' if lon_lim else ''}, so it is left out.")
             continue
         rows.extend(("region", name, y, m, v) for (y, m), v in zip(times, values))
-    return rows, notes
+    return rows, notes, record
 
 
 # ---- the series ----
@@ -582,7 +640,7 @@ def months_per_year(times):
     return 12 if any(len(months) > 1 for months in by_year.values()) else 1
 
 
-def total_series(ds, row, layer, results_dir, area):
+def total_series(ds, row, layer, results_dir, area, origin=None):
     """The total over the model's domain (in the lon/lat box, if one is given) of
     row's variable in layer, for each year: the mean of its monthly totals
     (oceanval.totals; nctoolkit's sums of each cell's value times its area),
@@ -590,7 +648,8 @@ def total_series(ds, row, layer, results_dir, area):
     A flux per area (at the surface, the bottom or as the vertical mean) is a
     rate, e.g. in Pg C yr-1; the depth integral of a concentration an
     inventory, in Pmol. Returns ({"csv", "units", "kind"}, None),
-    or (None, a note saying why there is none)."""
+    or (None, a note saying why there is none): one is that the areas of the cells cannot be worked
+    out, as a total is never of areas that are guessed, or of a field that was regridded."""
     from oceanval import totals
 
     name = row["name"]
@@ -607,16 +666,52 @@ def total_series(ds, row, layer, results_dir, area):
     multiplier = totals.factor(units, name, target)
     if multiplier is None:
         return None, f"There is no total of {name}: OceanVal cannot turn {units} into {target}."
-    box = ds if area["lon_lim"] is None and area["lat_lim"] is None else _box(ds, area["lon_lim"], area["lat_lim"])
-    frame = totals.field_series(box, row["key"])
+    why = None
+    try:
+        box = ds if area["lon_lim"] is None and area["lat_lim"] is None else _box(ds, area["lon_lim"], area["lat_lim"], regrid=False)
+    except Exception:
+        why = "the longitude and latitude box cannot be cut from the model's grid without regridding it, which would change the total."
+    if why is None:
+        try:
+            frame = totals.field_series(box, row["key"])
+        except cell_areas.NoAreas as error:
+            why = str(error)
+    if why is not None:
+        note = f"There is no {LAYER_TITLES[layer].lower()} total of {name}: {why}"
+        _say(note)
+        return None, note
     times = pd.to_datetime([str(x) for x in frame.time])
     frame = frame.assign(year=times.year, total=frame.total * multiplier)
     frame = frame[frame.area > 0]
     annual = frame.groupby("year").agg(total=("total", "mean"), months=("total", "size")).reset_index()
     csv = f"{row['key']}_{layer}_long_term_total.csv"
-    annual.to_csv(os.path.join(results_dir, csv), index=False)
-    return {"csv": csv, "units": target, "kind": kind}, None
+    record = {**frame.attrs["mean_method"], **(origin or {})}
+    annual.assign(**mean_method.columns(record)).to_csv(os.path.join(results_dir, csv), index=False)
+    return {"csv": csv, "units": target, "kind": kind, "mean_method": record}, None
 
+
+def grid_origin(row):
+    """What a record of row's means says of its grid that the files worked on do not: that OceanVal gave its cells their
+    corners, or that the simulation was put on a grid shared with others (see oceanval.mean_method)."""
+    if row.get("fvcom"):
+        return {}
+    if row.get("unify") or row.get("domain_mask"):
+        return {"first_regridded": True}
+    return {"projection": True} if extent.corners_made(row["files"][0], row["parts"][0]) else {}
+
+
+def _with_method(frame, record, regions_res):
+    """frame, a series to be saved, with how each of its values was worked out, for whoever has only the csv."""
+    out = frame.copy()
+    domain = out.kind == "domain"
+    for name, value in mean_method.columns(record).items():
+        out[name] = value if name != "method" else ""
+        if name != "method":
+            out[name] = out[name].where(domain)
+    named = {"domain": mean_method.columns(record)["method"], "station": "nearest cell",
+             "region": f"regridded to {mean_method._degrees(regions_res).strip()} grid" if regions_res else "regridded to the regions' grid"}
+    out["method"] = out.kind.map(named)
+    return out
 
 def work_out(row, results_dir, thickness, thickness_for, time_shift, area, masks_for):
     """The long-term and seasonal series that row asks for (see
@@ -629,6 +724,8 @@ def work_out(row, results_dir, thickness, thickness_for, time_shift, area, masks
     end = max(row[kind]["end"] for kind in kinds)
     layers = [layer for layer in (SURFACE, BOTTOM, *WATER_COLUMN) if any(layer in row[kind]["layers"] for kind in kinds)]
     files = row["series_files"]
+    origin = grid_origin(row)
+    regions_res = None if area["region_file"] is None else _resolution(area["region_file"])
     present = {(int(y), int(m)) for df in row["times"].values() for y, m in zip(df.year, df.month)}
     entries = {kind: {"layers": {}, "regions": [], "notes": [], "stations": {}} for kind in kinds}
     for kind in kinds:
@@ -661,8 +758,8 @@ def work_out(row, results_dir, thickness, thickness_for, time_shift, area, masks
         rows, found = [], {}
         if area["stations"]:
             rows, found = station_values(ds[0], row["key"], area["stations"], times)
-        region_rows, notes = region_values(
-            ds, row["key"], times, area["region_file"], area["lon_lim"], area["lat_lim"], masks_for
+        region_rows, notes, record = region_values(
+            ds, row["key"], times, area["region_file"], area["lon_lim"], area["lat_lim"], masks_for, origin
         )
         frame = _frame(region_rows + rows)
         names = list(dict.fromkeys(name for kind, name, *_ in region_rows if kind == "region"))
@@ -678,12 +775,15 @@ def work_out(row, results_dir, thickness, thickness_for, time_shift, area, masks
                 domain = out[out.kind == "domain"]
                 incomplete = sorted(int(year) for year in domain[~domain.complete & (domain.months > 0)].year)
                 missing = sorted(int(year) for year in domain[domain.months == 0].year)
+                if not domain.value.notna().any():
+                    # there is no mean over the domain at all, which a note says
+                    incomplete, missing = [], []
                 out, zero = smooth_and_change(out, row[kind]["window"], row[kind]["show"])
                 if zero:
                     extra = ["There is no percentage change of " + ", ".join(zero) + ", as its first value is 0."]
             csv = f"{row['key']}_{layer}_{kind}.csv"
-            out.to_csv(os.path.join(results_dir, csv), index=False)
-            saved = {"title": LAYER_TITLES[layer], "units": units, "csv": csv, "stations": found}
+            _with_method(out, record, regions_res).to_csv(os.path.join(results_dir, csv), index=False)
+            saved = {"title": LAYER_TITLES[layer], "units": units, "csv": csv, "stations": found, "mean_method": record}
             if kind == "long_term":
                 saved["incomplete"] = incomplete
                 saved["missing"] = missing
@@ -692,13 +792,14 @@ def work_out(row, results_dir, thickness, thickness_for, time_shift, area, masks
                 if row[kind]["show"] == SHOW_PERCENTAGE_CHANGE:
                     saved["units"] = "%"
             if kind == "long_term" and row[kind].get("total"):
-                total, note = total_series(ds, row, layer, results_dir, area)
+                total, note = total_series(ds, row, layer, results_dir, area, origin)
                 if total is not None:
                     saved["total"] = total
                 if note:
                     extra.append(note)
             entries[kind]["layers"][layer] = saved
             entries[kind]["regions"] = names
+            entries[kind]["regions_res"] = regions_res
             entries[kind]["stations"].update(found)
             entries[kind]["notes"] = sorted(set(entries[kind]["notes"]) | set(notes) | set(extra))
     return {kind: entries.get(kind) for kind in ("long_term", "seasonal")}

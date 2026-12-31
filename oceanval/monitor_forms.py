@@ -4,7 +4,7 @@ oceanval.monitor_app), their checks, and the script the window writes."""
 import datetime
 import os
 
-from oceanval import analysis, sim_monitor
+from oceanval import analysis, model_expr, sim_monitor
 from oceanval import time_res as time_resolution
 
 # the most variables one monitor follows from the window
@@ -117,6 +117,7 @@ def check_rows(rows, streams, resolutions):
         else:
             try:
                 # under a name of its own, so that what is said here is about the model variable alone
+                model_variable = model_expr.kept(model_variable, analysis.read_as(model_variable, streams))
                 sim_monitor.check_variables({"it": model_variable})
                 offered, default = streams_of(model_variable, streams, resolutions)
                 if row["files"] and row["files"] not in [one["pattern"] for one in offered]:

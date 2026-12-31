@@ -413,8 +413,8 @@ class TestAreas:
     def test_a_mean_over_the_mesh_is_weighted_by_them(self, tmp_path):
         lon, lat, nv = fvcom_mesh()
         weights = hand_node_areas(lon, lat, nv)
-        _, values, note = fvcom.domain_mean(self.saved(tmp_path), "value")
-        assert note == "" and np.isclose(values[0], 10 + (weights * stored(lon)).sum() / weights.sum(), atol=1e-4)
+        _, values, record = fvcom.domain_mean(self.saved(tmp_path), "value")
+        assert record["route"] == "mesh cells" and np.isclose(values[0], 10 + (weights * stored(lon)).sum() / weights.sum(), atol=1e-4)
         # weighted by area, not the plain mean
         assert not np.isclose(values[0], 10 + stored(lon).mean(), atol=1e-4)
 
@@ -514,11 +514,11 @@ class TestPhenology:
             assert np.array_equal(ds[analysis.PEAK_DAY].values, peaks)
             assert np.allclose(ds[analysis.PEAK_VALUE].values, 0)
         # the daily cycle's mean over the domain, weighted by the nodes' areas
-        times, values, note = ap.domain_mean(os.path.join(results, entry["daily"]), "temperature")
+        times, values, record = ap.domain_mean(os.path.join(results, entry["daily"]), "temperature")
         lon, lat, nv = fvcom_mesh()
         weights = hand_node_areas(lon, lat, nv)
         first = (weights * -np.abs(1 - peaks)).sum() / weights.sum()
-        assert len(times) == 121 and note == "" and np.isclose(values[0], first, rtol=1e-3)
+        assert len(times) == 121 and record["route"] == "mesh cells" and np.isclose(values[0], first, rtol=1e-3)
 
 
 class TestMapChanges:

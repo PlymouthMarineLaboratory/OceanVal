@@ -78,7 +78,7 @@ from oceanval import sim_monitor
 from oceanval import analysis
 from oceanval import analysis_report
 from oceanval import data_store, store_view, stratification, thinning
-from oceanval import cdo_check, depths, file_workers, model_check, option_profiles, output_years, own_data, pattern_checks, processes, recipe_checks, recipe_forms, release_figures, report_examples, report_items, selection, time_res, time_stamps, transects, unfinished, units, user_cache, user_recipes, user_settings
+from oceanval import cdo_check, depths, file_workers, missing_probe, model_check, option_profiles, output_years, own_data, pattern_checks, processes, recipe_checks, recipe_forms, release_figures, report_examples, report_items, selection, time_res, time_stamps, transects, unfinished, units, user_cache, user_recipes, user_settings
 from oceanval.create_recipes import (
     POINT_RECIPE_CATALOGUE,
     RECIPE_CATALOGUE,
@@ -285,6 +285,8 @@ def default_output_form(cwd=None):
         "lat_max": "",
         "missing_from": "",
         "missing_to": "",
+        # whether the user has typed in or cleared those two: until then OceanVal fills them in (see _new_missing_look)
+        "missing_set": False,
         # whether part of the domain is masked out, by a file (see check_domain_mask)
         "domain_mask": "no",
         "domain_mask_path": "",
@@ -378,6 +380,8 @@ def default_validate_form():
         "cores": "",
         "missing_from": "",
         "missing_to": "",
+        # whether the user has typed in or cleared those two: until then OceanVal fills them in (see _new_missing_look)
+        "missing_set": False,
         # whether part of the domain is masked out, by a file (see check_domain_mask)
         "domain_mask": "no",
         "domain_mask_path": "",
@@ -708,6 +712,24 @@ def check_matchup_boxes(form):
     if missing is not None:
         arguments["as_missing"] = missing
     return arguments, errors
+
+
+def missing_look_at(question):
+    """What is looked through for the model's missing value (see
+    oceanval.missing_probe), from the question of whether the matchups are
+    right: (files, model variable) of the first variable matched up, as Analyze
+    looks at its first, or None. Sea ice is passed over: its 0 is open water,
+    which is the same in every file but is not missing."""
+    details = question.details or {}
+    sim_dir = str(details.get("sim_dir") or "")
+    for row in details.get("rows") or []:
+        if not isinstance(row, dict) or not row.get("model_variable") or row.get("variable") == "siconc":
+            continue
+        files = question.files(row.get("pattern"))
+        names = row.get("parts") or model_expr.names(row["model_variable"])
+        if files and names:
+            return [os.path.abspath(os.path.join(sim_dir, path)) for path in files], names[0]
+    return None
 
 
 def matchups_asked_about(out_dir, made=None, report=True):
@@ -1925,6 +1947,10 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
         # the compatibility check of each file pattern, made as the mapping is
         # shown, which holds back the matchups if one fails (see pattern_checks)
         self.pattern_checks = None
+        # the search of the model output for its missing value, made as the
+        # matchups are asked about (see _new_missing_look), or None:
+        # {"question", "looking", "value" (as a box holds it, or None)}
+        self.missing_look = None
         self.question = None
         # the recipes window, while it is being shown
         self.recipes_page = None
@@ -2267,6 +2293,7 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
                 "time_shift": self._time_shift_state(),
                 "model_check": self._model_check_state(),
                 "pattern_checks": self._pattern_checks_state(),
+                "missing_look": self._missing_look_state(),
                 "analyze": self._analyze_state(),
                 "simcompare": self._simcompare_state(),
                 "monitor": self._monitor_state(),
@@ -2474,6 +2501,10 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
                     "extraction": {},
                     # whether each one's observations are being read, or have been
                     "observations": {},
+                    # why each one not made was not
+                    "reasons": {},
+                    # what matchup says of the run ({"text", "warn"}), which the terminal shows at its end
+                    "messages": [],
                     "finished": False,
                     # when each matchup was started and how long it then took
                     "started": {},
@@ -2488,6 +2519,9 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
             elif kind == "matchup" and news.get("state") in ("matching", "made", "not_made"):
                 key = str(news.get("key"))
                 progress["states"][key] = news["state"]
+                progress["reasons"].pop(key, None)
+                if news["state"] == "not_made" and news.get("reason"):
+                    progress["reasons"][key] = str(news["reason"])
                 if news["state"] == "matching":
                     # started again, if it is tried again: the last try's time is shown
                     progress["started"][key] = now
@@ -2516,11 +2550,23 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
             elif kind == "observations" and news.get("state") in ("reading", "read"):
                 # the last said: a point matchup reads them again for each pattern of its files
                 progress["observations"][str(news.get("key"))] = news["state"]
+            elif kind == "message":
+                self._matchup_message(progress, news.get("text"), bool(news.get("warn")))
             elif kind == "matchups_finished":
                 progress["finished"] = True
+                messages = news.get("messages")
+                for text in messages if isinstance(messages, list) else []:
+                    self._matchup_message(progress, text, True)
             else:
                 return
             self._notify()
+
+    @staticmethod
+    def _matchup_message(progress, text, warn):
+        """Keep something matchup says of the run, once."""
+        text = str(text or "").strip()
+        if text and all(text != message["text"] for message in progress["messages"]):
+            progress["messages"].append({"text": text, "warn": warn})
 
     def _server_trouble_news(self, run, news):
         """A matchup could not read its observations because their server
@@ -2629,10 +2675,13 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
                 if item["key"] in progress["extraction"]
                 else None,
                 "observations": progress["observations"].get(item["key"]),
+                # why it was not made, if that was said
+                **({"reason": progress["reasons"][item["key"]]} if item["key"] in progress["reasons"] else {}),
             })
         since = progress["since"]
         return {
             "items": rows,
+            **({"messages": [dict(message) for message in progress["messages"]]} if progress["messages"] else {}),
             "finished": progress["finished"],
             "elapsed": progress["banked"] + (0.0 if since is None else now - since),
             "running": since is not None,
@@ -3591,6 +3640,10 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
             self.setup_error = None
             # written where the output step says, once it is carried on from
             arguments["out"] = self._draft_script()
+            if self.setup_arguments is not None and _simulation(self.setup_arguments) != _simulation(arguments):
+                # the missing values were the other simulation's, as in Analyze
+                for form in (self.output_form, self.validate_form):
+                    form.update(missing_from="", missing_to="", missing_set=False)
             self.setup_arguments = arguments
             self._start_cdo_check([arguments])
             self.view = "own_data"
@@ -3936,7 +3989,11 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
             available = found["long_names"] if found and found["status"] == "done" else None
         if available is None or "model_variable" in errors:
             return {}
-        if model_expr.problem(str(arguments.get("model_variable", ""))) is not None:
+        problem = model_expr.problem(str(arguments.get("model_variable", "")), available)
+        if isinstance(problem, model_expr.AmbiguousError):
+            # a-b, with a variable of that name and an a and a b
+            return {"model_variable": problem.message}
+        if problem is not None:
             # own_data.check_entry says what is wrong with the formula
             return {}
         unknown = _unknown_variables(str(arguments.get("model_variable", "")), available)
@@ -4689,7 +4746,7 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
             to_read = self.units_rows is None if shown else self._show_units(result)
             setup, own = dict(self.setup_arguments), self.own_data
         if to_read:
-            rows = self._read_units(result, setup, own)
+            rows = self._read_units(result, setup, own, getattr(page, "available", None))
             with self._lock:
                 if number != self._reset_count:
                     return None
@@ -4738,12 +4795,22 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
             if not key.startswith(("own:", "ownpoint:"))
         }
 
-    def _read_units(self, choices, setup, own):
+    def _read_units(self, choices, setup, own, available=None):
         """The units step's table: the units of each matchup the recipes
         window chose, and the conversion OceanVal suggests for each (see
         units.matchups). It reads the simulation's files, so is not called
-        with the lock held."""
+        with the lock held. available, the names of the simulation's variables,
+        tell one with a "-" in it (siconc-t) from a subtraction."""
         mapping, selection, settings, point_options, gridded_options = choices
+        mapping = {variable: model_expr.tidied(text, available) for variable, text in mapping.items()}
+        own = {
+            kind: [
+                dict(entry, model_variable=model_expr.tidied(entry["model_variable"], available))
+                if entry.get("model_variable") else entry
+                for entry in entries or []
+            ]
+            for kind, entries in own.items()
+        }
         attributes = units.model_attributes(
             setup["simdir"],
             setup["ndown"],
@@ -5248,6 +5315,8 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
         """Stop the check of the dates of the model output, if there is one,
         and remove its files, in a thread, as that can take a moment. Called
         with the lock held."""
+        # one still going finds it is no longer wanted (see _look_for_missing)
+        self.missing_look = None
         stopped, self.pattern_checks = self.pattern_checks, None
         if stopped is not None:
             stopped.cancel()
@@ -5272,9 +5341,45 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
         the lock is let go. Called with the lock held, after _new_model_check dropped any earlier."""
         sim_dir = os.path.join(self.cwd, str(question.details.get("sim_dir") or ""))
         self.pattern_checks = pattern_checks.PatternChecks(
-            question.id, pattern_checks.requests(question.details, sim_dir), self._notify
+            question.id, pattern_checks.requests(question.details, sim_dir), self._notify, sim_dir=sim_dir
         )
         return self.pattern_checks
+
+    def _new_missing_look(self, question):
+        """The search of the files question lists for the value the model has
+        in place of a missing one (land stored as 0, say), which the page puts
+        in the missing value boxes until the user changes them. Returns the
+        thread to start once the lock is let go, or None if there is nothing to
+        look at. Called with the lock held, after _new_model_check dropped any
+        earlier."""
+        wanted = missing_look_at(question)
+        look = {"question": question.id, "looking": wanted is not None, "value": None}
+        self.missing_look = look
+        if wanted is None:
+            return None
+        return threading.Thread(
+            target=self._look_for_missing, args=(look, *wanted), name="oceanval-matchup-missing", daemon=True
+        )
+
+    def _look_for_missing(self, look, files, name):
+        try:
+            value = missing_probe.probe(files, name)
+        except Exception:  # noqa: BLE001 - a help, not a check
+            value = None
+        with self._lock:
+            # the matchups have been left, or asked about again, since
+            if self.missing_look is not look:
+                return
+            look.update(looking=False, value=value)
+            self._notify()
+
+    def _missing_look_state(self):
+        """What the missing value boxes are told of the search for it, or
+        None. Called with the lock held."""
+        look, question = self.missing_look, self._held_matchups()
+        if look is None or question is None or look["question"] != question.id:
+            return None
+        return {"looking": look["looking"], "value": look["value"]}
 
     def _pattern_checks_state(self):
         """What the output step shows of the checks of the file patterns, or None. Called with
@@ -6326,7 +6431,7 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
     # ---- questions ----
 
     def _put_question(self, text, choices, respond, details=None):
-        check = patterns = None
+        check = patterns = missing = None
         with self._lock:
             self.question = Question(text, choices, respond, details)
             if self.question.matchups:
@@ -6335,11 +6440,15 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
                 check = self._new_model_check(self.question)
                 # and each file pattern is checked, from the moment its files are known
                 patterns = self._new_pattern_checks(self.question)
+                # and the model's missing value is looked for, to be suggested in the steps after
+                missing = self._new_missing_look(self.question)
             self._notify()
         if check is not None:
             check.start()
         if patterns is not None:
             patterns.start()
+        if missing is not None:
+            missing.start()
         # as a terminal shows a question: at the end of the output, which the
         # answer then follows
         self.console.write(text)

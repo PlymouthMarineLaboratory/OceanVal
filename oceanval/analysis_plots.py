@@ -33,7 +33,7 @@ import pandas as pd
 import xarray as xr
 from matplotlib.colors import to_hex
 
-from oceanval import extent
+from oceanval import extent, mean_method
 from oceanval.analysis_community import colours as type_colours
 from oceanval.analysis import PEAK_DAY, PEAK_VALUE, gallery_title, load  # noqa: F401 (gallery_title: the report's)
 from oceanval.figure_code import (  # noqa: F401 (the analysis report's figures use them)
@@ -197,10 +197,8 @@ MAP_IMPORTS = "import matplotlib.pyplot as plt\n" + NC_IMPORT
 def _lon_lat(path):
     """The longitudes and latitudes of the grid in path, as arrays."""
     with xr.open_dataset(path, decode_times=False) as ds:
-        names = list(ds.coords) + list(ds.variables)
-        lon = next(name for name in names if "lon" in name.lower())
-        lat = next(name for name in names if "lat" in name.lower())
-        return np.asarray(ds[lon].values, dtype="float64"), np.asarray(ds[lat].values, dtype="float64")
+        lon, lat = extent.coordinates(ds, nominal=True)
+        return np.asarray(lon.values, dtype="float64"), np.asarray(lat.values, dtype="float64")
 
 
 def _valid_lon_lat(path):
@@ -208,7 +206,7 @@ def _valid_lon_lat(path):
     values (see oceanval.extent), or of the whole grid if they can not be told:
     a grid can have cells far from the model's domain (NEMO's at lon -1, lat -1)."""
     with xr.open_dataset(path, decode_times=False) as ds:
-        found = extent.valid_lonlat(ds)
+        found = extent.valid_lonlat(ds, nominal=True)
     return found if found is not None else _lon_lat(path)
 
 
@@ -782,10 +780,10 @@ def change_maps(results_dir, key, layer, also=None):
 
 def domain_mean(path, variable):
     """The mean of variable over the model's domain at each time in path, as
-    (times, values, note): worked out with nctoolkit's spatial_mean, as
-    analysis_series.robust_spatial_mean does, and note what the report must say
-    about a grid whose cell areas could not be worked out ("" if all was well)."""
-    from oceanval.analysis_series import robust_spatial_mean
+    (times, values, record): worked out with nctoolkit's spatial_mean, as
+    analysis_series.robust_spatial_mean does, and record how that was (see oceanval.mean_method).
+    The values are missing if they cannot be worked out."""
+    from oceanval.analysis_series import NoMean, robust_spatial_mean
 
     with xr.open_dataset(path, decode_times=False) as ds_xr:
         on_mesh = bool(ds_xr.attrs.get("mesh"))
@@ -799,8 +797,11 @@ def domain_mean(path, variable):
         ds.subset(variables=variable)
         ds.run()
     times = ds.times
-    values, note = robust_spatial_mean(ds, variable, len(times))
-    return times, values, note
+    try:
+        values, record = robust_spatial_mean(ds, variable, len(times), facts=True)
+    except NoMean as error:
+        return times, np.full(len(times), np.nan), {"route": mean_method.NONE, "why": str(error)}
+    return times, values, record
 
 
 LINE_STYLE = "\n".join(
@@ -923,9 +924,8 @@ def daily_cycle(results_dir, key):
     """A line of the mean over the model's domain of a variable's daily
     climatology at the surface, with its peak marked. Drawn.found holds
     "day", the day of the year of the peak, "month_day", its month and day,
-    "value", the peak, (all None if there are no values) and "note", what the
-    report must say about how the domain's means were worked out, which may
-    be nothing."""
+    "value", the peak, (all None if there are no values) and "method", how
+    the domain's means were worked out (see oceanval.mean_method)."""
     info = load(results_dir)
     variable = entry(info, key)
     path = _path(results_dir, variable["phenology"]["daily"])
@@ -935,7 +935,7 @@ def daily_cycle(results_dir, key):
         "from oceanval.analysis import day_order\nfrom oceanval.analysis_plots import domain_mean\n",
         f"# the area-weighted mean over the model's domain of each day of {variable['name']}'s daily climatology",
         f"path = {_py(path)}",
-        f"_, values, note = domain_mean(path, {_py(key)})",
+        f"_, values, method = domain_mean(path, {_py(key)})",
         "# the days in order through the year, in the model's calendar, and the month and day of each",
         f"order, month_days = day_order(path, {_py(key)})",
         "values = values[order]",
@@ -959,14 +959,15 @@ def daily_cycle(results_dir, key):
     )
     done = _run(code, "daily_cycle")
     top = done["top"]
+    method = {**done["method"], **variable["phenology"].get("grid_origin", {})}
     if top is None:
-        found = {"day": None, "month_day": None, "value": None, "note": done["note"]}
+        found = {"day": None, "month_day": None, "value": None, "method": method}
     else:
         found = {
             "day": int(done["days"][top]),
             "month_day": done["month_days"][top],
             "value": float(done["values"][top]),
-            "note": done["note"],
+            "method": method,
         }
     return Drawn(code, False, found, _about(info))
 
@@ -1115,14 +1116,22 @@ def _regions_in(frame):
     return int((frame.kind == "region").groupby(frame.name).any().sum())
 
 
+def has_series(results_dir, saved):
+    """Whether a layer's series has any value over the domain or a region: a mesh with no cell areas has none."""
+    frame = series_frame(results_dir, saved)
+    return bool(frame[frame.kind != "station"].value.notna().any())
+
+
 def long_term_plot(results_dir, key, layer):
     """The long-term series: the annual mean over the domain and over each
     region, by year. Years that are the mean of fewer than the 12 months are
     shown as open circles. Drawn.found holds "regions", the number of
-    regions drawn."""
+    regions drawn. None if there is no series."""
     info = load(results_dir)
     variable = entry(info, key)
     saved = variable["long_term"]["layers"][layer]
+    if not has_series(results_dir, saved):
+        return None
     path = _path(results_dir, saved["csv"])
     code = _series_code(
         path, NOT_STATIONS, "frame", "part.year.values", series_legend(variable, saved), YEAR_TICKS, hollow=True
@@ -1163,6 +1172,8 @@ def seasonal_cycle_regions(results_dir, key, layer):
     info = load(results_dir)
     variable = entry(info, key)
     saved = variable["seasonal"]["layers"][layer]
+    if not has_series(results_dir, saved):
+        return None
     path = _path(results_dir, saved["csv"])
     code = _series_code(
         path, NOT_STATIONS + CYCLE, "cycle", "part.month.values", legend(variable["name"], saved["units"]), CYCLE_AXIS

@@ -83,11 +83,15 @@ def axis_file():
     return safe
 
 
-def choose(ds, names, fast, timesteps=None):
+def choose(ds, names, fast, timesteps=None, nominal=False):
     """Choose in ds the variables names and, if timesteps (0-based indices) is
     given, those time steps only. If fast, only the first level too, as the
     surface (see the module). The one select reads only what it chooses;
-    selname and seltimestep would read everything and then drop it."""
+    selname and seltimestep would read everything and then drop it. The cells
+    are then given their longitudes and latitudes, if CDO would not find them
+    (see oceanval.extent.place, which nominal is of)."""
+    from oceanval import extent
+
     choice = f"-select,name={','.join(names)}"
     if fast:
         choice += ",levidx=1"
@@ -98,8 +102,10 @@ def choose(ds, names, fast, timesteps=None):
         choice += ",timestep=" + ",".join(str(int(step) + 1) for step in timesteps)
     if not fast and timesteps is None:
         ds.subset(variables=list(names))
+        extent.place(ds, names[0], nominal)
         return
     ds.cdo_command(choice)
+    extent.place(ds, names[0], nominal)
     if fast:
         ds.cdo_command(f"-setzaxis,{axis_file()}")
     if too_many:

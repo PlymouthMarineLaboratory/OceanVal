@@ -26,6 +26,8 @@ point_years = None
 variable_formula = None
 # the days the model's times were shifted by before matching up, if they were
 time_shift = 0
+# the grid file the positions of the model's cells were read from, if they were
+model_grid = ""
 try:
     with open(ff_dict, "rb") as f:
         matchup_dict = pickle.load(f)
@@ -37,6 +39,7 @@ try:
         if "model_variable" in matchup_dict:
             variable_formula = matchup_dict["model_variable"]
         time_shift = matchup_dict.get("time_shift", 0) or 0
+        model_grid = matchup_dict.get("grid") or ""
 except:
     pass
 
@@ -115,7 +118,8 @@ if available:
     else:
         intro.append(f"This data was extracted from point measurements in the database.")
 
-    model_variable = definitions[variable].model_variable    
+    # the name as the files have it (it can be given in quotes: see oceanval.model_expr)
+    model_variable = str(definitions[variable].model_variable).replace('"', "")
 
     import pickle
     try:
@@ -171,6 +175,9 @@ if available:
     if time_shift != 0:
         from oceanval.time_stamps import report_text
         md_markdown(report_text(time_shift))
+    if model_grid:
+        from oceanval.extent import grid_text
+        md_markdown(grid_text(model_grid))
     if bin_res is not None:
         md_markdown(f"**Note**: the observational and model data were binned to a resolution of {bin_res[0]}° longitude by {bin_res[1]}° latitude and climatological monthly averages were calculated before analysis. This was carried out to reduce the influence of spatial bias on the validation statistics.") 
     md("**Note**: Individual vertical profiles with more than one observation in the top 5m were averaged to give a single observation for that profile.")

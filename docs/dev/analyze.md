@@ -172,6 +172,24 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   the data store's download box), `matchall._model_box` (ICES), `analysis_plots._plot_grid`/`_panel_size`,
   `analysis_series.estimate_grid`, Compare's "The simulations cover" and `viewer_plots.coastline_scale` use it. FVCOM's extents
   (mesh nodes) are left as they are. A new extent of model output must use it.
+- **Where a model's cells are is asked of `extent.find` (or `extent.coordinates`, which raises `extent.NoPlaces` in words for the
+  user), never of names holding "lon"/"lat"**: that took rlon/rlat ("grid_longitude") for longitudes, and nothing for x/y or `xt_ocean`.
+  It looks in the `coordinates` attribute, a UGRID mesh's coordinates, the variable's own axes, other variables on its dimensions, then
+  works them out from the grid mapping (pyproj; an EPSG code for Delft3D FM) or a CF 8.2 `compress` list. Rotated coordinates and metres
+  are never longitudes; axes that say "nominal" (MOM6) are only with `nominal=True`, which is for maps and means (said to the user),
+  never for matching or stations. A longitude with a level among its dimensions is taken at the first one, wherever it is (`_leading`); a
+  grid in tiles (ECCO on MITgcm's LLC, a cubed sphere) is `NoPlaces`, as its first tile is not where the model is.
+- **`extent.place(ds, name)` follows every select of model output** (`surface.choose` does it): it queues `-setgrid` with the places
+  where CDO would not find them itself. CDO's select drops 2-D longitudes that `coordinates` does not name, and if they come before the
+  field in the file the grid mapping too, so that a rotated grid is then regridded as if rlon/rlat were longitudes, with no error. CDO 2.4.1
+  also reads `north_pole_grid_longitude` with the wrong sign. The grid file has the cells' corners where the mapping gives them, so
+  areas are right. A grid CDO reads well is left alone (`grid_file` is None).
+- **Cells with a NaN position** (eReefs) make `remapbil` lose most of the sea: `place` gives each that of the nearest placed cell
+  (`extent._filled`), in a CDO text description, as CDO takes a netCDF one for the grid it already has (NaN compares equal).
+- **A position held by 1% of the cells (and at least ten; three at 0, 0) is a placeholder, not a place** (`extent._without_placeholders`:
+  -1, -1 in NEMO restarts, whose land is 0 and not missing), left out of extents and of finding a cell. CDO is still given the file's own.
+- `extent.box` is -180 to 180 for a regional domain across the dateline; a global grid keeps the min and max of its middles.
+  Tests: `tests/test_extent_grids.py`, one case for each kind of grid.
 - **Every netCDF read in the window's own process holds `oceanval.netcdf_lock.LOCK`** (`analysis._FILE_READ_LOCK` is it):
   netCDF-C/HDF5 are not thread-safe and xarray gives each file a lock of its own, so two of the window's threads opening
   files at once (the grids and the missing-value probe did) crash it with a segmentation fault. A new read in a thread of
@@ -185,7 +203,7 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   monthly means per layer (`analysis.monthly_means_of`, which `climatology_of` also uses), then
   domain/region/station means saved as small CSVs (year/month integers, so 360-day calendars
   work); annual = mean of a year's monthly means, a year with months missing is flagged, not
-  dropped. **All spatial means are nctoolkit `spatial_mean`** (`analysis_series.robust_spatial_mean`: on a copy, warnings caught; if nctoolkit warns the grid has no cell bounds it is redone after `to_latlon` by `nn` and by `bil`, grid resolution/extent estimated by `estimate_grid`, bil used, the report notes it), regions are the
+  dropped. **All spatial means are nctoolkit `spatial_mean`** (`analysis_series.robust_spatial_mean`: on a copy, warnings caught). **How each mean and total was worked out is recorded where it is, and said**, in `mean_method.py`, which has all the words: a record (the route taken, the cells, their area, what was left out) is returned by `robust_spatial_mean(facts=True)`, `fvcom.domain_mean` and `totals.field_series`/`sums` (`.attrs["mean_method"]`), kept as `mean_method` of each layer in `analysis.json` and as the csv's `method`, `cells` and `area_km2`. A page never infers a route: results without a record say so. A new route needs its own words there. **If nctoolkit warns the grid has no cell bounds, `cell_areas.centre_areas` works the areas out from the cells' centres** (half way to each neighbour, on the globe; halo and folded cells once; none for a cell with no place, a placeholder or a filled one), once a grid, and CDO's `setgridarea` gives them to `fldmean`, so the field is never regridded. **Areas and corners in the file are used as they are** (the user's rule, 2026-12-30: wrong ones are a data problem): never check them, nor warn of them. Any other grid is redone after `to_latlon` (`bil`, `estimate_grid`), which loses cells beside land; a mesh without corners cannot be, so `robust_spatial_mean` raises `NoMean`, and `region_values` gives missing values for the domain, no regions and a note, so the rest of the report is made (`analysis_plots.has_series`). Each says so in the report, regions are the
   `<nwes|global>_subdomains.nc` or the user's file, already lon-lat grids, so `region_values` regrids the raw model
   (bil) to the file's grid once, and each region (`as_missing(0)` mask, `multiply`) is a `spatial_mean` there (the mask is
   never regridded to the model, and no `to_latlon` fallback of its own; the domain mean keeps `robust_spatial_mean`);

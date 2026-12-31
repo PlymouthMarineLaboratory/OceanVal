@@ -427,7 +427,9 @@ def _the_window_is_told_of_each_in_the_order_made(told):
         ],
     }
     # then each as it is started and made, in turn
-    assert [news for news in told[1:] if news["kind"] not in ("extraction", "observations")] == [
+    # (what the terminal is told at the end comes with the last)
+    news = [{k: v for k, v in each.items() if k != "messages"} for each in told[1:]]
+    assert [each for each in news if each["kind"] not in ("extraction", "observations")] == [
         *[{"kind": "matchup", "key": key, "state": state} for key in keys for state in ("matching", "made")],
         {"kind": "matchups_finished"},
     ]

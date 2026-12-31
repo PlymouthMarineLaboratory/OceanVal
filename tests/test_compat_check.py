@@ -200,12 +200,12 @@ class TestRun:
         assert "no longitudes and latitudes" in rows["climatology"][1]
         assert not [event for event in events if event["event"] == "image"]
 
-    def test_a_curvilinear_grid_without_bounds_is_a_warning_for_the_mean(self, tmp_path):
+    def test_the_areas_of_a_curvilinear_grid_without_bounds_are_worked_out(self, tmp_path):
         _, rows = checked(curvilinear(tmp_path / "curvilinear.nc"))
         status = statuses(rows)
         assert status["cdo"] == status["regrid"] == status["time"] == status["interactive"] == OK
-        assert status["mean"] == WARNING and status["climatology"] in (OK, WARNING)
-        assert "regrid" in rows["mean"][1] and "no cell" in rows["mean"][1]
+        assert status["mean"] == OK and status["climatology"] in (OK, WARNING)
+        assert "no cell areas" in rows["mean"][1] and "centres" in rows["mean"][1]
 
     def test_a_file_with_no_time_axis_fails_the_time_check_only(self, tmp_path):
         _, rows = checked(regular(tmp_path / "static.nc", time_axis=False))

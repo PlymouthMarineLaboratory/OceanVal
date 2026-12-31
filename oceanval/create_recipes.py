@@ -1760,6 +1760,12 @@ def contents_mapping(contents, cwd=None, standard_names=None):
     # searching the two together would only make the pair look ambiguous
     searches = [depth_contents, surface_contents]
 
+    # a variable's name as model_expr reads it: siconc-t as it is, in quotes only where it could be a subtraction too
+    present = [str(x) for x in contents.variable]
+
+    def written(name):
+        return model_expr.written(name, present)
+
     mapping = {}
     for variable in RECIPE_VARIABLES:
         mapping[variable] = None
@@ -1779,7 +1785,7 @@ def contents_mapping(contents, cwd=None, standard_names=None):
                 # no way to tell which of them the recipe wants
                 break
             if model_variables:
-                mapping[variable] = "+".join(model_variables)
+                mapping[variable] = "+".join(written(name) for name in model_variables)
                 break
         if mapping[variable] is None:
             # what the long_names leave unmatched, by the standard_names and
@@ -1795,7 +1801,7 @@ def contents_mapping(contents, cwd=None, standard_names=None):
     nitrogen_source = depth_contents if len(depth_contents) > 0 else surface_contents
     fallback = _nitrate_fallback(nitrogen_source, mapping)
     if fallback is not None:
-        mapping["nitrate"] = fallback
+        mapping["nitrate"] = written(fallback)
 
     # variables only the user's own recipes are for
     for variable in recipe_variables(cwd):
@@ -1808,7 +1814,7 @@ def contents_mapping(contents, cwd=None, standard_names=None):
                 continue
             found = _user_variable_match(variable, long_name, search)
             if found is not None:
-                mapping[variable] = found
+                mapping[variable] = written(found)
                 break
 
     # these carry no long_name worth matching on, so they go by name
@@ -2009,7 +2015,7 @@ def voted_mapping(found, cwd=None):
             counts = votes[variable]
             counts[model_variable] = counts.get(model_variable, 0) + 1
             richness[(variable, model_variable)] = max(richness.get((variable, model_variable), 0), held)
-            if model_expr.names(model_variable)[0] in depth_variables:
+            if model_expr.names(model_variable, depth_variables)[0] in depth_variables:
                 water_column.add(model_variable)
 
     mapping = {}
@@ -2068,15 +2074,16 @@ def _available_variables(simdir, ndown, exclude=None, require=None):
     return set(_variable_long_names(simdir, ndown, exclude, require))
 
 
-def _model_variable_names(answer):
+def _model_variable_names(answer, available=None):
     """The model variables named in one answer: one, several joined with "+",
-    or a formula of them (see oceanval.model_expr)."""
-    return model_expr.names(answer)
+    or a formula of them (see oceanval.model_expr). available, the names of the
+    model output's variables, tells one with a "-" in it from a subtraction."""
+    return model_expr.names(answer, available)
 
 
 def _unknown_variables(answer, available):
     """The names in one answer that are not in the model output."""
-    return [name for name in _model_variable_names(answer) if name not in available]
+    return [name for name in _model_variable_names(answer, available) if name not in available]
 
 
 def model_variable_problem(answer, available=None):
@@ -2084,7 +2091,7 @@ def model_variable_problem(answer, available=None):
     None: a formula CDO's expr could not work out (see oceanval.model_expr),
     or names that are not in available (the model output's variables), if
     given."""
-    error = model_expr.problem(answer)
+    error = model_expr.problem(answer, available)
     if error is not None:
         return error.message
     if available is None:
@@ -2114,7 +2121,7 @@ def _ask_for_missing_variables(mapping, missing, available):
                 return mapping
             if not answer:
                 break
-            error = model_expr.problem(answer)
+            error = model_expr.problem(answer, available)
             if error is not None:
                 print(error.message)
                 continue
@@ -2122,7 +2129,7 @@ def _ask_for_missing_variables(mapping, missing, available):
             if unknown:
                 print(f"{', '.join(unknown)} not found in the model output")
                 continue
-            mapping[variable] = model_expr.normalise(answer)
+            mapping[variable] = model_expr.kept(answer, model_expr.parse(answer, available))
             break
     return mapping
 
@@ -2278,6 +2285,11 @@ def _unselected_note(variable, live_entries):
     ]
 
 
+def _as_text(model_variable):
+    """A model variable as a script gives it, in single quotes if it has quotes in it ('"a-b"')."""
+    return repr(model_variable) if '"' in model_variable else f'"{model_variable}"'
+
+
 def _recipe_block(
     entry,
     model_variable,
@@ -2324,7 +2336,7 @@ def _recipe_block(
     call = [
         "oceanval.add_gridded_comparison(",
         f'    name="{entry["variable"]}",',
-        f'    model_variable="{model_variable or entry["example_variable"]}",',
+        f"    model_variable={_as_text(model_variable or entry['example_variable'])},",
         f'    recipe={{"{entry["variable"]}": "{entry["recipe"]}"}},',
         *[f"    {argument}" for argument in arguments],
         ")",
@@ -2369,13 +2381,13 @@ def _point_recipe_block(
     call = [
         "oceanval.add_point_comparison(",
         f'    name="{entry["variable"]}",',
-        f'    model_variable="{model_variable or entry["example_variable"]}",',
+        f"    model_variable={_as_text(model_variable or entry['example_variable'])},",
         f'    recipe={{"{entry["variable"]}": "{entry["recipe"]}"}},',
         *[f"    {argument}" for argument in arguments],
         ")",
     ]
     if entry["variable"] == STRATIFICATION and salinity_variable:
-        call.insert(3, f'    salinity_variable="{salinity_variable}",')
+        call.insert(3, f"    salinity_variable={_as_text(salinity_variable)},")
 
     if model_variable is None:
         lines.extend(
@@ -3060,8 +3072,10 @@ def _create_recipes(
     mapping = extract_recipe_variable_mapping(
         simdir, ndown, fvcom, cwd=cwd, files=found_files, **filters
     )
-    from oceanval import domain_detect
+    from oceanval import domain_detect, grid_beside
 
+    # a grid file in simdir is found for the files below it (see oceanval.grid_beside)
+    grid_beside.simulation(simdir)
     first_variable = next((value for value in mapping.values() if value), None)
     if domain is None:
         # northwest European Shelf if most of the model's cells are in it
@@ -3131,7 +3145,7 @@ def _create_recipes(
         # what was identified is in the output, even where xarray and CDO
         # disagree about a variable's name
         for model_variable in mapping.values():
-            available.update(_model_variable_names(model_variable))
+            available.update(_model_variable_names(model_variable, available))
         context = {
             "simdir": os.path.abspath(simdir),
             "ndown": ndown,

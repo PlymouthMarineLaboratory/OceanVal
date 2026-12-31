@@ -206,7 +206,7 @@ class TestSeries:
         out = str(tmp_path)
         run(sim, out, subregions=regions)
         annual = series(out, "temperature_surface_long_term.csv")
-        assert list(annual.columns) == ["kind", "name", "year", "value", "months", "complete"]
+        assert list(annual.columns) == ["kind", "name", "year", "value", "months", "complete", "method", "cells", "area_km2"]
         for year in YEARS:
             for name, offset in (("Full Domain", 0), ("West", -1.5), ("East", 1.5)):
                 row = annual[(annual.name == name) & (annual.year == year)].iloc[0]
@@ -534,8 +534,8 @@ class TestRollingMeanAndShow:
 
 class TestSpatialMeans:
     """A spatial mean must not rest on a grid whose cell areas cannot be
-    worked out: it is worked out again on a regular grid the model's is
-    regridded to, by nearest neighbour and by bilinear interpolation."""
+    worked out: the areas are then worked out from the cells' centres (see
+    test_cell_areas), and the mean is taken again with them."""
 
     @pytest.fixture(scope="class")
     def curvilinear(self, tmp_path_factory):
@@ -569,15 +569,15 @@ class TestSpatialMeans:
         assert grid["res"] == [1.0, 1.0]
         assert grid["lon"] == [-6.0, 2.0] and grid["lat"] == [48.0, 55.0]
 
-    def test_a_grid_without_cell_bounds_is_regridded_and_said(self, curvilinear, tmp_path, no_report, monkeypatch):
+    def test_a_grid_without_cell_bounds_is_weighted_and_said(self, curvilinear, tmp_path, no_report, monkeypatch):
         from oceanval import analysis_series
 
         methods = []
         real = analysis_series._mean_once
 
-        def watching(ds, key, n_times):
+        def watching(*args):
             methods.append(None)
-            return real(ds, key, n_times)
+            return real(*args)
 
         monkeypatch.setattr(analysis_series, "_mean_once", watching)
         out = str(tmp_path)
@@ -587,11 +587,11 @@ class TestSpatialMeans:
             seasonal={"SST": {"start": 2013, "end": 2013, "surface": True}},
             n_dirs_down=1, out_dir=out, view=False, cores=1,
         )
-        # once as it is, and once for each of nearest neighbour and bilinear
-        assert len(methods) == 3
-        notes = no_report[0]["variables"][0]["long_term"]["notes"]
-        assert len(notes) == 1
-        assert notes[0] == "The model's grid did not have cell areas, so its spatial means were calculated after regridding to a regular lon-lat grid."
+        # once as it is, and once with the areas
+        assert len(methods) == 2
+        long_term = no_report[0]["variables"][0]["long_term"]
+        assert long_term["notes"] == []
+        assert long_term["layers"]["surface"]["mean_method"]["route"] == "cell centres"
         # the sst is the same everywhere, so any mean of it is that
         monthly = series(out, "sst_surface_seasonal.csv")
         assert monthly.value.tolist() == pytest.approx(list(10 + np.arange(1, 13)), abs=1e-3)
@@ -626,20 +626,24 @@ class TestSpatialMeans:
         # the sst is the same everywhere, so the mean of any region is that
         for name in ("Inner", "Outer"):
             assert monthly[monthly.name == name].value.tolist() == pytest.approx(list(10 + np.arange(1, 13)), abs=1e-3)
-        # the domain's mean is as it was (as it is, and by nn and bil, as the grid has no cell bounds); each
+        # the domain's mean is as it was (as it is, and with areas, as the grid has no cell bounds); each
         # region's is worked out once, on the lon-lat grid of the regions, which needs no regridding of its own
-        assert len(calls) == 3 + 2
+        assert len(calls) == 2 + 2
 
     def test_a_grid_without_cell_bounds_does_not_taint_the_means_after_it(self, curvilinear, sim, tmp_path, no_report):
         """nctoolkit gives a warning again after every run once it has found it, so the
         means of one grid must not be judged by the warnings of another."""
+
+        def route(run):
+            return no_report[run]["variables"][0]["long_term"]["layers"]["surface"]["mean_method"]["route"]
+
         oceanval.analyze(
             curvilinear, {"SST": "sst"}, long_term={"SST": {"start": 2013, "end": 2013, "surface": True}},
             n_dirs_down=1, out_dir=str(tmp_path / "curvilinear"), view=False, cores=1,
         )
-        assert len(no_report[0]["variables"][0]["long_term"]["notes"]) == 1
+        assert route(0) == "cell centres"
         run(sim, str(tmp_path / "regular"))
-        assert no_report[1]["variables"][0]["long_term"]["notes"] == []
+        assert route(1) == "longitudes and latitudes"
         out = series(str(tmp_path / "regular"), "temperature_surface_long_term.csv")
         # the weighted mean of the grid, not one regridded
         assert out.value.iloc[0] == pytest.approx(base(2012, 6.5), abs=1e-4)
@@ -653,7 +657,7 @@ class TestSpatialMeans:
         )
         page = open(os.path.join(os.path.dirname(landing), "001_sst.html")).read()
         # in the time series' text (the climatology has no domain mean)
-        assert page.count("did not have cell areas") == 1
+        assert page.count("because the model's files have no cell areas or corners that can be read") == 1
         assert "Traceback" not in page
 
     @pytest.mark.parametrize(

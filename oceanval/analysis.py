@@ -39,7 +39,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from oceanval import cdo_check, domain_mask, model_expr, nemo, netcdf_lock, prompts, regions, sim_unify, surface, unfinished, z_levels
+from oceanval import cdo_check, domain_mask, extent, grid_beside, model_expr, nemo, netcdf_lock, prompts, regions, sim_unify, surface, unfinished, z_levels
 from oceanval import time_res as time_resolution
 from oceanval.create_recipes import _file_pattern, _looks_like_fvcom, filter_paths, simulation_listing, simulation_paths
 from oceanval import fvcom as fvcom_mod
@@ -282,7 +282,10 @@ def check_arguments(
         try:
             parsed = model_expr.parse(model_variable)
         except model_expr.ExpressionError as error:
-            raise ValueError(f"The model variable for {name!r}, {model_variable.strip()}: {error.message}") from None
+            raise ValueError(
+                f"The model variable for {name!r}, {model_variable.strip()}: {error.message}"
+                + model_expr.quotes_hint(model_variable)
+            ) from None
         row = {
             "name": name.strip(),
             "key": key,
@@ -559,12 +562,30 @@ def stream_time_res(files, fvcom=None):
     return time_resolution.label(pd.concat(frames, ignore_index=True))
 
 
+def read_as(model_variable, found):
+    """The model variable as oceanval.model_expr reads it (an Expression), told
+    by the names in the streams of found (see streams) whether a name with a "-"
+    in it (siconc-t) is a variable or a subtraction. Raises ExpressionError, a
+    ValueError, if it cannot be worked out or could be either."""
+    return model_expr.parse_among(model_variable, [stream["variables"] for stream in found])
+
+
+def _names_in(model_variable, found):
+    """The variables read_as finds in model_variable; those of a text that cannot be parsed as before."""
+    try:
+        return read_as(model_variable, found).names
+    except model_expr.AmbiguousError:
+        raise
+    except model_expr.ExpressionError:
+        return model_variable_names(model_variable)
+
+
 def place(model_variable, found):
     """The streams of found (see streams) holding every one of the model
     variables summed in model_variable (or in its formula). Raises ValueError if none does,
     saying which are not in the output, or that they are in different
     files."""
-    parts = model_variable_names(model_variable)
+    parts = _names_in(model_variable, found)
     holding = [stream for stream in found if all(part in stream["variables"] for part in parts)]
     if holding:
         return holding
@@ -607,11 +628,11 @@ def choose_stream(holding, time_res_of=stream_time_res):
 def describe_variable(model_variable, stream):
     """The units, long_name and number of levels of model_variable in a
     stream, those of its first part where they differ."""
-    parts = model_variable_names(model_variable)
+    parts = _names_in(model_variable, [stream])
     first = stream["variables"][parts[0]]
-    if model_expr.kind(model_variable) == model_expr.FORMULA:
+    if model_expr.kind(model_variable, stream["variables"]) == model_expr.FORMULA:
         # a formula's units are taken to be its first variable's (the window asks the user to check them)
-        long_name = f"{model_expr.normalise(model_variable)}, of " + ", ".join(
+        long_name = f"{model_expr.shown(model_expr.normalise(model_variable))}, of " + ", ".join(
             stream["variables"][part]["long_name"] or part for part in parts
         )
     elif len(parts) == 1:
@@ -723,11 +744,11 @@ def _model_data(files, row, years, time_shift, layer=None, levels=1, at=None):
         ds.cdo_command("-selyear," + ",".join(str(year) for year in range(years[0], years[1] + 1)))
     if (row.get("formula") or len(row["parts"]) > 1) and keep_thickness:
         # the sum, or the formula, of the parts, beside the thickness of FVCOM's layers
-        ds.cdo_command(model_expr.cdo_operator(row["key"], row.get("formula") or "+".join(row["parts"]), append=True))
+        ds.cdo_command(model_expr.cdo_operator(row["key"], row.get("formula") or model_expr.sum_of(row["parts"]), append=True))
         ds.cdo_command(f"-selname,{row['key']},{fvcom_mod.THICKNESS}")
     elif row.get("formula") or len(row["parts"]) > 1:
         # the sum, or the formula, of the parts (see oceanval.model_expr)
-        ds.cdo_command(model_expr.cdo_operator(row["key"], row.get("formula") or "+".join(row["parts"])))
+        ds.cdo_command(model_expr.cdo_operator(row["key"], row.get("formula") or model_expr.sum_of(row["parts"])))
     else:
         ds.rename({row["parts"][0]: row["key"]})
     # a comparison's simulation in other units than the first's (see
@@ -788,6 +809,8 @@ def thickness_data(thickness, files, as_missing=None):
             ds.subset(time=0, variables=name)
         else:
             ds.subset(variables=name)
+        # on the model's grid, as the model's output is (see oceanval.surface.choose)
+        extent.place(ds, name, nominal=True)
         ds.run()
         ds.subset(variables=_thickness_levels(ds, name, label))
         ds.run()
@@ -806,7 +829,8 @@ def _choose(ds, row, fast, step=None, thickness=False):
     only; if fast, only the surface of them too (see oceanval.surface). With
     thickness, FVCOM's layer thickness too (see _model_data)."""
     names = list(row["parts"]) + ([fvcom_mod.THICKNESS] if thickness else [])
-    surface.choose(ds, names, fast, None if step is None else [step])
+    # maps and means can be made of a grid with only nominal longitudes and latitudes (check_places says so)
+    surface.choose(ds, names, fast, None if step is None else [step], nominal=True)
 
 
 def _chunk_cache(row, layer):
@@ -1314,7 +1338,8 @@ def _work_out(row, results_dir, thickness, thickness_for, time_shift, area=None,
     entry = {
         "name": row["name"],
         "key": row["key"],
-        "model_variable": row["model_variable"],
+        # as read with the output's names (siconc-t in quotes), so the report reads it the same: it shows model_expr.shown
+        "model_variable": row.get("read_as") or row["model_variable"],
         "long_name": row["long_name"],
         "units": row["units"],
         "levels": row["levels"],
@@ -1384,6 +1409,8 @@ def _work_out(row, results_dir, thickness, thickness_for, time_shift, area=None,
         _tell_each(row, ["climatology"], "done")
 
     if row["phenology"]:
+        from oceanval import analysis_series
+
         _tell_each(row, ["phenology"], "working")
         years = (row["phenology"]["start"], row["phenology"]["end"])
         _say(f"Working out the phenology of {row['name']}")
@@ -1405,6 +1432,8 @@ def _work_out(row, results_dir, thickness, thickness_for, time_shift, area=None,
             "daily": os.path.basename(daily),
             "file": os.path.basename(phenology_file),
             "days": days,
+            # what the report says of the domain's daily means, besides what is seen in the file
+            "grid_origin": analysis_series.grid_origin(row),
         }
         if row.get("fvcom"):
             entry["phenology"]["mesh"] = where
@@ -1448,12 +1477,28 @@ def _on_mesh(row, *paths):
     return where
 
 
+def check_station_places(rows, area):
+    """Raise extent.NoPlaces if stations are asked for of rows (located) whose cells
+    are only roughly placed, before anything is worked out."""
+    if area["stations"]:
+        for row in rows:
+            if row.get("nominal"):
+                raise extent.NoPlaces(
+                    f"{row['name']} ({row['model_variable']}): stations cannot be found. {row['nominal']}"
+                )
+
+
+def grid_texts(rows):
+    """What the report says of the grid files the cells of rows were placed by, if any (see oceanval.grid_beside)."""
+    return list(dict.fromkeys(text for text in (extent.grid_text(row.get("grid")) for row in rows) if text))
+
+
 def _first_level_is_surface(row, stream):
     """Whether row's surface can be read from the first vertical level alone,
     a reason if not (see oceanval.surface.first_level_is_surface), and whether
     CDO is given a small chunk cache while it is (surface.small_cache_helps),
     of the first file of its stream."""
-    names = model_variable_names(row["model_variable"])
+    names = _names_in(row["model_variable"], [stream])
     nlevels = {name: stream["variables"][name]["levels"] for name in names}
     fast, why = surface.first_level_is_surface(stream["files"][0], names, nlevels)
     return fast, why, fast and surface.small_cache_helps(stream["files"][0], names, nlevels)
@@ -1476,6 +1521,8 @@ def locate_rows(rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_
     from oceanval.model_check import files_in_years, load_times_index
 
     _say(f"Finding the files of the simulation in {sim_dir}")
+    # a grid file in sim_dir is found for the files in the directories below it too
+    grid_beside.simulation(sim_dir)
     # listed once: each row keeps its files, so a file the simulation writes after this is not read
     listing = simulation_listing(sim_dir, n_dirs_down)
     if skip_unfinished:
@@ -1507,6 +1554,10 @@ def locate_rows(rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_
     problems = []
     for row in rows:
         try:
+            # which of the variables' names have a "-" in them, now that the output's are known
+            read = read_as(row["model_variable"], found)
+            row["read_as"], row["parts"] = read.text, read.names
+            row["formula"] = read.text if read.kind == model_expr.FORMULA else None
             holding = place(row["model_variable"], found)
             # with one stream there is nothing to choose between, and the resolution is
             # worked out from all the files' times below
@@ -1516,6 +1567,26 @@ def locate_rows(rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_
             continue
         row.update(describe_variable(row["model_variable"], stream))
         row["fvcom"] = bool(stream.get("fvcom"))
+        if not row["fvcom"]:
+            try:
+                nominal = extent.only_nominal(stream["files"][0], row["parts"][0])
+                if nominal is None:
+                    # said here, before anything is worked out, if the file does not say where its cells are
+                    nowhere = extent.no_places_reason(stream["files"][0], row["parts"][0])
+                    if nowhere is not None:
+                        raise extent.NoPlaces(nowhere)
+                    row["grid"] = extent.grid_signature(stream["files"][0], row["parts"][0])
+            except extent.NoPlaces as error:
+                problems.append(f"{row['name']} ({row['model_variable']}): {error}")
+                continue
+            row["nominal"] = nominal
+            if nominal is not None:
+                nominal = (
+                    f"{row['name']} ({row['model_variable']}): {nominal} Its maps, regions, transects and any lon/lat box "
+                    "are of the nominal ones, so they are only roughly in the right place, and stations cannot be found."
+                )
+                _say(nominal)
+                warnings.warn(nominal)
         if row["fvcom"]:
             from oceanval import fvcom
 
@@ -1945,6 +2016,7 @@ def analyze(
         rows + community_rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_index,
         skip_unfinished=bool(skip_unfinished),
     )
+    check_station_places(rows + community_rows, area)
     thickness = nemo_thickness(rows, thickness, sim_dir, firsts)
     require_thickness([row for row in rows if not row.get("fvcom")], thickness)
     problems = analysis_community.check_rows(community_rows) if community_rows else []
@@ -1973,6 +2045,7 @@ def analyze(
         "thickness": thickness,
         "time_shift": time_shift or 0,
         "as_missing": as_missing,
+        "grids": grid_texts(rows + community_rows),
         "subregions": area["subregions"],
         "lon_lim": area["lon_lim"],
         "lat_lim": area["lat_lim"],

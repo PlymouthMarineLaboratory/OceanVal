@@ -1088,7 +1088,8 @@
     const text = value.trim();
     if (!text) return { status: "empty", message: "" };
     // one variable, a sum (a+b) or a formula of them in CDO's expr (a+2*b), as oceanval.model_expr reads it
-    const found = OceanValGUI.expression(text);
+    // (the variables available tell a name with a "-" in it from a subtraction)
+    const found = OceanValGUI.expression(text, available);
     if (!found.ok) return { status: "invalid", message: found.error.message };
     const names = found.names;
     const unknown = names.filter((name) => !available.has(name));

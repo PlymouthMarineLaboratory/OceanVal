@@ -257,7 +257,9 @@ def unit_rows(placed_by_sim, formulas=True):
 
     names = list(placed_by_sim)
     rows = []
-    is_formula = lambda row: model_expr.kind(row["model_variable"]) == model_expr.FORMULA  # noqa: E731
+    # read with the output's names (siconc-t in quotes)
+    read_as = lambda row: row.get("read_as") or row["model_variable"]  # noqa: E731
+    is_formula = lambda row: model_expr.kind(read_as(row)) == model_expr.FORMULA  # noqa: E731
     for position, sim in enumerate(names[1:], start=1):
         for number, first in enumerate(placed_by_sim[names[0]]):
             own = placed_by_sim[sim][number]
@@ -267,11 +269,11 @@ def unit_rows(placed_by_sim, formulas=True):
                 continue
             if flagged and is_formula(own):
                 check = unit_conversion.formula(
-                    model_expr.normalise(own["model_variable"]), own["parts"][0], own["units"]
+                    model_expr.shown(read_as(own)), own["parts"][0], own["units"]
                 )
             elif flagged:
                 check = unit_conversion.formula(
-                    model_expr.normalise(first["model_variable"]), first["parts"][0], first["units"]
+                    model_expr.shown(read_as(first)), first["parts"][0], first["units"]
                 )
                 check["note"] = check["note"].replace("This is a formula", f"In {names[0]}, this is a formula", 1)
             elif not str(first["units"] or "").strip():
@@ -285,11 +287,11 @@ def unit_rows(placed_by_sim, formulas=True):
                     "key": f"{position}:{number}",
                     "simulation": sim,
                     "variable": first["name"],
-                    "model_variable": own["model_variable"],
+                    "model_variable": read_as(own),
                     "units": own["units"] or None,
                     "baseline": {
                         "simulation": names[0],
-                        "model_variable": first["model_variable"],
+                        "model_variable": read_as(first),
                         "units": first["units"] or None,
                     },
                     "check": check,

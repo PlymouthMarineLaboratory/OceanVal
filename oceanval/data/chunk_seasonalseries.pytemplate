@@ -26,14 +26,15 @@ for layer, saved in sea["layers"].items():
     where = {"surface": "surface", "bottom": "bottom", "mean": "depth-averaged", "integral": "depth-integrated"}[layer]
     layer_units = ap.unit_html(saved["units"])
     drawn = ap.seasonal_cycle_regions(results_dir, variable, layer)
-    ap.show(drawn, figure_code, f"Figure {i_figure} on the {name} page")
-    display(md(
-        f"**Figure {i_figure}**: Mean seasonal cycle of {where} {name} ({layer_units}) "
-        + ("over the full domain and each region" if sea["regions"] else "over the full domain")
-        + f", {years}.",
-        gallery=ap.gallery_title(layer, "domain and regional means" if sea["regions"] else "domain mean"),
-    ))
-    i_figure += 1
+    if drawn:
+        ap.show(drawn, figure_code, f"Figure {i_figure} on the {name} page")
+        display(md(
+            f"**Figure {i_figure}**: Mean seasonal cycle of {where} {name} ({layer_units}) "
+            + ("over the full domain and each region" if sea["regions"] else "over the full domain")
+            + f", {years}.",
+            gallery=ap.gallery_title(layer, "domain and regional means" if sea["regions"] else "domain mean"),
+        ))
+        i_figure += 1
     drawn = ap.station_plot(results_dir, variable, "seasonal", layer)
     if drawn:
         ap.show(drawn, figure_code, f"Figure {i_figure} on the {name} page")

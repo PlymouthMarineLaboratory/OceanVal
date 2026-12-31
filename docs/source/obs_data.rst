@@ -36,7 +36,7 @@ The OceanVal app checks your model output files for you. Run ``oceanval`` and, w
 
 * **Can CDO open my data?** ``cdo sinfo`` must run without crashing and find a variable on a grid. A crash means the data may not be CF-compliant; try another CDO version.
 * **Can my data be regridded?** The first time step at the surface is regridded to a 360x180 grid, by bilinear and by nearest-neighbour interpolation. If only one works you are warned, with CDO's reason. A *generic* grid, with no longitudes and latitudes CDO can use, cannot be regridded.
-* **Can a spatial average be calculated from my data?** A grid without cell areas gets a warning: OceanVal will regrid it to work out spatial averages, and the report says so.
+* **Can a spatial average be calculated from my data?** The areas of the cells are taken from the file or, if it has none, worked out from the positions of the cells, and the report says so. You are warned if the areas cannot be worked out (an unstructured mesh with no cell corners), when there are no spatial averages and no totals.
 * **Is the time axis understood?** The dates, the time resolution and the calendar are read; times that look like the ends of their periods are flagged.
 * **Can my data be plotted interactively?** The map View simulation output draws, which you can zoom and pan.
 * **Can my data be plotted as a climatology?** The map Analyze simulations draws: the sea surface's climatology, a mean over the file's first 12 time steps.

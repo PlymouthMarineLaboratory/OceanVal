@@ -32,7 +32,7 @@ positive_bias = round(positive_bias, 1)
 the_unit = fix_unit(str(ds_summary.contents.unit.values[0]))
 
 if wanted("bias_map"):
-    md(f"Figure {i_figure} shows the average bias of {layer} {vv_name} simulated by the model. A positive bias indicates that the model overestimates the observation, while a negative bias indicates that the model overpredicts the observation.")
+    md(f"Figure {i_figure} shows the average bias of {layer} {vv_name} simulated by the model. A positive bias indicates that the model overestimates the observation, while a negative bias indicates that the model underestimates the observation.")
     if positive_bias > 50:
         positive_bias = str(positive_bias) + "%"
         md(f"The spatial average bias of {layer} {vv_name} is {ave_bias:.2f} {the_unit}. Overall, the model overestimates the observations in {positive_bias} of the model domain.")

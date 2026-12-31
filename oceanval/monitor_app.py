@@ -175,8 +175,6 @@ class MonitorSteps:
         has set the boxes. Called with the lock held."""
         if self._monitor_missing_set or not self.monitor_chosen:
             return
-        from oceanval import model_expr
-
         found, streams = self.analyze_found, self.monitor_streams
         name, model_variable = next(iter(self.monitor_chosen["variables"].items()))
         try:
@@ -191,7 +189,7 @@ class MonitorSteps:
         self.monitor_missing_probing = True
         threading.Thread(
             target=self._monitor_probe_thread,
-            args=(self._monitor_probe_number, list(stream["files"]), model_expr.names(model_variable)[0]),
+            args=(self._monitor_probe_number, list(stream["files"]), analysis.read_as(model_variable, found["streams"]).names[0]),
             kwargs={"ersem": self._monitor_ersem() and not stream.get("fvcom")},
             name="oceanval-monitor-missing",
             daemon=True,

@@ -285,7 +285,10 @@ def test_nothing_is_said_of_other_output(tmp_path, no_report, capsys):
     dims = ("time", "level", "y", "x")
     made = {name: (dims, np.ones((2, 3, 4, 5), "float32"), {"units": units}) for name, units in (("temp", "degC"), ("hnt", "m"))}
     time = ("time", [15.0, 45.0], {"units": "days since 2000-01-01", "calendar": "standard", "standard_name": "time"})
-    xr.Dataset(made, coords={"time": time}).to_netcdf(tmp_path / "run" / "getm_2000.nc")
+    # where its cells are, which is asked for first of a file that does not say
+    lon = ("x", np.arange(5.0), {"units": "degrees_east", "standard_name": "longitude"})
+    lat = ("y", 50 + np.arange(4.0), {"units": "degrees_north", "standard_name": "latitude"})
+    xr.Dataset(made, coords={"time": time, "lon": lon, "lat": lat}).to_netcdf(tmp_path / "run" / "getm_2000.nc")
     with pytest.raises(ValueError, match="thickness"):
         oceanval.analyze(
             str(tmp_path / "run"), {"X": "temp"}, climatology={"X": {"start": 2000, "end": 2000, "water_column": "mean"}},

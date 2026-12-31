@@ -112,7 +112,9 @@ class TestFailedRemoteMatchup:
             if news["kind"] == "matchup":
                 states.setdefault(news["key"].split("|")[1], []).append(news["state"])
         assert states == {"temperature": ["matching", "made"], "nitrate": ["matching", "not_made"]}
-        assert told[-1] == {"kind": "matchups_finished"}
+        assert told[-1]["kind"] == "matchups_finished"
+        # and why, as the terminal is
+        assert any("nitrate" in text for text in told[-1]["messages"])
 
     def test_a_failed_remote_source_does_not_stop_another_source(self, monkeypatch):
         # one variable, validated against a local and a remote source

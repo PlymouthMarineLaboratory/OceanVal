@@ -2,7 +2,7 @@
 way the analysis report is (see oceanval.analysis_report) from its own
 notebook templates, and the words its notebooks use."""
 
-from oceanval import analysis, regions
+from oceanval import analysis, mean_method, regions
 
 # the chunk of a variable's page for each kind of analysis: letters only, as chunkers.is_chunk needs
 CHUNKS = {
@@ -97,6 +97,7 @@ def series_area_text(info, analysis_, variable, kind):
     if analysis_["stations"]:
         text += ", and at the cell of the model's grid nearest each station"
     text += "."
+    text += " " + mean_method.series_text({sim: own[kind] for sim, own in variable["sims"].items() if own.get(kind)})
     notes = [
         f"**{sim}**: " + " ".join(own[kind]["notes"]) for sim, own in variable["sims"].items() if own.get(kind) and own[kind]["notes"]
     ]
@@ -310,8 +311,8 @@ def methods(info):
             "and the maps are drawn on the mesh itself, a value on the nodes shaded linearly across each triangle and one on the elements "
             "filling its triangle, with the triangles that have a value missing left out. Through the water column, each layer is weighted "
             "by its thickness, its share of the sigma levels (siglev) of the depth of the water, h + zeta, at each time. The spatial means "
-            "of the time series and the phenology's daily cycle are weighted by the areas of the mesh's cells, a region takes the cells "
-            "whose positions are in it, and a station is the nearest node or element with values. The simulations are compared cell by "
+            "of the time series and the phenology's daily cycle are weighted by the areas of the mesh's cells, the field is interpolated within the "
+            "triangles to the regions' own grid for a region, and a station is the nearest node or element with values. The simulations are compared cell by "
             "cell on this one mesh."
         )
     converted = [variable for variable in variables if variable.get("conversions")]
@@ -360,9 +361,14 @@ def methods(info):
     if info.get("subregions"):
         which = regions.description(info["subregions"], f"the regions in `{info['subregions']}`")
         methods_.append(
-            f"**Regions.** The regional summaries use {which}, as OceanVal's validation does: the model's field is put on the regions' grid, multiplied by each region's map, and its area-weighted spatial mean taken. "
+            f"**Regions.** The regional summaries use {which}: the model's field is regridded to the regions' own grid by bilinear interpolation, multiplied by each region's map, and its area-weighted spatial mean taken. "
             "A region with no cells in the model's domain is left out."
         )
+    domain_means = mean_method.overview_text(
+        {f"{variable['name']} in {sim}": own for variable in variables for sim, own in variable["sims"].items()}
+    )
+    if domain_means:
+        methods_.append(domain_means)
     if info.get("lon_lim"):
         methods_.append(
             f"**Spatial subset.** The domain and region means of the time series are of the part of the model's domain in longitudes {info['lon_lim'][0]:g} to {info['lon_lim'][1]:g} and latitudes {info['lat_lim'][0]:g} to {info['lat_lim'][1]:g}. The stations are not cut by it."

@@ -317,7 +317,10 @@ const OceanValGUI = (() => {
   const EXPR_NUMBER = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/;
   const EXPR_NAME = /^[A-Za-z_][A-Za-z0-9_.]*/;
   const EXPR_WORD = /^[A-Za-z0-9_.]+/;
-  const EXPR_FORMULA_CHARACTERS = /[\s+\-*/^()<>=!?:&|,;]/;
+  const EXPR_FORMULA_CHARACTERS = /[\s+\-*/^()<>=!?:&|,;"]/;
+  // the names that can be given in quotes, and how many places in a text are looked at in every way (model_expr's _MOST_PLACES)
+  const EXPR_QUOTABLE = /^[A-Za-z0-9_][A-Za-z0-9_.\-@%:=]*$/;
+  const EXPR_MOST_PLACES = 10;
   const EXPR_NESTED = "Put brackets around the ?: inside another: CDO cannot tell which is which.";
 
   class ExpressionError extends Error {
@@ -330,12 +333,36 @@ const OceanValGUI = (() => {
       && !new RegExp(`^${EXPR_NUMBER.source.slice(1)}$`).test(stripped) && !EXPR_TABLES.constants.includes(stripped);
   }
 
-  function exprTokens(text) {
+  const exprIsPlain = (name) => new RegExp(`^${EXPR_NAME.source.slice(1)}$`).test(name);
+  // a variable's name as a formula has it, and as a text of its own: in quotes if it would be read as anything else
+  const exprInFormula = (name) => exprIsPlain(name) && !EXPR_TABLES.constants.includes(name) ? name : `"${name}"`;
+  const exprAlone = (name) => exprIsOneName(name) ? name : `"${name}"`;
+
+  // whole has the places, [start, end, name], that are a variable's name though they could be read otherwise (see exprPlaces)
+  function exprTokens(text, whole = []) {
     const found = [];
     let i = 0;
     while (i < text.length) {
       const char = text[i];
       const rest = text.slice(i);
+      const place = whole.find((one) => one[0] === i);
+      if (place) {
+        found.push({ kind: "name", text: place[2], start: i, end: place[1], whole: true });
+        i = place[1];
+        continue;
+      }
+      if (char === '"') {
+        const end = text.indexOf('"', i + 1);
+        if (end < 0) throw new ExpressionError('There is a " with no " after it.', i, i + 1);
+        const name = text.slice(i + 1, end).trim();
+        if (!EXPR_QUOTABLE.test(name)) {
+          throw new ExpressionError(name ? `A variable named “${name}” cannot be used: CDO and nctoolkit do not take its name. Rename it in the files.`
+            : "There is no name between the quotes.", i, end + 1);
+        }
+        found.push({ kind: "name", text: name, start: i, end: end + 1, whole: true });
+        i = end + 1;
+        continue;
+      }
       if (/\s/.test(char)) { i += 1; continue; }
       if (/\d/.test(char) || (char === "." && /\d/.test(text[i + 1] || ""))) {
         const number = EXPR_NUMBER.exec(rest)[0];
@@ -383,8 +410,8 @@ const OceanValGUI = (() => {
     return children.some(exprHasVariable);
   }
 
-  function exprParse(text) {
-    const tokens = exprTokens(text);
+  function exprParse(text, whole = []) {
+    const tokens = exprTokens(text, whole);
     const names = [];
     let at = 0;
     const peek = () => tokens[at];
@@ -400,8 +427,8 @@ const OceanValGUI = (() => {
       if (token.kind === "op" && token.text === ":") fail("There is a : with no ? before it.", token);
       if (token.kind === "op" && token.text === ",") fail("A comma can only part the values a function is given.", token);
       if (token.kind === "op" && token.text === "(" && before && before.kind === "name") fail(`“${before.text}” is not a CDO function.`, before, undefined, token.end);
-      if (token.kind === "name" && (token.text === "and" || token.text === "or")) fail(`Use ${token.text === "and" ? "&&" : "||"}, not “${token.text}”.`, token);
-      if (token.kind === "name" && token.text === "exp") fail("Use ^ for powers: exp(x) is e to the power of x.", token);
+      if (token.kind === "name" && !token.whole && (token.text === "and" || token.text === "or")) fail(`Use ${token.text === "and" ? "&&" : "||"}, not “${token.text}”.`, token);
+      if (token.kind === "name" && !token.whole && token.text === "exp") fail("Use ^ for powers: exp(x) is e to the power of x.", token);
       fail(`Put an operator (such as + or *) between “${before ? before.text : ""}” and “${token.text || "the end"}”.`, token);
     }
     function operandAfter(operator) {
@@ -471,8 +498,8 @@ const OceanValGUI = (() => {
         return inner;
       }
       if (token.kind === "name") {
-        if (isOp("(")) return call(token);
-        if (EXPR_TABLES.constants.includes(token.text)) return ["const", token.text];
+        if (isOp("(") && !token.whole) return call(token);
+        if (EXPR_TABLES.constants.includes(token.text) && !token.whole) return ["const", token.text];
         if (token.text === "_ALL_") fail("_ALL_ cannot be used in a formula: name the variables.", token);
         if (!names.includes(token.text)) names.push(token.text);
         return ["var", token.text];
@@ -533,14 +560,63 @@ const OceanValGUI = (() => {
     return children.some(exprDividesByZero);
   }
 
+  // Where text could have the name of a variable of available that CDO's expr would read as something else (siconc-t),
+  // as [start, end, name], the longest first at each place: model_expr's _places
+  function exprPlaces(text, available) {
+    const found = [];
+    const quotes = [...text.matchAll(/"[^"]*"?/g)].map((match) => [match.index, match.index + match[0].length]);
+    const odd = [...new Set(available)].filter((name) => !exprIsPlain(name) && EXPR_QUOTABLE.test(name));
+    odd.sort((a, b) => b.length - a.length || (a < b ? -1 : a > b ? 1 : 0));
+    for (const name of odd) {
+      const parts = name.split(/([^A-Za-z0-9_.])/).filter(Boolean).map((part) => part.replace(/\./g, "\\$&")).join("\\s*");
+      for (const match of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}_.])(?=(${parts})(?![\\p{L}\\p{N}_.]))`, "gu"))) {
+        const end = match.index + match[1].length;
+        if (!quotes.some(([start, stop]) => start < end && match.index < stop)) found.push([match.index, end, name]);
+      }
+    }
+    return found.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  }
+
+  // every way of taking some of places as names, the longest from the left first: model_expr's _choices
+  function exprChoices(places) {
+    if (places.length > EXPR_MOST_PLACES) {
+      const longest = [];
+      let at = 0;
+      for (const place of places) if (place[0] >= at) { longest.push(place); at = place[1]; }
+      return [longest, []];
+    }
+    if (!places.length) return [[]];
+    const [first, ...rest] = places;
+    return [...exprChoices(rest.filter((place) => place[0] >= first[1])).map((others) => [first, ...others]), ...exprChoices(rest)];
+  }
+
+  // how to write what name would be if it were a calculation, so that it is never read as the name
+  const exprCalculation = (name) => name.replace(/^[A-Za-z0-9_.]+/, (first) => `(${first})`);
+
+  // one reading of a model variable, as model_expr's _parse; throws ExpressionError
+  function exprRead(stripped, whole = []) {
+    if (!whole.length && exprIsOneName(stripped)) return { text: stripped, names: [stripped], kind: "name" };
+    const parsed = exprParse(stripped, whole);
+    const names = parsed.names;
+    const fail = (message) => { throw Object.assign(new ExpressionError(message, 0, stripped.length), { names }); };
+    if (!names.length) fail("The formula has no variable of the simulation in it.");
+    if (exprDividesByZero(parsed.tree)) fail("The formula divides by 0, which would make every value missing.");
+    if (parsed.tree[0] === "var") return { text: exprAlone(names[0]), names, kind: "name" };
+    if (exprIsSum(parsed.tree) && exprSumNames(parsed.tree).length === names.length) {
+      return { text: exprSumNames(parsed.tree).map(exprInFormula).join("+"), names, kind: "sum" };
+    }
+    return { text: parsed.tokens.map((token) => token.whole ? exprInFormula(token.text) : token.text).join(""), names, kind: "formula" };
+  }
+
   // A model variable, read as oceanval.model_expr.parse reads it: {ok, text, names, kind ("name", "sum" or
   // "formula"), description ("Sum of a, b" or "Expression based on a, b", "" for one name)}, or, if CDO's expr
   // could not work it out, {ok: false, error: {message, start, end}, names}: the names a half-typed formula
-  // has so far. An empty box is {ok: false, empty: true}.
-  function expression(value) {
+  // has so far. An empty box is {ok: false, empty: true}. available, the names of the simulation's variables
+  // (an array or a Set), says whether "a-b" is a variable of that name or a subtraction; if it could be
+  // both it is an error, which says how to write each.
+  function expression(value, available = null) {
     const stripped = String(value ?? "").trim();
     if (!stripped) return { ok: false, empty: true, names: [], kind: "name", text: "", description: "" };
-    if (exprIsOneName(stripped)) return { ok: true, text: stripped, names: [stripped], kind: "name", description: "" };
     // what is typed, for the names it has so far
     const typed = () => {
       const found = [];
@@ -553,25 +629,42 @@ const OceanValGUI = (() => {
       }
       return found;
     };
-    let parsed;
+    const known = available ? new Set(available) : null;
+    const places = known ? exprPlaces(stripped, known) : [];
+    let found = null;
     try {
-      parsed = exprParse(stripped);
+      if (places.length) {
+        const choices = exprChoices(places);
+        const possible = new Map();
+        for (const whole of choices) {
+          let one;
+          try { one = exprRead(stripped, whole); } catch (error) { if (!(error instanceof ExpressionError)) throw error; continue; }
+          if (one.names.every((name) => known.has(name)) && !possible.has(one.text)) possible.set(one.text, [one, whole]);
+        }
+        const readings = [...possible.values()];
+        if (readings.length === 1) [[found]] = readings;
+        else if (!readings.length) found = exprRead(stripped, choices[0]);
+        else {
+          const [start, end, name] = places.find((place) => readings.some(([, whole]) => whole.includes(place)) && readings.some(([, whole]) => !whole.includes(place)));
+          throw new ExpressionError(`“${name}” could be the variable of that name or a calculation, as the simulation has the variables for both. `
+            + `Write "${name}", with the quotes, for the variable, or ${exprCalculation(name)} for the calculation.`, start, end);
+        }
+      } else {
+        found = exprRead(stripped);
+      }
     } catch (error) {
       if (!(error instanceof ExpressionError)) throw error;
-      return { ok: false, error: { message: error.message, start: error.start, end: error.end }, names: typed(), kind: "formula", text: stripped };
+      return { ok: false, error: { message: error.message, start: error.start, end: error.end }, names: error.names || typed(), kind: "formula", text: stripped };
     }
-    const fail = (message) => ({ ok: false, error: { message, start: 0, end: stripped.length }, names: parsed.names, kind: "formula", text: stripped });
-    if (!parsed.names.length) return fail("The formula has no variable of the simulation in it.");
-    if (exprDividesByZero(parsed.tree)) return fail("The formula divides by 0, which would make every value missing.");
-    const names = parsed.names;
-    if (parsed.tree[0] === "var") return { ok: true, text: names[0], names, kind: "name", description: "" };
-    if (exprIsSum(parsed.tree) && exprSumNames(parsed.tree).length === names.length) {
-      return { ok: true, text: exprSumNames(parsed.tree).join("+"), names, kind: "sum", description: `Sum of ${names.join(", ")}` };
-    }
-    return {
-      ok: true, text: parsed.tokens.map((token) => token.text).join(""), names, kind: "formula",
-      description: `Expression based on ${names.join(", ")}`,
-    };
+    const list = found.names.join(", ");
+    return { ok: true, ...found, description: found.kind === "name" ? "" : `${found.kind === "sum" ? "Sum of" : "Expression based on"} ${list}` };
+  }
+
+  // a variable's name as a model variable box is given it, among available: as it is wherever that is clear, else in quotes
+  // (model_expr.written)
+  function writtenName(name, available = null) {
+    const found = expression(name, available && [...available].length ? available : [name]);
+    return found.ok && found.kind === "name" && found.names[0] === name && expression(name).ok ? name : exprAlone(name);
   }
 
   // The name under (or just before) the caret in a model variable box, the part a variable box searches with:
@@ -713,9 +806,15 @@ const OceanValGUI = (() => {
     const everyName = () => [...extra.filter((name) => !names.includes(name)), ...names];
     const isName = (name) => names.includes(name) || extra.includes(name);
     // with multi, the box is a model variable: one name, a sum (a+b) or a formula (a+2*b), as expression reads it
-    const read = () => expression(input.value);
+    // (names, the simulation's, tell a name with a "-" in it from a subtraction)
+    const read = () => expression(input.value, names);
     // a box holding names joined by + only (a half-typed sum too), whose names can be taken out
-    const isSumLike = () => /^[^\s+\-*/^()<>=!?:&|,;]*(?:\s*\+\s*[^\s+\-*/^()<>=!?:&|,;]*)*$/.test(input.value.trim());
+    const isSumLike = () => {
+      if (/^[^\s+\-*/^()<>=!?:&|,;]*(?:\s*\+\s*[^\s+\-*/^()<>=!?:&|,;]*)*$/.test(input.value.trim())) return true;
+      const found = read();
+      return found.ok && found.kind !== "formula";
+    };
+    const asWritten = (name) => multi ? writtenName(name, names) : name;
     // the names in the box: with multi, those of the formula (any, the model's or not); without, the box if it is a variable's
     const inBox = () => multi ? read().names : [input.value.trim()].filter(isName);
     // where the part searched starts and ends in the box, and what it is: with multi, the name the caret
@@ -731,7 +830,11 @@ const OceanValGUI = (() => {
         const next = text.indexOf("+", caret);
         return { start, end: next < 0 ? text.length : next, text: text.slice(start, next < 0 ? text.length : next).trim() };
       }
-      return nameAt(text, input.selectionStart);
+      const at = nameAt(text, input.selectionStart);
+      // a name with a "-" in it, half typed (siconc-): the longest piece round the caret that is in one
+      const around = /[^\s*/^()<>=!?&|,;"]*$/.exec(text.slice(0, at.end))[0];
+      const odd = around.length > at.text.length && names.some((name) => !exprIsPlain(name) && name.toLowerCase().includes(around.toLowerCase()));
+      return odd ? { start: at.end - around.length, end: at.end, text: around } : at;
     };
     const isOpen = () => !popover.hidden;
 
@@ -747,7 +850,7 @@ const OceanValGUI = (() => {
       if (used.includes(name)) {
         // a name is taken out of a sum; a formula is the user's to edit
         if (multi && !isSumLike()) return;
-        setBox(multi ? used.filter((other) => other !== name).join("+") : "");
+        setBox(multi ? used.filter((other) => other !== name).map(asWritten).join("+") : "");
         if (!keepSearch) kept = "";
       } else if (!multi) {
         setBox(name);
@@ -762,17 +865,18 @@ const OceanValGUI = (() => {
         const waiting = !isSumLike() && /[-+*/^(,<>=!?:&|]\s*$/.test(value.slice(0, caret));
         // a half-typed search leaves the box, and the name takes its place; otherwise the name is added at the end
         if (typed && isSumLike()) {
-          setBox((value.slice(0, start) + name + value.slice(end)).split("+").map((one) => one.trim()).filter(Boolean).join("+"));
+          setBox((value.slice(0, start) + asWritten(name) + value.slice(end)).split("+").map((one) => one.trim()).filter(Boolean).join("+"));
         } else if (typed || waiting) {
           const at = typed ? start : caret;
           const rest = value.slice(typed ? end : caret);
-          input.value = value.slice(0, at) + name + rest;
-          input.setSelectionRange(at + name.length, at + name.length);
+          const added = asWritten(name);
+          input.value = value.slice(0, at) + added + rest;
+          input.setSelectionRange(at + added.length, at + added.length);
           input.dispatchEvent(new Event("input", { bubbles: true }));
         } else if (isSumLike()) {
-          setBox([...used, name].join("+"));
+          setBox([...used, name].map(asWritten).join("+"));
         } else {
-          setBox(`${value.trim()}+${name}`);
+          setBox(`${value.trim()}+${asWritten(name)}`);
         }
         // with keepSearch the search stays, so the rows it finds can be added too (a typed name searches as well); else every row is shown
         kept = keepSearch ? (kept ?? text) : "";
@@ -1432,7 +1536,7 @@ const OceanValGUI = (() => {
 
   return {
     ICONS, COG, PML_LOGO, $, el, icon, shorten, plural, toast, pageId, heartbeat, tellVisibility, mountChrome, setAppearance, setBack, variableBox, nameBox, searchMatcher,
-    expression, nameAt,
+    expression, writtenName, nameAt,
     withChoices, choicesOpen, closeChoices, syncRequired, wordList, wordFilters, buildWordFilters,
   };
 })();

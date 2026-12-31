@@ -1177,6 +1177,57 @@ def test_analyze_in_a_browser(browser, tmp_path):
         app.close()
 
 
+def test_the_cores_chosen_are_not_emptied_by_a_slow_answer_in_a_browser(browser, tmp_path):
+    """The page is drawn again when the figure code question is answered, which can be before OceanVal has the
+    cores chosen just before it: the box keeps them, and the buttons stay on."""
+    write_analysis_simulation(str(tmp_path / "sim"))
+    app = App(cwd=str(tmp_path))
+    url = app.start()
+    try:
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page.add_init_script("""(() => {
+          const real = window.fetch;
+          window.fetch = async (url, options) => {
+            if (String((options || {}).body || "").includes('"kind":"cores"')) await new Promise((go) => { window.__letGo = go; });
+            return real(url, options);
+          };
+        })()""")
+        page.goto(url)
+        page.wait_for_selector("#view-home:not([hidden])")
+        page.click("#home-analyze")
+        page.click("#model-bgc")
+        page.click("#menu-analyze")
+        page.wait_for_selector("#view-setup:not([hidden])")
+        page.fill("#f-simdir", "sim")
+        page.fill("#f-ndown", "1")
+        page.click("#continue")
+        page.wait_for_selector("#av-main:not([hidden])", timeout=60000)
+        page.locator("#av-rows > tr").first.locator("td").nth(1).locator("input").first.fill("thetao")
+        page.click("#av-continue")
+        page.wait_for_selector("#view-analyze-files:not([hidden])")
+        page.click("#af-continue", timeout=60000)
+        page.wait_for_selector("#view-analyze-options:not([hidden])")
+        page.click("#ao-climatology")
+        page.locator("#clim-body > tr").first.locator("input[type=checkbox]").nth(1).check()
+        page.locator("#clim-body input.is-year").nth(0).fill("2013")
+        page.locator("#clim-body input.is-year").nth(1).fill("2014")
+        page.click("#clim-confirm")
+        page.click("#ao-continue")
+        page.select_option("#ao-cores", "2")
+        page.check("#ao-code-yes")
+        wait_for(lambda: app.analyze_figure_code == "yes")
+        # time for the page to be drawn with the answer, and without the cores
+        page.wait_for_timeout(1000)
+        assert app.analyze_cores != "2"
+        assert page.input_value("#ao-cores") == "2" and page.is_enabled("#ao-next")
+        page.evaluate("window.__letGo()")
+        wait_for(lambda: str(app.analyze_cores) == "2")
+        page.wait_for_timeout(500)
+        assert page.input_value("#ao-cores") == "2" and page.is_enabled("#ao-next")
+    finally:
+        app.close()
+
+
 def test_replacing_an_analysis_must_be_ticked_in_a_browser(browser, tmp_path):
     """An analysis in the output directory is replaced by the new one: the last page
     waits for a tick, which is forgotten when the directory is changed, and the

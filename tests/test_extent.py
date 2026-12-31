@@ -104,11 +104,19 @@ class TestOfFile:
         data.to_netcdf(path)
         seen = []
         real = xr.open_dataset
-        monkeypatch.setattr(xr, "open_dataset", lambda target, *a, **k: seen.append(str(target)) or real(target, *a, **k))
+
+        def opened(target, *a, **k):
+            data = real(target, *a, **k)
+            seen.append((str(target), data))
+            return data
+
+        monkeypatch.setattr(xr, "open_dataset", opened)
         assert extent_of(extent.of_file(path, "thetao")) == ([-20.0, 13.0], [40.0, 65.0])
         assert extent_of(extent.of_file(path, "thetao", 0)) == ([-10.0, 13.0], [40.0, 65.0])
-        # CDO cut the file first: the model's own file is never opened by xarray
-        assert seen and path not in seen
+        # CDO cuts the file first: the model's own is opened once, for where its cells are, and its values are not read
+        own = [data for target, data in seen if target == path]
+        assert len(own) == 1 and not own[0].variables["thetao"]._in_memory
+        assert [target for target, _ in seen if target != path]
         assert extent.of_file(str(tmp_path / "nothing.nc"), "thetao") is None
 
 

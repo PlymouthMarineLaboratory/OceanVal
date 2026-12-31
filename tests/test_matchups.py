@@ -432,6 +432,8 @@ class TestMatchupsQuestion:
                 "variable": "temperature",
                 "title": "Temperature",
                 "model_variable": "votemper",
+                # the files' own names of the variables it is made of
+                "parts": ["votemper"],
                 "pattern": pattern,
                 "observations": ["foo"],
                 # matched up for the run's years

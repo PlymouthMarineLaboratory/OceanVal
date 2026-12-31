@@ -5989,6 +5989,257 @@ def test_the_report_options_in_a_browser(browser, tmp_path, monkeypatch):
         app.close()
 
 
+class TestMissingValueSuggested:
+    """The value the model has in place of a missing one (land stored as 0), looked for while the
+    matchups are asked about and put in the missing value boxes (see App._new_missing_look)."""
+
+    def details(self, tmp_path, land, name="sim"):
+        """The question's details, for two real files whose variable has land cells of the value land."""
+        rng = np.random.default_rng(1)
+        for year in (2011, 2012):
+            data = rng.random((1, 10, 10)).astype("float32") + 5
+            data[0, :3] = land
+            path = tmp_path / name / str(year) / f"x_{year}_grid_T.nc"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            ds = xr.Dataset({"thetao": (("time", "lat", "lon"), data)},
+                            coords={"time": [0.0], "lat": np.arange(10.0), "lon": np.arange(10.0)})
+            ds.time.attrs["units"] = f"days since {year}-01-01"
+            ds.to_netcdf(path)
+        return dict(MATCHUPS, sim_dir=str(tmp_path / name), matchups=[COBE2_MATCHUP])
+
+    def script(self, tmp_path, details, name="run"):
+        """A stand-in for matchup, saying what it was given along with yes."""
+        script = tmp_path / f"{name}.py"
+        script.write_text(textwrap.dedent(
+            f"""
+            import json
+            from oceanval import prompts
+            question = "Are you happy with these matchups? (y/n) "
+            answer = prompts.ask(question, ("y", "n"), details={details!r})
+            print("settings:", json.dumps(getattr(answer, "settings", {{}}), sort_keys=True))
+            """
+        ))
+        return script
+
+    def ask(self, app, tmp_path, details, action="matchup"):
+        app.action = action
+        script = self.script(tmp_path, details)
+        app.start_run(["matchup" if action == "matchup_validate" else "script", str(script)], "python run.py")
+        wait_for(lambda: app.missing_look is not None)
+
+    @pytest.mark.parametrize("land, value", [(0.0, "0"), (np.nan, None)])
+    def test_land_stored_as_a_number_is_found_and_a_proper_missing_value_is_not(self, app, tmp_path, land, value):
+        self.ask(app, tmp_path, self.details(tmp_path, land))
+        wait_for(lambda: not app.missing_look["looking"])
+        assert get_json(app, "/api/state")[1]["missing_look"] == {"looking": False, "value": value}
+
+    def test_sea_ice_is_not_looked_at(self):
+        """Its 0 is open water, the same in every file."""
+        row = MATCHUPS["rows"][0]
+        ice = dict(row, variable="siconc", model_variable="siconc")
+        look_at = lambda rows: app_module.missing_look_at(  # noqa: E731
+            app_module.Question("?", None, None, dict(MATCHUPS, rows=rows)))
+        assert look_at([ice]) is None
+        files = ["/sim/2011/x_2011_grid_T.nc", "/sim/2012/x_2012_grid_T.nc"]
+        assert look_at([ice, dict(row, model_variable="thetao+so")]) == (files, "thetao")
+
+    def test_nothing_to_look_at_is_not_a_search(self, app, tmp_path):
+        self.ask(app, tmp_path, dict(MATCHUPS, files={}))
+        assert app._missing_look_state() == {"looking": False, "value": None}
+
+    def test_a_guess_for_matchups_since_left_is_dropped(self, app, tmp_path, monkeypatch):
+        release = threading.Event()
+        monkeypatch.setattr(
+            app_module.missing_probe, "probe", lambda files, name: "0" if "/old/" in files[0] and release.wait(30) else None
+        )
+        question = lambda name: app_module.Question(  # noqa: E731
+            "?", None, None, dict(MATCHUPS, sim_dir=str(tmp_path / name)))
+        with app._lock:
+            app.question = question("old")
+            old = app._new_missing_look(app.question)
+        old.start()
+        assert app._missing_look_state() == {"looking": True, "value": None}
+        with app._lock:
+            app._leave_run()
+            assert app._missing_look_state() is None
+            app.question = question("new")
+            new = app._new_missing_look(app.question)
+        new.start()
+        new.join(30)
+        release.set()
+        old.join(30)
+        assert app._missing_look_state() == {"looking": False, "value": None}
+
+    def test_the_boxes_are_emptied_for_another_simulation_only(self, app, tmp_path):
+        for name in ("sim", "other"):
+            write_simulation(tmp_path / name, tracers=True)
+        assert app.choose("matchup")
+        assert app.choose_model_type("biogeochemistry")
+        assert post(app, "/api/setup", {"form": SETUP_FORM})[0] == 200
+        typed = {"missing_from": "-9", "missing_to": "-9", "missing_set": True}
+        app.output_form.update(typed)
+        app.validate_form.update(typed)
+
+        def held():
+            return [{name: form[name] for name in typed} for form in (app.output_form, app.validate_form)]
+
+        assert app.back()
+        assert post(app, "/api/setup", {"form": SETUP_FORM})[0] == 200
+        assert held() == [typed, typed]
+        assert app.back()
+        assert post(app, "/api/setup", {"form": dict(SETUP_FORM, simdir="other")})[0] == 200
+        assert held() == [{"missing_from": "", "missing_to": "", "missing_set": False}] * 2
+
+
+def _settings_given(app):
+    """What the stand-in for matchup was given with yes."""
+    found = []
+    wait_for(lambda: found.extend(re.findall(r"^settings: (\{.*\})$", app.console.since(0, None)["text"], re.M)) or found)
+    return json.loads(found[0])
+
+
+@pytest.mark.parametrize("action", ["matchup", "matchup_validate"])
+def test_the_missing_value_found_is_suggested_in_a_browser(browser, tmp_path, monkeypatch, action):
+    """In amber, to be checked; it reaches matchup and the script. One cleared or typed stays so."""
+    release = threading.Event()
+    real = app_module.missing_probe.probe
+    monkeypatch.setattr(app_module.missing_probe, "probe", lambda files, name: release.wait(60) and real(files, name))
+    case = TestMissingValueSuggested()
+    app = App(cwd=str(tmp_path))
+    written = []
+    app._script_writer = (lambda *choices, **options: written.append(choices), ({}, [], {}, {}, {}))
+    monkeypatch.setattr(app, "_run_finished", lambda run: None)
+    url = app.start()
+    case.ask(app, tmp_path, case.details(tmp_path, 0.0), action)
+    alone = action == "matchup"
+    first, last = ("#f-missing_from", "#f-missing_to") if alone else ("#v-missing_from", "#v-missing_to")
+    said = "#m-missing" if alone else "#vm-missing"
+
+    def values():
+        return page.input_value(first), page.input_value(last)
+
+    def to_boxes():
+        page.wait_for_selector("#review:not([hidden])")
+        page.click("#actions button:has-text('Yes')")
+        to_save_page(page)
+        if not alone:
+            page.click("#output-run")
+            page.wait_for_selector("#view-validate:not([hidden])")
+            pick_cores(page)
+
+    def back_to_matchups():
+        while not page.is_visible("#review"):
+            page.click("#back-open")
+            page.wait_for_timeout(200)
+
+    try:
+        page = browser.new_page()
+        page.goto(url)
+        to_boxes()
+        # while it is looked for, that is said, and nothing waits on it
+        assert values() == ("", "")
+        assert "Looking for the missing value" in page.text_content(said)
+        release.set()
+        page.wait_for_function(f"document.querySelector('{first}').value === '0'")
+        assert values() == ("0", "0")
+        assert "is-found" in page.get_attribute(first, "class") and "is-found" in page.get_attribute(last, "class")
+        assert "OceanVal found this value in the model data" in page.text_content(said)
+        amber = page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--amber').trim()")
+        assert page.evaluate(
+            "([box, amber]) => { const probe = document.createElement('i'); probe.style.color = amber; document.body.append(probe);"
+            " const same = getComputedStyle(document.querySelector(box)).color === getComputedStyle(probe).color; probe.remove(); return same; }",
+            [first, amber],
+        )
+
+        # cleared on purpose: no longer OceanVal's, there and after Back
+        page.fill(first, "")
+        page.fill(last, "")
+        assert "is-found" not in page.get_attribute(first, "class")
+        assert "OceanVal found" not in page.text_content(said)
+        back_to_matchups()
+        to_boxes()
+        assert values() == ("", "")
+        # and so is one typed
+        page.fill(first, "-999")
+        back_to_matchups()
+        to_boxes()
+        assert values() == ("-999", "")
+        assert "is-found" not in page.get_attribute(first, "class")
+    finally:
+        app.close()
+
+
+@pytest.mark.parametrize("action", ["matchup", "matchup_validate"])
+def test_the_missing_value_suggested_reaches_matchup_in_a_browser(browser, tmp_path, monkeypatch, action):
+    case = TestMissingValueSuggested()
+    app = App(cwd=str(tmp_path))
+    written = []
+    app._script_writer = (lambda *choices, **options: written.append(choices), ({}, [("temperature", "cobe2")], {}, {}, {}))
+    monkeypatch.setattr(app, "_run_finished", lambda run: None)
+    url = app.start()
+    case.ask(app, tmp_path, case.details(tmp_path, 0.0), action)
+    wait_for(lambda: not app.missing_look["looking"])
+    try:
+        page = browser.new_page()
+        page.goto(url)
+        page.wait_for_selector("#review:not([hidden])")
+        page.click("#actions button:has-text('Yes')")
+        through_output(page)
+        if action == "matchup_validate":
+            page.wait_for_selector("#view-validate:not([hidden])")
+            pick_cores(page)
+            build_report(page)
+        assert _settings_given(app)["as_missing"] == [0, 0]
+        # and is what the script is written with
+        assert written[-1][2]["as_missing"] == [0, 0]
+    finally:
+        app.close()
+
+
+def test_zero_is_the_missing_value_of_nemo_ersem_output_until_cleared_in_a_browser(browser, tmp_path, monkeypatch):
+    """Where none is found in its files, in the ordinary style; one cleared is not filled in again."""
+    monkeypatch.setattr(app_module.missing_probe, "probe", lambda files, name: None)
+    monkeypatch.setattr(app_module.recipes_gui, "is_likely_nemo_ersem", lambda variables: True)
+    app, _ = report_options_app(tmp_path, monkeypatch)
+    app._recipes = types.SimpleNamespace(available=[], context={"domain": "nwes"})
+    url = app.start()
+    try:
+        page = browser.new_page()
+        go_to_report_options(page, url)
+        assert (page.input_value("#v-missing_from"), page.input_value("#v-missing_to")) == ("0", "0")
+        assert "is-found" not in page.get_attribute("#v-missing_from", "class")
+        page.fill("#v-missing_from", "")
+        page.fill("#v-missing_to", "")
+        # back to where the matchups are saved, and on again
+        page.click("#back-open")
+        page.click("#back-open")
+        page.wait_for_selector("#view-output:not([hidden])")
+        through_output(page)
+        page.wait_for_selector("#view-validate:not([hidden])")
+        pick_cores(page)
+        assert (page.input_value("#v-missing_from"), page.input_value("#v-missing_to")) == ("", "")
+    finally:
+        app.close()
+
+
+def test_a_missing_value_found_after_its_page_is_said_in_a_browser(browser, tmp_path, monkeypatch):
+    release = threading.Event()
+    monkeypatch.setattr(app_module.missing_probe, "probe", lambda files, name: release.wait(60) and "0")
+    app, _ = report_options_app(tmp_path, monkeypatch)
+    url = app.start()
+    try:
+        page = browser.new_page()
+        go_to_report_options(page, url)
+        to_customize(page)
+        assert page.is_hidden("#toast")
+        release.set()
+        page.wait_for_selector("#toast:not([hidden])")
+        assert "OceanVal found 0 in the model data" in page.text_content("#toast")
+        assert page.input_value("#v-missing_from") == "0"
+    finally:
+        app.close()
+
+
 def test_the_dates_of_the_files_in_a_browser(browser, tmp_path, monkeypatch):
     """While the matchups are asked about, the dates of the files are read.
     The table has a row for each variable and each of the years its

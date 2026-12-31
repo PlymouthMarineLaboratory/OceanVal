@@ -30,7 +30,7 @@ def requests(details, sim_dir):
         pattern = row["pattern"]
         if pattern in found:
             continue
-        names = model_expr.names(row["model_variable"])
+        names = row.get("parts") or model_expr.names(row["model_variable"])
         paths = files.get(pattern) or []
         found[pattern] = {
             "pattern": pattern,
@@ -45,8 +45,10 @@ class PatternChecks:
     """The checks of a question's file patterns. changed() is called (from a thread) when anything
     changes; state() is what the page is shown, and item(number) the interactive map of one pattern."""
 
-    def __init__(self, question, wanted, changed=None):
+    def __init__(self, question, wanted, changed=None, sim_dir=None):
         self.question = question
+        # where the simulation is, if known: a grid file there is found for the files below it
+        self.more = {} if sim_dir is None else {"sim_dir": sim_dir}
         self.changed = changed
         self.items = [{"request": request, "check": None, "error": None} for request in wanted]
         self.cancelled = False
@@ -79,7 +81,7 @@ class PatternChecks:
                     with self._lock:
                         item["error"] = "The pattern has no file to check."
                     continue
-                check = compat_check.Compat(request["path"], self._tell, variable=request["variable"])
+                check = compat_check.Compat(request["path"], self._tell, variable=request["variable"], **self.more)
                 with self._lock:
                     item["check"] = check
                 check.start()

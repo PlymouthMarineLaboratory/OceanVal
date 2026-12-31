@@ -69,7 +69,8 @@ CLIMATOLOGY_STEPS = 12
 GENERIC = (
     "The file has a generic grid: it has no longitudes and latitudes that CDO can interpret, so the "
     "cells cannot be placed on the globe and the files cannot be regridded. Add CF-compliant "
-    "longitude and latitude coordinates to the file."
+    "longitude and latitude coordinates to the file, or put the model's grid file (such as a mesh_mask, "
+    "ocean_static or bathymetry file) in the same folder."
 )
 
 _GRID = re.compile(r"^\s*\d+ : (\w+)\s*: points=(\d+)(?: \((.*?)\))?")
@@ -142,6 +143,8 @@ def _row(emit, key, status, message=""):
 
 def _cdo(path, emit, found):
     """cdo sinfo: it must not crash and must give a variable on a grid."""
+    from oceanval import extent
+
     _row(emit, "cdo", WORKING)
     try:
         done = subprocess.run(
@@ -175,7 +178,12 @@ def _cdo(path, emit, found):
     found["grid_types"] = [kind for kind, _, _ in sinfo["grids"]]
     kind, points, shape = sinfo["grids"][0]
     where = f"{kind} grid, {points} points" + (f" ({shape})" if shape else "")
-    return _row(emit, "cdo", OK, f"CDO read the file: {_plural(sinfo['variables'], 'variable')} on a {where}.")
+    # a grid file beside it that says where its cells are, which matchup and analyze use too
+    beside = extent.grid_beside_of(path, found["variable"]) if found["variable"] is not None else None
+    placed = f" Where its cells are is read from {os.path.basename(beside.path)}." if beside is not None else ""
+    return _row(
+        emit, "cdo", OK, f"CDO read the file: {_plural(sinfo['variables'], 'variable')} on a {where}.{placed}"
+    )
 
 
 def _slice(path, variable, level):
@@ -219,13 +227,13 @@ def _regrid(ds, found, emit):
 
 def _mean(ds, found, emit):
     """Whether a spatial mean can be weighted by cell areas, as the Analyze report does."""
-    from oceanval import analysis_series
+    from oceanval import analysis_series, mean_method
 
     _row(emit, "mean", WORKING)
     variable = found["variable"]
     try:
         with warnings.catch_warnings(record=True):
-            values, note = analysis_series.robust_spatial_mean(ds.copy(), variable, 1)
+            values, record = analysis_series.robust_spatial_mean(ds.copy(), variable, 1)
     except Exception as error:
         if found.get("generic"):
             return _row(
@@ -233,12 +241,19 @@ def _mean(ds, found, emit):
                 "The grid has no cell areas, and it is generic so it cannot be regridded to work around that."
             )
         return _row(emit, "mean", FAILED, "No spatial average could be worked out: " + _short(error))
-    if note:
+    route = record["route"]
+    if route == mean_method.CENTRES:
+        return _row(
+            emit, "mean", OK,
+            "The file has no cell areas (no cell bounds), so OceanVal works them out from the positions of the cells' "
+            "centres. Spatial averages are weighted by them, and the report will say so.",
+        )
+    if route == mean_method.REGRIDDED:
         return _row(
             emit, "mean", WARNING,
-            "The grid has no cell areas (no cell bounds). OceanVal will regrid to a regular lon-lat grid to "
-            "calculate spatial averages, and the report will say so. "
-            "This will result in a marginal approximation of spatial averages.",
+            "The grid has no cell areas (no cell bounds), and they cannot be worked out from the positions of the cells. "
+            "OceanVal will regrid to a regular lon-lat grid to calculate spatial averages, and the report will say so. "
+            "They will be approximate: cells beside land can be left out.",
         )
     return _row(emit, "mean", OK, "The grid has cell areas, so spatial averages are weighted by them.")
 
@@ -351,6 +366,7 @@ def _png():
 def _surface_mean(path, variable, level):
     """The mean of variable at its surface level over the first CLIMATOLOGY_STEPS time steps of path, the monthly
     climatology's annual mean as Analyze makes it, as a run nctoolkit dataset."""
+    from oceanval import extent
     from oceanval.quiet_nc import nc
 
     choices = (
@@ -365,6 +381,7 @@ def _surface_mean(path, variable, level):
             with warnings.catch_warnings(record=True):
                 ds = nc.open_data(path, checks=False)
                 ds.cdo_command(f"-select,{choice}")
+                extent.place(ds, variable, nominal=True)
                 ds.run()
             break
         except Exception as error:
@@ -518,6 +535,7 @@ def run(path, emit, variable=None, choose=None):
     try:
         if not os.path.isfile(path):
             raise _Stop("There is no file at that path.")
+        from oceanval import extent
         from oceanval.create_recipes import _looks_like_fvcom
 
         fvcom = _looks_like_fvcom(path)
@@ -573,7 +591,15 @@ def run(path, emit, variable=None, choose=None):
                 _row(emit, key, SKIPPED, str(stop))
             ds = None
         if ds is not None:
-            _regrid(ds, found, emit)
+            try:
+                nominal = extent.only_nominal(path, variable)
+            except extent.NoPlaces as why:
+                nominal = str(why)
+            if nominal is not None:
+                # regridding would work, and put the model in the wrong place: matchup does not
+                _row(emit, "regrid", FAILED, nominal)
+            else:
+                _regrid(ds, found, emit)
             _mean(ds, found, emit)
         _time(path, variable, emit)
         _interactive(catalogue, variable, emit)
@@ -607,6 +633,11 @@ def main():
             os._exit(0)
         return json.loads(line).get("variable")
 
+    if request.get("sim_dir"):
+        # a grid file in the simulation's directory is found for the files below it (oceanval.grid_beside)
+        from oceanval import grid_beside
+
+        grid_beside.simulation(request["sim_dir"])
     run(request.get("path", ""), emit, request.get("variable"), choose)
 
 
@@ -618,8 +649,9 @@ class Compat:
     anything changes; state() is what the page is shown, and item() the interactive map. When the
     file has more than one variable the status is "choose" until choose(variable) is called."""
 
-    def __init__(self, path, changed=None, step_timeout=None, variable=None):
+    def __init__(self, path, changed=None, step_timeout=None, variable=None, sim_dir=None):
         self.path = path
+        self.sim_dir = sim_dir
         self.changed = changed
         self.step_timeout = STEP_TIMEOUT if step_timeout is None else step_timeout
         self.rows = {key: {"key": key, "question": question, "status": WAITING, "message": ""} for key, question in ROWS}
@@ -746,7 +778,7 @@ class Compat:
                 errors="replace",
                 start_new_session=True,
             )
-            self.process.stdin.write(json.dumps({"path": self.path, "variable": self.variable}) + "\n")
+            self.process.stdin.write(json.dumps({"path": self.path, "variable": self.variable, "sim_dir": self.sim_dir}) + "\n")
             self.process.stdin.flush()
             self._heard = time.monotonic()
             threading.Thread(target=self._watch, name="oceanval-compat-watch", daemon=True).start()

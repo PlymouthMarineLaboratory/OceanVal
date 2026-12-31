@@ -26,7 +26,8 @@ import oceanval  # noqa: E402
 from oceanval import analysis, analysis_report  # noqa: E402
 from conftest import no_book  # noqa: E402
 from figure_code_checks import run_in_parallel  # noqa: E402
-from oceanval import analysis_plots as ap  # noqa: E402
+from oceanval import analysis_plots as ap
+from oceanval import mean_method  # noqa: E402
 from simulations import (  # noqa: E402
     ANALYSIS_LATS,
     ANALYSIS_LONS,
@@ -321,8 +322,8 @@ def test_the_maps_of_changes_are_titled_by_their_years(analyses, case):
 def test_what_the_daily_cycle_finds(analyses, case):
     cycle = ap.daily_cycle(analyses[case], "chlorophyll")
     plt.close("all")
-    assert set(cycle.found) == {"day", "month_day", "value", "note"}
-    assert 1 <= cycle.found["day"] <= 365 and isinstance(cycle.found["note"], str)
+    assert set(cycle.found) == {"day", "month_day", "value", "method"}
+    assert 1 <= cycle.found["day"] <= 365 and mean_method.statement(cycle.found["method"]).startswith("The domain mean")
     assert ap.day_text(cycle.found["month_day"])
 
 

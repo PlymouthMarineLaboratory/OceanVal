@@ -37,10 +37,9 @@ i_figure += 1
 # %% tags=["remove-input"]
 drawn = sp.daily_cycle(results_dir, variable)
 sp.show(drawn, figure_code, f"Figure {i_figure} on the {name} page")
-grid_notes = " ".join(f"**{sim}**: {note}" for sim, note in drawn.found["notes"].items() if note)
 md(
     f"**Figure {i_figure}**: The mean of surface {name} over the model's domain on each day of the year, over {years}, in each simulation. "
-    "The dashed lines mark the peaks." + sr.peak_text(drawn.found, info) + (f" {grid_notes}" if grid_notes else ""),
+    "The dashed lines mark the peaks." + sr.peak_text(drawn.found, info) + " " + mean_method.simulations_text({sim: {"": record} for sim, record in drawn.found["methods"].items()}),
     gallery="Domain mean on each day of the year",
 )
 i_figure += 1

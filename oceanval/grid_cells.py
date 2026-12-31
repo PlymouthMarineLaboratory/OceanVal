@@ -34,6 +34,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+from oceanval import extent
 from oceanval.netcdf_lock import LOCK
 from oceanval.quiet_nc import nc
 
@@ -79,7 +80,13 @@ class Grid:
         self.folder = tempfile.mkdtemp(prefix="oceanval_cells_")
         try:
             self.template = os.path.join(self.folder, "grid.nc")
-            _run(f"cdo -s -L -select,name={variable},levidx=1,timestep=1 {path} {self.template}")
+            # where the cells are, if CDO would not find them (oceanval.extent.place)
+            try:
+                places = extent.grid_file(path, variable)
+            except extent.NoPlaces as why:
+                raise Unsupported(str(why))
+            placed = "" if places is None else f"-setgrid,{places} "
+            _run(f"cdo -s -L {placed}-select,name={variable},levidx=1,timestep=1 {path} {self.template}")
             cells = os.path.join(self.folder, "cells.nc")
             # as unstructured, the cells' coordinates are listed in CDO's order of the cells, whatever the grid
             _run(f"cdo -s -L -setgridtype,unstructured {self.template} {cells}")

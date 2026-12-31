@@ -106,6 +106,20 @@
     </div>
 
     <div class="faq-item">
+      <button class="faq-question">OceanVal says no matchup was made. Why?<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
+      <div class="faq-answer"><div>
+        <p>OceanVal gives the reason for each matchup it could not make, at the end of the run in the terminal and under the list of matchups in the app. The usual ones are:</p>
+        <ul>
+          <li><strong>No observations at the times the model has output for.</strong> The message gives the dates of both. Check <code>start</code> and <code>end</code>, and <code>point_time_res</code>: with daily matching, monthly output finds only the observations made on its own dates.</li>
+          <li><strong>No model values where the observations are.</strong> They are on the model's land or outside its area.</li>
+          <li><strong>OceanVal cannot tell where the model's cells are.</strong> The output has no longitudes and latitudes, or only nominal ones. Put the model's grid file (such as <code>ocean_static.nc</code> or <code>mesh_mask.nc</code>) in the simulation's folder.</li>
+          <li><strong>The model's grid cannot be read.</strong> For example, an unstructured mesh other than FVCOM's. Regrid it to a regular grid first.</li>
+        </ul>
+        <p>The other matchups are still made. <code>matchup</code> stops with an error only if something went wrong and nothing at all was made.</p>
+      </div></div>
+    </div>
+
+    <div class="faq-item">
       <button class="faq-question">How do I validate multiple simulations?<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
       <div class="faq-answer"><div>
         <p>Use the <code>out_dir</code> option in <a href="api.html#matchup"><code>oceanval.matchup</code></a>, and the <code>data_dir</code> / <code>out_dir</code> options in <a href="api.html#validate"><code>oceanval.validate</code></a>, so output is stored in separate folders. When one simulation is done, reset before starting the next:</p>
@@ -150,6 +164,7 @@
       <div class="faq-answer"><div>
         <p>Use <code>as_missing</code> in <a href="api.html#matchup"><code>oceanval.matchup</code></a>. For example, to treat 0 as missing:</p>
         <div class="code-block"><div class="code-card__bar"><div class="code-card__dots"><span></span><span></span><span></span></div><span class="code-card__label">python</span></div><pre>oceanval.<a href="api.html#matchup"><span class="tok-fn">matchup</span></a>(..., as_missing=<span class="tok-num">0</span>, ...)</pre></div>
+        <p>The OceanVal app looks for such a value itself, as many models store land as 0. While you check the matchups, it looks for a value that many cells share at every time, and puts it, in amber, in the boxes of <strong>What should be treated as missing values?</strong> Please check it: you can change it, or clear the boxes to treat nothing as missing. It cannot tell from output with a single time step, so fill the boxes in yourself then. <code>matchup</code> called from Python does not look: give it <code>as_missing</code>.</p>
       </div></div>
     </div>
 

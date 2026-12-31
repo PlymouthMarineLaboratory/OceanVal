@@ -1177,7 +1177,7 @@ class RecipePage:
                     # nothing to match up, or only the user's own data,
                     # which has its own model variable
                     continue
-                problem = model_expr.problem(answer)
+                problem = model_expr.problem(answer, self.available)
                 if problem is not None:
                     errors[variable] = problem.message
                     continue
@@ -1185,7 +1185,7 @@ class RecipePage:
                 if unknown:
                     errors[variable] = _unknown_message(unknown)
                     continue
-                mapping[variable] = model_expr.normalise(answer)
+                mapping[variable] = model_expr.kept(answer, model_expr.parse(answer, self.available))
 
                 recipes = {
                     dataset["recipe"]

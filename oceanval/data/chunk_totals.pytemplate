@@ -4,7 +4,7 @@
 # inventory of the annual mean, in the model and the observations.
 # Every sum is nctoolkit's (oceanval.totals); the summary's table reads the file written here,
 # whatever this page shows
-from oceanval import gridded_plots, totals
+from oceanval import cell_areas, gridded_plots, mean_method, totals
 import matplotlib.pyplot as plt
 totals_file = ff_vertical.replace("_vertical.nc", "_surface.nc")
 try:
@@ -14,16 +14,22 @@ except:
 totals_kind = totals.kind_of(totals_units, variable)
 totals_rows = []
 totals_series = None
+# why there is no total, if the areas of the grid's cells cannot be worked out
+no_totals = None
 if totals_kind == totals.FLUX:
     ds_totals = nc.open_data(totals_file, checks = False)
     ds_totals.subset(lon = lon_lim, lat = lat_lim)
-    totals_series, totals_target = totals.flux_series(ds_totals, totals_units, variable)
+    try:
+        totals_series, totals_target = totals.flux_series(ds_totals, totals_units, variable)
+    except cell_areas.NoAreas as error:
+        no_totals = str(error)
     if totals_series is not None and totals_series.model.notna().any():
         totals_rows.append({
             "variable": variable, "source": source, "kind": totals.FLUX, "units": totals_target,
             "model": float(totals_series.model.mean()), "observation": float(totals_series.observation.mean()),
             "area_km2": float(totals_series.area.mean() / 1e6), "volume_km3": np.nan,
             "months": int(totals_series.model.notna().sum()),
+            "method": mean_method.columns(totals_series.attrs["mean_method"])["method"],
         })
     del ds_totals
 elif totals_kind == totals.INVENTORY and os.path.exists(ff_vertical):
@@ -32,24 +38,35 @@ elif totals_kind == totals.INVENTORY and os.path.exists(ff_vertical):
     ds_totals.tmean("month")
     ds_totals.tmean()
     ds_totals.run()
-    totals_model, totals_obs, totals_volume, totals_target = totals.inventory(ds_totals, totals_units, variable)
+    totals_model = None
+    try:
+        totals_model, totals_obs, totals_volume, totals_target, totals_record = totals.inventory(ds_totals, totals_units, variable)
+    except cell_areas.NoAreas as error:
+        no_totals = str(error)
     if totals_model is not None and totals_volume:
         totals_rows.append({
             "variable": variable, "source": source, "kind": totals.INVENTORY, "units": totals_target,
             "model": totals_model, "observation": totals_obs, "area_km2": np.nan,
             "volume_km3": totals_volume / 1e9, "months": len(clim_months),
+            "method": mean_method.columns(totals_record)["method"],
         })
     del ds_totals
+if no_totals is not None:
+    print(f"There is no total of {variable} ({source}): {no_totals}")
+    totals_rows.append({"variable": variable, "source": source, "kind": totals_kind, "no_total": no_totals})
 if len(totals_rows) > 0:
     os.makedirs("../../oceanval_results/totals", exist_ok = True)
     pd.DataFrame(totals_rows).to_csv(f"../../oceanval_results/totals/{variable}_{source}_totals.csv", index = False)
 
 # %% tags=["remove-input"]
 totals_shown = False
+if no_totals is not None and totals_kind == totals.FLUX and wanted("global_series"):
+    md(f"## How much {vv_name} is there over the area matched up?")
+    md(f"There is no total of {vv_name}: {no_totals}")
 if totals_kind == totals.FLUX and totals_series is not None and len(totals_rows) > 0 and wanted("global_series"):
     row = totals_rows[0]
     md(f"## How much {vv_name} is there over the area matched up?")
-    md(f"The figure below shows {vv_name} summed over the grid cells with both model and observational data in each month, in {fix_unit(row['units'])}, in the model and the observations. The cells cover {row['area_km2'] / 1e6:.1f} million km<sup>2</sup> on average, so this is the total over the area matched up, not a global total, unless the observations cover the whole ocean. Over the year, the model's total is {row['model']:.3g} {fix_unit(row['units'])} and the observations' {row['observation']:.3g} {fix_unit(row['units'])}.")
+    md(f"The figure below shows {vv_name} summed over the grid cells with both model and observational data in each month, in {fix_unit(row['units'])}, in the model and the observations. The cells cover {row['area_km2'] / 1e6:.1f} million km<sup>2</sup> on average, so this is the total over the area matched up, not a global total, unless the observations cover the whole ocean. Over the year, the model's total is {row['model']:.3g} {fix_unit(row['units'])} and the observations' {row['observation']:.3g} {fix_unit(row['units'])}. {mean_method.statement(totals_series.attrs['mean_method'], 'total')}")
     monthly = len(totals_series) <= 12
     if monthly:
         totals_x = [int(str(x)[5:7]) for x in totals_series.time]

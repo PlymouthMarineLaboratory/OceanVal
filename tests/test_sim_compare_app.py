@@ -595,12 +595,22 @@ class TestGrids:
         path = sorted(glob.glob(str(tmp_path / "fine" / "**" / "*_grid_T.nc"), recursive=True))[0]
         with xr.open_dataset(path, decode_times=False) as data:
             lon, lat = sim_unify._lonlat(data)
-        seen = opened(monkeypatch)
+        seen = []
+        real = xr.open_dataset
+
+        def watched(target, *args, **kwargs):
+            seen.append((str(target), real(target, *args, **kwargs)))
+            return seen[-1][1]
+
+        monkeypatch.setattr(xr, "open_dataset", watched)
         found = sim_compare.grid_of(path, "thetao")
         assert np.allclose(found[0], lon) and np.allclose(found[1], lat)
         # with no variable named, every variable's first level and step
         assert np.allclose(sim_compare.grid_of(path)[1], lat)
-        assert seen and all(not opened_path.startswith(str(tmp_path)) for opened_path, _ in seen), seen
+        # the model's own file is opened for where its cells are, and none of its fields' values are read
+        own = [data for target, data in seen if target.startswith(str(tmp_path))]
+        assert len(own) < len(seen)
+        assert not any(data.variables[name]._in_memory for data in own for name in data.data_vars if data[name].ndim > 2)
         assert sim_compare.grid_of(str(tmp_path / "nothing.nc"), "thetao") is None
 
     def test_the_window_reads_files_with_the_netcdf_lock_held(self, app, tmp_path, sims, monkeypatch):

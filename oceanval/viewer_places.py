@@ -44,6 +44,10 @@ _projected = OrderedDict()
 # a grid in another file is taken for a variable's by its sizes alone only if it has at least this many cells
 FEWEST_CELLS = 100
 
+# files beside the output whose names say they can hold its grid, and how many files at most are looked in for one
+GRID_FILE = re.compile(r"(mesh|grid|static|mask|coord|geo|hgr|topo|bathy)[^/]*\.nc4?$", re.IGNORECASE)
+GRID_FILES = 40
+
 # the longitudes and latitudes of the middles of a grid's cells, as the models call them, the first there is being taken:
 # a grid's file can have those of its cells' edges and corners on the same dimensions (NEMO's glamu, glamf)
 _GRID_NAMES = (

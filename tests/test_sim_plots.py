@@ -422,7 +422,7 @@ def test_the_maps_of_a_pair_are_5_mm_apart(comparisons, case):
 def test_the_peaks_are_found_for_each_simulation(comparisons, case):
     cycle = drawn(sp.daily_cycle, comparisons[case], "chlorophyll")
     plt.close("all")
-    assert set(cycle.found["peaks"]) == {"Base run", "Warm run"} == set(cycle.found["notes"])
+    assert set(cycle.found["peaks"]) == {"Base run", "Warm run"} == set(cycle.found["methods"])
     for peak in cycle.found["peaks"].values():
         assert 1 <= peak["day"] <= 366 and ap.day_text(peak["month_day"])
 

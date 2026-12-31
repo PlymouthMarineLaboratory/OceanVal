@@ -657,11 +657,6 @@ def scan(simdir, ndown, exclude="", require="", progress=lambda **_: None, stopp
     return found
 
 
-# files beside the output whose names say they can hold its grid, and how many files at most are looked in for one
-_GRID_FILE = re.compile(r"(mesh|grid|static|mask|coord|geo|hgr|topo|bathy)[^/]*\.nc4?$", re.IGNORECASE)
-_GRID_FILES = 40
-
-
 def _unplaced(about):
     """The dimensions, but for time and depth, of a variable whose cells the file does not say the places of (or only
     nominally: viewer_places.nominal), or None if it does, or there is nothing to place: it has a value for each time or
@@ -693,11 +688,11 @@ def _grids_beside(described, groups, simdir):
     named = []
     for folder in folders:
         try:
-            named += [os.path.join(folder, name) for name in sorted(os.listdir(folder)) if _GRID_FILE.search(name)]
+            named += [os.path.join(folder, name) for name in sorted(os.listdir(folder)) if viewer_places.GRID_FILE.search(name)]
         except OSError:
             continue
     # (those named as a grid's are first)
-    paths = list(dict.fromkeys([*named, *sorted(firsts, key=lambda path: not _GRID_FILE.search(path))]))[:_GRID_FILES]
+    paths = list(dict.fromkeys([*named, *sorted(firsts, key=lambda path: not viewer_places.GRID_FILE.search(path))]))[:viewer_places.GRID_FILES]
     grids = []
     for path in paths:
         try:

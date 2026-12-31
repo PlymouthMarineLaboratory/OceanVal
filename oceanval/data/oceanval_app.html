@@ -684,6 +684,8 @@
   .pc-card img { display: block; max-width: 100%; height: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fff; }
   .pc[hidden], .pc-card[hidden] { display: none; }
   /* an analysis still to do (Analyze and Compare simulations' grid) */
+  .run-messages { display: grid; gap: 10px; margin-top: 18px; padding: 16px 20px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+  .run-messages[hidden] { display: none; }
   .matchup-grid__todo { width: 14px; height: 14px; box-sizing: border-box; border: 2px solid var(--muted); border-radius: 50%; opacity: 0.55; }
   /* as many as six analyses side by side (narrower, the grid's own sizes below apply) */
   @media (min-width: 861px) {
@@ -1530,8 +1532,8 @@
   .analyze-options .choice { aspect-ratio: auto; min-height: 200px; padding-top: 30px; }
   .analyze-area { max-width: 980px; margin: 28px 0 0; }
   .analyze-area .s-select { width: auto; min-width: 280px; }
-  .analyze-area .group__line.is-found, .vw-missing .group__line.is-found { color: var(--amber); font-weight: 600; }
-  .analyze-area .s-input.is-found, .vw-missing .s-input.is-found { border-color: var(--amber); background-color: var(--amber-bg); color: var(--amber); font-weight: 600; }
+  .analyze-area .group__line.is-found, .vw-missing .group__line.is-found, .missing-field .group__line.is-found { color: var(--amber); font-weight: 600; }
+  .analyze-area .s-input.is-found, .vw-missing .s-input.is-found, .missing-field .s-input.is-found { border-color: var(--amber); background-color: var(--amber-bg); color: var(--amber); font-weight: 600; }
   /* the boxes matchup is given with its cores: as wide as the report options' subset */
   .missing-field .span-row, #row-f-subset .span-row { max-width: 560px; }
   .analyze-code { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: center; }
@@ -3366,6 +3368,8 @@
       </div>
       <div class="matchup-grid" id="progress-grid" hidden></div>
     </div>
+    <!-- what matchup says of the run: why a matchup was not made, and the grid file used -->
+    <div class="card run-messages" id="run-messages" role="status" aria-live="polite" hidden></div>
     <section class="time-shift" id="time-shift" aria-label="Whether to shift the simulation's times" hidden>
       <p class="lede">These simulation variables are time means, and their times look like the <strong>end</strong> of the period each mean covers: a day's mean dated 00:00 the next day, or a month's dated 00:00 on the 1st of the next month. If so, matched up as they are, a January mean is compared with February's observations, and the year's last mean falls in the next year and is left out.</p>
       <p class="lede" id="ts-bounds">Their files have no time bounds to say for certain, so OceanVal does not shift anything unless you choose it. It suggests shifting every simulation time <span id="ts-suggested">back one day</span>, <strong class="oceanval-change">in bold</strong>, so that each mean falls in the period it covers.</p>
@@ -4312,6 +4316,7 @@
       if (view === "monitor_options") refreshMonitorOptions();
       if (view === "simcompare_variables") refreshScVariables();
       if (view === "simcompare_grids") refreshScGrids();
+      if (view === "report_options") showMissingFound();
       return;
     }
     barShown = key;
@@ -9153,15 +9158,34 @@
   const SUBSET_BOXES = ["lon_min", "lon_max", "lat_min", "lat_max"];
   const MISSING_BOXES = ["missing_from", "missing_to"];
   const SUBSET_HINT = "Optional: only simulation output and observations inside this box are matched up.";
-  // 0 to 0 is assumed for a NEMO-ERSEM simulation, until it is changed
-  function assumeMissing(form) {
-    if (state.nemo_ersem && MISSING_BOXES.every((name) => !String(form[name] || "").trim())) {
-      for (const name of MISSING_BOXES) form[name] = "0";
+  // The boxes are OceanVal's until the user types in them or clears them (form.missing_set): they hold the value
+  // found in the model's data (state.missing_look, see oceanval.missing_probe), in amber, to be checked, else 0 to 0
+  // for a NEMO-ERSEM simulation. The value can be found after the page is shown. Returns whether they changed.
+  function suggestMissing(prefix, form) {
+    const value = (state.missing_look || {}).value || "";
+    let changed = false;
+    if (!form.missing_set) {
+      const wanted = value || (state.nemo_ersem ? "0" : "");
+      for (const name of MISSING_BOXES) {
+        if (form[name] !== wanted) changed = true;
+        form[name] = wanted;
+        $(`${prefix}-${name}`).value = wanted;
+      }
     }
+    for (const name of MISSING_BOXES) $(`${prefix}-${name}`).classList.toggle("is-found", !form.missing_set && Boolean(value));
+    return changed;
   }
-  // the line under the missing values
-  function missingLines(prefix, form) {
-    return [line("Treat as missing: one value, or everything in a range.")];
+  // the lines under the missing values
+  function missingLines(form) {
+    const look = (!form.missing_set && state.missing_look) || {};
+    if (look.looking) {
+      return [el("span", { class: "group__line is-finding" }, el("span", { class: "identify__spinner", "aria-hidden": "true" }),
+        el("span", { text: "Looking for the missing value in the model's data" }))];
+    }
+    const hint = line("Treat as missing: one value, or everything in a range.");
+    return look.value
+      ? [hint, line("OceanVal found this value in the model data. Please check that it is the value for missing data before you continue.", "found")]
+      : [hint];
   }
 
   // ---- where the matchups are saved: once the matchups are confirmed (see oceanval.app.check_output) ----
@@ -9292,6 +9316,7 @@
   for (const name of OUTPUT_MATCHUP) {
     $(`f-${name}`).addEventListener("input", (event) => {
       output[name] = event.target.value;
+      if (MISSING_BOXES.includes(name)) output.missing_set = true;
       delete matchupOutput.errors[name];
       refreshMatchupOutput();
     });
@@ -9403,7 +9428,6 @@
     $("row-f-subset").hidden = $("row-f-missing").hidden = state.action !== "matchup";
     $("row-f-domain-mask").hidden = state.action !== "matchup";
     if (state.action === "matchup") outputMask.fill();
-    if (state.action === "matchup") assumeMissing(output);
     for (const name of OUTPUT_MATCHUP) {
       $(`f-${name}`).value = output[name] ?? "";
       $(`f-${name}`).classList.remove("is-oceanval");
@@ -9560,6 +9584,7 @@
   function refreshMatchupOutput() {
     renderPatternChecks();
     renderExisting();
+    if (state.action === "matchup") suggestMissing("f", output);
     const errors = matchupOutputProblems();
     const found = matchupOutput.probe;
     for (const name of OUTPUT_FIELDS) {
@@ -9589,7 +9614,7 @@
     }
     for (const [id, names, hints] of [
       ["m-subset", SUBSET_BOXES, () => [line(SUBSET_HINT)]],
-      ["m-missing", MISSING_BOXES, () => missingLines("f", output)],
+      ["m-missing", MISSING_BOXES, () => missingLines(output)],
     ]) {
       for (const name of names) $(`f-${name}`).classList.toggle("is-invalid", Boolean(errors[name]));
       const problems = [...new Set(names.filter((name) => errors[name]).map((name) => errors[name]))];
@@ -9623,10 +9648,11 @@
   }
 
   // the simulation variables a model variable needs: one, a sum (a+b) or a formula (a+2*b), see oceanval.model_expr
-  const modelNames = (text) => OceanValGUI.expression(text).names;
+  // (available, the simulation's variables, tell a name with a "-" in it from a subtraction)
+  const modelNames = (text, available) => OceanValGUI.expression(text, available).names;
   // what is wrong with a model variable's formula, or "" (the names are checked by the caller)
-  const formulaProblem = (text) => {
-    const found = OceanValGUI.expression(text);
+  const formulaProblem = (text, available) => {
+    const found = OceanValGUI.expression(text, available);
     return found.ok || found.empty ? "" : found.error.message;
   };
   const analyzePicker = () => state.analyze.picker || { available: [], long_names: {}, levels: {} };
@@ -9687,8 +9713,8 @@
       const source = from();
       if (!source) return "";
       const { text: typed, picked, presets } = source;
-      const names = modelNames(typed);
-      if (names.length !== 1 || names[0] !== typed.trim() || !picked.available.includes(names[0])) return "";
+      const names = modelNames(typed, picked.available);
+      if (names.length !== 1 || names[0] !== typed.trim().replace(/"/g, "") || !picked.available.includes(names[0])) return "";
       const variable = names[0];
       const preset = presets.find((one) => one.model_variable === variable);
       const text = preset ? preset.name : ((picked.long_names || {})[variable] || "").trim() || variable;
@@ -9795,7 +9821,7 @@
     const keys = {};
     return rows.map((item) => {
       const name = item.name.trim();
-      const names = modelNames(item.model_variable);
+      const names = modelNames(item.model_variable, available);
       let nameError = item.server.name || "";
       let modelError = item.server.model_variable || "";
       if (!name && !names.length) return ["", ""];
@@ -9808,7 +9834,7 @@
       }
       if (!modelError) {
         const missing = names.filter((part) => !available.has(part));
-        const problem = formulaProblem(item.model_variable);
+        const problem = formulaProblem(item.model_variable, available);
         if (!item.model_variable.trim()) modelError = "Give the model variable holding it.";
         else if (problem) modelError = problem;
         else if (!names.length) modelError = "Give the model variable holding it.";
@@ -9877,7 +9903,7 @@
       if (isEmpty(item)) item.tr.remove();
       return !isEmpty(item);
     });
-    const used = new Set(list.rows.flatMap((item) => modelNames(item.model_variable)));
+    const used = new Set(list.rows.flatMap((item) => modelNames(item.model_variable, picked.available)));
     const taken = new Set(list.rows.map((item) => variableKey(item.name.trim())));
     const wanted = picked.available.filter((variable) => wants(variable) && !used.has(variable));
     const longName = (variable) => (picked.long_names[variable] || "").trim() || variable;
@@ -9887,7 +9913,7 @@
       let name = longName(variable);
       if (shared[variableKey(name)] > 1 || taken.has(variableKey(name))) name = `${name} (${variable})`;
       taken.add(variableKey(name));
-      return make({ name, model_variable: variable });
+      return make({ name, model_variable: OceanValGUI.writtenName(variable, picked.available) });
     });
     list.rows.push(...added);
     (where.body || $("av-rows")).append(...added.map((item) => item.tr));
@@ -9900,7 +9926,7 @@
   const ANALYZE_MULTIPLE_INTRO = "Click the variables of the simulation's output files to add. Those already in the list are marked and cannot be picked again.";
   const analyzeMultiple = () => ({
     picker: analyzePicker(),
-    held: () => new Set(analyzeVariables.rows.flatMap((item) => modelNames(item.model_variable))),
+    held: () => new Set(analyzeVariables.rows.flatMap((item) => modelNames(item.model_variable, analyzePicker().available))),
     add: addVariableRows,
     intro: ANALYZE_MULTIPLE_INTRO,
   });
@@ -10047,10 +10073,10 @@
       clearTimeout(item.timer);
       const number = ++item.asked;
       const text = item.model_variable.trim();
-      const names = modelNames(text);
       const known = new Set(monitorPicker().available);
+      const names = modelNames(text, known);
       item.streamError = "";
-      item.pending = Boolean(text) && !formulaProblem(text) && names.length > 0 && names.every((part) => known.has(part));
+      item.pending = Boolean(text) && !formulaProblem(text, known) && names.length > 0 && names.every((part) => known.has(part));
       item.showStreams([], null);
       if (!item.pending) return;
       item.timer = setTimeout(async () => {
@@ -10187,7 +10213,7 @@
 
   const monitorMultiple = () => ({
     picker: monitorPicker(),
-    held: () => new Set(monitorVariables.rows.flatMap((item) => modelNames(item.model_variable))),
+    held: () => new Set(monitorVariables.rows.flatMap((item) => modelNames(item.model_variable, monitorPicker().available))),
     add: (wants) => addVariableRows(wants, { list: monitorVariables, picked: monitorPicker(), make: monitorRow, body: $("mv-rows"), refresh: refreshMonitorVariables }),
     intro: ANALYZE_MULTIPLE_INTRO,
   });
@@ -10837,11 +10863,16 @@
     refreshOutput();
   });
 
+  // the number of cores chosen, until the state has it: a state of before it must not empty the box
+  let coresSent = null;
+
   // one to the machine's cores, made once; a value the state holds that is not among them is still shown
   function fillCores() {
     const box = $("ao-cores");
     const wanted = Array.from({ length: state.analyze.cpu_count || 0 }, (_, number) => String(number + 1));
-    const given = String(state.analyze.cores || "");
+    const saved = String(state.analyze.cores || "");
+    if (coresSent !== null && saved === coresSent) coresSent = null;
+    const given = coresSent !== null ? coresSent : saved;
     if (given && !wanted.includes(given)) wanted.push(given);
     const have = Array.from(box.options).slice(1).map((option) => option.value);
     if (wanted.join() !== have.join()) {
@@ -10851,8 +10882,11 @@
   }
 
   $("ao-cores").addEventListener("change", async () => {
+    const chosen = $("ao-cores").value;
+    coresSent = chosen;
     updateRun();
-    const reply = await post("api/analyze_option", { kind: "cores", form: { cores: $("ao-cores").value } });
+    const reply = await post("api/analyze_option", { kind: "cores", form: { cores: chosen } });
+    if (!reply.ok && coresSent === chosen) coresSent = null;
     // nothing chosen is not an error yet: it is what it starts as
     $("ao-cores-msg").textContent = !reply.ok && $("ao-cores").value ? ((reply.errors || {}).cores || "") : "";
   });
@@ -13694,8 +13728,6 @@
     validateForm.sections = Array.isArray(sections) ? [...sections] : null;
     validateForm.transects = (state.validate.form.transects || []).map((row) => [...row]);
     transectsShown = null;
-    // matchup's missing values, asked with its cores, before anything is matched up
-    if (coresAsked()) assumeMissing(validateForm);
     renderDepthBins();
     for (const name of VALIDATE_TEXT) $(`v-${name}`).value = validateForm[name];
     for (const name of VALIDATE_TICKS) $(`v-${name}`).checked = Boolean(validateForm[name]);
@@ -13863,6 +13895,7 @@
   for (const name of VALIDATE_TEXT) {
     $(`v-${name}`).addEventListener(name === "subregions" ? "change" : "input", (event) => {
       validateForm[name] = event.target.value;
+      if (MISSING_BOXES.includes(name)) validateForm.missing_set = true;
       delete validateErrors[name];
       if (name === "data_dir") askMatchups(300);
       refreshValidate();
@@ -13893,7 +13926,19 @@
   const maskBlocked = () => coresAsked() && reportMask.blocked();
   $("validate-form").addEventListener("submit", (event) => { event.preventDefault(); submitValidate(); });
 
+  // matchup's missing values, asked before anything is matched up, as OceanVal finds them: one found once their page
+  // has been passed is said
+  function showMissingFound() {
+    if (!coresAsked()) return;
+    if (suggestMissing("v", validateForm) && (state.missing_look || {}).value
+        && !["required", "options"].includes(reportPageNow().kind)) {
+      toast(`OceanVal found ${validateForm.missing_from} in the model data, and will treat it as missing. Go back to the report options to check it.`);
+    }
+    if (!MISSING_BOXES.some((name) => validateErrors[name])) message("vm-missing", missingLines(validateForm));
+  }
+
   function refreshValidate() {
+    showMissingFound();
     $("row-subregions_file").hidden = validateForm.subregions !== "file";
     // Map it, once there are regions to map
     $("v-subregions-map").hidden = !validateForm.subregions
@@ -13904,7 +13949,7 @@
     const hints = {
       "vm-data_dir": matchupsMessage(),
       "vm-subset": coresAsked() ? [line(SUBSET_HINT)] : [],
-      "vm-missing": coresAsked() ? missingLines("v", validateForm) : [],
+      "vm-missing": coresAsked() ? missingLines(validateForm) : [],
     };
     for (const [id, names] of Object.entries(VALIDATE_GROUPS)) {
       const problems = [...new Set(names.filter((name) => validateErrors[name]).map((name) => validateErrors[name]))];
@@ -15634,6 +15679,7 @@
     renderReviewDates();
     renderResult();
     renderInterim();
+    renderRunMessages();
     document.title = (state.question ? "Question · " : "") + "OceanVal";
   }
 
@@ -15867,6 +15913,18 @@
   }
   setInterval(tickClocks, 250);
 
+  // what matchup says of the run, while it goes and once it is over: a warning triangle for a
+  // matchup that was not made and why, a ringed i for what is only to know (the grid file used)
+  function renderRunMessages() {
+    const box = $("run-messages");
+    const messages = (matchupGridShown() && state.run.progress.messages) || [];
+    box.hidden = !messages.length || !["running", "finished"].includes(state.view);
+    const key = JSON.stringify(messages);
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
+    box.replaceChildren(...messages.map((message) => line(message.text, message.warn ? "warn" : "oceanval")));
+  }
+
   // returns whether it is shown
   function renderMatchupGrid() {
     const box = $("progress-grid");
@@ -15908,7 +15966,8 @@
       const row = box.querySelectorAll("tbody tr")[index];
       row.classList.toggle("is-active", item.state === "matching");
       const matchup = row.querySelector('[data-column="matchup"]');
-      gridMark(matchup, { matching: "working", made: "done", not_made: "failed" }[item.state] || "waiting");
+      gridMark(matchup, { matching: "working", made: "done", not_made: "failed" }[item.state] || "waiting", null,
+        item.reason ? `Not made: ${item.reason}` : undefined);
       extractionMark(row.querySelector('[data-column="extraction"]'), item);
       observationMark(row.querySelector('[data-column="observations"]'), item);
       setClock(row.querySelector('[data-column="time"]'), item.seconds, item.state === "matching");
@@ -18326,7 +18385,7 @@
       if (isEmpty(item)) item.tr.remove();
       return !isEmpty(item);
     });
-    const used = new Set(scVars.rows.flatMap((item) => modelNames(item.models[first.name] || "")));
+    const used = new Set(scVars.rows.flatMap((item) => modelNames(item.models[first.name] || "", picked.available)));
     const taken = new Set(scVars.rows.map((item) => variableKey(item.name.trim())));
     const wanted = picked.available.filter((variable) => wants(variable) && !used.has(variable));
     const longName = (variable) => ((picked.long_names || {})[variable] || "").trim() || variable;
@@ -18336,10 +18395,10 @@
       let name = longName(variable);
       if (shared[variableKey(name)] > 1 || taken.has(variableKey(name))) name = `${name} (${variable})`;
       taken.add(variableKey(name));
-      const item = scVariableRow({ name, models: { [first.name]: variable } });
+      const item = scVariableRow({ name, models: { [first.name]: OceanValGUI.writtenName(variable, picked.available) } });
       sims.slice(1).forEach((sim) => {
         if (!scPicked(sim).available.includes(variable)) return;
-        item.models[sim.name] = item.boxes[sim.name].value = variable;
+        item.models[sim.name] = item.boxes[sim.name].value = OceanValGUI.writtenName(variable, scPicked(sim).available);
         item.auto[sim.name] = true;
         item.boxes[sim.name].classList.add("is-oceanval");
       });
@@ -18358,7 +18417,7 @@
     const others = sims.slice(1).map((sim) => sim.name);
     openMultiple({
       picker: scPicked(first),
-      held: () => new Set(scVars.rows.flatMap((item) => modelNames(item.models[first.name] || ""))),
+      held: () => new Set(scVars.rows.flatMap((item) => modelNames(item.models[first.name] || "", scPicked(first).available))),
       add: addScVariableRows,
       intro: `Click the variables of ${first.name}'s output files to add. Those already in the list are marked and cannot be picked again. `
         + `${others.length ? `${others.join(", ")} ${others.length === 1 ? "is" : "are"} filled in automatically where ${others.length === 1 ? "it has" : "they have"} a variable of the same name; the others are left blank for you to fill.` : ""}`,
@@ -18370,7 +18429,7 @@
     const keys = {};
     return scVars.rows.map((item) => {
       const name = item.name.trim();
-      const filled = sims.some((sim) => modelNames(item.models[sim.name] || "").length);
+      const filled = sims.some((sim) => modelNames(item.models[sim.name] || "", scPicked(sim).available).length);
       const result = { name: item.server.name || "", models: {} };
       if (!name && !filled) return result;
       if (!result.name) {
@@ -18384,9 +18443,9 @@
         let reason = ((item.server.models || {})[sim.name]) || "";
         if (!reason) {
           const available = new Set(scPicked(sim).available);
-          const names = modelNames(item.models[sim.name] || "");
+          const names = modelNames(item.models[sim.name] || "", available);
           const missing = names.filter((part) => !available.has(part));
-          const problem = formulaProblem(item.models[sim.name] || "");
+          const problem = formulaProblem(item.models[sim.name] || "", available);
           if (!String(item.models[sim.name] || "").trim()) reason = "Give the model variable holding it.";
           else if (problem) reason = problem;
           else if (!names.length) reason = "Give the model variable holding it.";
@@ -18491,7 +18550,9 @@
   // a simulation's model variable on the units step: a formula is tagged, as validate's are
   function scUnitsVariable(text) {
     const found = OceanValGUI.expression(text || "");
-    return found.ok && found.kind === "formula" ? unitsFormula(found.text, found.description) : [unitsText(text, "not known")];
+    // the server sends a name with a "-" in it in quotes, so that it is not read as a subtraction
+    const shown = (one) => one && String(one).replace(/"/g, "");
+    return found.ok && found.kind === "formula" ? unitsFormula(shown(found.text), found.description) : [unitsText(shown(text), "not known")];
   }
 
   const scUnitsConfirmed = () => Boolean($("scu-confirm") && $("scu-confirm").checked);

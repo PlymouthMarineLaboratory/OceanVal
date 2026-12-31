@@ -34,7 +34,7 @@ from oceanval.quiet_nc import nc
 import numpy as np
 
 from oceanval import domain_mask as domain_mask_mod
-from oceanval import analysis_community, extent, netcdf_lock, sim_fvcom, sim_unify
+from oceanval import analysis_community, extent, model_expr, netcdf_lock, sim_fvcom, sim_unify
 from oceanval.analysis import (
     BOTTOM,
     KINDS,
@@ -48,8 +48,10 @@ from oceanval.analysis import (
     check_arguments,
     check_area,
     check_as_missing,
+    check_station_places,
     community_page,
     first_step_of,
+    grid_texts,
     locate_rows,
     nemo_thickness,
     require_thickness,
@@ -651,6 +653,8 @@ def compare_simulations(
                 sim["times_index"],
                 skip_unfinished=bool(skip_unfinished),
             )
+            check_station_places(rows_by_sim[sim["name"]], area)
+            sim["grids"] = grid_texts(rows_by_sim[sim["name"]])
             sim["thickness"] = nemo_thickness(rows_by_sim[sim["name"]], sim["thickness"], sim["sim_dir"], firsts, sim["name"])
             require_thickness([row for row in rows_by_sim[sim["name"]] if not row.get("fvcom")], sim["thickness"])
         except ValueError as error:
@@ -752,6 +756,7 @@ def compare_simulations(
             "thickness": sim["thickness"],
             "time_shift": sim["time_shift"] or 0,
             "as_missing": sim["as_missing"],
+            "grids": sim["grids"],
             "subregions": area["subregions"],
             "lon_lim": area["lon_lim"],
             "lat_lim": area["lat_lim"],
@@ -838,7 +843,7 @@ def compare_simulations(
                         "long_name": first["long_name"],
                         "units": first["units"],
                         "kinds": [kind for kind in KINDS if first.get(kind)],
-                        "model_variables": {name: rows_by_sim[name][number]["model_variable"] for name in names},
+                        "model_variables": {name: model_expr.shown(rows_by_sim[name][number]["model_variable"]) for name in names},
                         # the simulations whose values were converted into the first's units
                         "conversions": {
                             name: {

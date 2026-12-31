@@ -57,7 +57,9 @@ output to a validation report:
    they differ.
 6. **Files** and **Report**: check the matchups (the files of each variable
    in the years it is matched up for, and any dates missing from them), then
-   choose the report's options.
+   choose the report's options. If the model stores land as a number, such as
+   0, OceanVal looks for it and suggests it, in amber, as the value to treat as
+   missing: check it, change it or clear it.
 7. **Run**: the matchups and the report. A grid has a row for each variable
    and data source: its **Matchup** column turns from empty to a turning
    circle while that matchup is made, then to a tick (or a cross if it could

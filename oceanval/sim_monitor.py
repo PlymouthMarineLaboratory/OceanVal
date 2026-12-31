@@ -124,7 +124,7 @@ def check_variables(variables, files=None):
             raise ValueError(f"{name}: give the model variable holding it.")
         problem = model_expr.problem(model_variable)
         if problem is not None:
-            raise ValueError(f"{name}: {problem}")
+            raise ValueError(f"{name}: {problem}{model_expr.quotes_hint(model_variable)}")
         which = (files or {}).get(name)
         if which is not None and (not isinstance(which, str) or not which.strip()):
             raise ValueError(f"{name}: files must say which files, e.g. \"1d\" or \"monthly\".")
@@ -293,11 +293,15 @@ def locate(rows, sim_dir, n_dirs_down, exclude=None, require=None, as_missing=No
     for row in rows:
         name = row["name"]
         try:
+            # read with the output's names, which tell a name with a "-" in it from a subtraction
+            read = analysis.read_as(row["model_variable"], found)
             holding = analysis.place(row["model_variable"], found)
             stream, resolution = choose_stream(holding, row.get("files_asked"), time_res_of)
             about = analysis.describe_variable(row["model_variable"], stream)
-            parts = analysis.model_variable_names(row["model_variable"])
-            alone = model_expr.kind(row["model_variable"]) == model_expr.NAME
+            parts = read.names
+            # kept as read, so that what was read for another reading is not used: it is shown by model_expr.shown
+            row["model_variable"] = read.text
+            alone = read.kind == model_expr.NAME
             if stream.get("fvcom") and len(parts) > 1:
                 same_place_on_mesh(stream["files"][0], parts)
             row.update(
@@ -307,7 +311,7 @@ def locate(rows, sim_dir, n_dirs_down, exclude=None, require=None, as_missing=No
                 long_name=about["long_name"],
                 levels=int(about["levels"]),
                 parts=list(parts),
-                tree=None if alone else model_expr.tree(row["model_variable"]),
+                tree=None if alone else read.tree,
                 as_missing=_missing_range(as_missing),
                 preset=preset_of(name),
                 sample=stream["files"][0],

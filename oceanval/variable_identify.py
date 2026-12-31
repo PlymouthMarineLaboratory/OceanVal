@@ -433,17 +433,17 @@ def identify(variable, contents, standard_names=None, fvcom=False):
                 standard_names[str(name)] = standard
 
     def usable(expression):
-        parts = model_expr.names(expression)
+        parts = model_expr.names(expression, present)
         return parts and all(x in present for x in parts) and all(units_fit(variable, units.get(x)) for x in parts)
 
     # 1. the standard_name
     wanted = STANDARD_NAMES.get(variable, ())
-    matched = list(dict.fromkeys(x for x in names if standard_names.get(x) in wanted and usable(x)))
+    matched = list(dict.fromkeys(x for x in names if standard_names.get(x) in wanted and usable(model_expr.written(x, present))))
     if len(matched) == 1:
-        return _keep(variable, matched[0], "its standard_name")
+        return _keep(variable, model_expr.written(matched[0], present), "its standard_name")
     if len(matched) > 1 and variable == "chlorophyll":
         # the phytoplankton types' chlorophyll, which add up to all of it
-        return _keep(variable, "+".join(matched), "their standard_name")
+        return _keep(variable, "+".join(model_expr.written(x, present) for x in matched), "their standard_name")
 
     # 2. the names models give their variables
     found = {}

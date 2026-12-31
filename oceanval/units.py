@@ -181,13 +181,14 @@ def recipe_source(variable, recipe, cwd=None):
 
 
 def _model_side(model_variable, units):
+    # model_variable is as read with the output's names (siconc-t in quotes), and shown as the files name it
     names = _model_variable_names(model_variable)
     is_formula = model_expr.kind(model_variable) == model_expr.FORMULA
     return {
-        "variable": model_variable,
+        "variable": model_expr.shown(model_variable),
         "parts": [{"name": name, "units": units.get(name)} for name in names],
         # a formula, not a simple sum (see oceanval.model_expr), whose units OceanVal cannot tell
-        "formula": model_expr.normalise(model_variable) if is_formula else None,
+        "formula": model_expr.shown(model_expr.normalise(model_variable)) if is_formula else None,
         # "Sum of a, b" or "Expression based on a, b", or "" for one variable
         "description": model_expr.describe(model_variable),
     }

@@ -51,4 +51,23 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   window (whose heartbeat answers `blocked`, so `gui.js` goes to the main page), and `start_run` refuses while `_cdo_failed` is set.
   `state()["cdo_check"]` shows the pop-out `#cdo-failed` (`renderCdoFailed`): modal, above every other pop-out, **no Escape, backdrop or
   Back; Start again (`/api/restart_all`) is the only way on** (`reset` and `quit` drop the check).
-
+- **A grid file beside the output** (`oceanval/grid_beside.py`, the user's choice, 2026-12-30): positions in `ocean_static.nc`, a `mesh_mask` or
+  a bathymetry file are read by matchup, Analyze, Compare and the compatibility check, as the viewer does. `extent.grid_file` asks
+  `grid_beside.find` when the output has no positions, only nominal ones or the same in every cell, and `extent.place` puts what it finds on the
+  dataset with `setgrid`, straight after the select, so all that follows is at the true places.
+  - *Which file*: the nearest folder first, up to the simulation's directory (`grid_beside.simulation(sim_dir)`: call it wherever that is
+    known). Files named as a grid's (`viewer_places.GRID_FILE`) before one of each other type. Surest first: the pair the variable's `coordinates`
+    names; the same dimension names and sizes; the same sizes in the same order (never where the output has nominal axes). It must be of
+    the variable's point (`point_of`: t, u, v, f): a velocity is never given the middles.
+  - *Several that differ* (more than a tenth of a cell in over 1% of cells): `Ambiguous`, naming them, as `extent.NoPlaces`. The viewer draws the
+    likeliest; a matchup at the wrong places looks right, so it is refused.
+  - *Nominal axes and no grid file*: `matchup` refuses (its answer is a comparison of places, silently wrong); Analyze warns, as its
+    means and maps of the model alone need them only roughly, and gives no stations.
+  - *Positions missing over land* are carried on from the nearest cells (`filled`): CDO 2.4.1 regrids wrongly from a grid with some missing.
+  - *Kept matchups*: `matchup_dict["grid"]` is `extent.grid_signature`, the file's name, the pair and a hash of the positions (not its date).
+    `extent.grid_kept` has one made again if it changes; the point cache's key has it too. `extent.grid_text` is the report's sentence.
+  - *Matchups of before there was a "grid"* (2026-12-30): `extent.moved` works out what the old code had, from one slice: CDO's own cells after a plain
+    select against those `grid_file` gives (0.01 degrees; or any NaN), and, for gridded ones, the limits by the first coordinates with "lon"/"lat"
+    in their names, if those are not the ones used now (a degree). Only if they moved are they made again; if they did not, `grid_kept` writes `"grid": ""` in the record, so it is looked at once (13 minutes for a mesh of 12 million cells). What could not be told is not written. Never widen this lightly: users
+    have expensive matchups of ordinary grids, which must be kept (all 95 readable ordinary files of the test collection are). If one
+    cannot be made again as nothing says where the cells are, `extent.stale` says not to use the one there.

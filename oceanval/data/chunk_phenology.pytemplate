@@ -36,12 +36,12 @@ i_figure += 1
 
 # %% tags=["remove-input"]
 drawn = ap.daily_cycle(results_dir, variable)
-day, month_day, grid_note = drawn.found["day"], drawn.found["month_day"], drawn.found["note"]
+day, month_day = drawn.found["day"], drawn.found["month_day"]
 ap.show(drawn, figure_code, f"Figure {i_figure} on the {name} page")
 peak_text = f" Over the domain as a whole, the peak is on {ap.day_text(month_day)}, day {day} of the year." if day else ""
 md(
     f"**Figure {i_figure}**: The mean of surface {name} over the model's domain on each day of the year, over {years}. "
-    "The dashed line marks the peak." + peak_text + (f" {grid_note}" if grid_note else ""),
+    "The dashed line marks the peak." + peak_text + " " + mean_method.text(drawn.found["method"]),
     gallery="Domain mean on each day of the year",
 )
 i_figure += 1

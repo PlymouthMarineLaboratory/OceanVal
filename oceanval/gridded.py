@@ -287,7 +287,8 @@ def record_gridded_failure(vv, source, error):
 def _lonlat_bounds(ds):
     """(lon_min, lon_max, lat_min, lat_max) of a dataset's cells with values
     (at its first time and top level, see oceanval.extent), or of its whole
-    grid if they cannot be told.
+    grid if they cannot be told. Raises extent.NoPlaces, in words for the user,
+    if the dataset does not say where its cells are.
 
     The whole grid can be far larger than the model's domain: NEMO puts the
     cells of the land processors it leaves out at lon -1, lat -1. Only one
@@ -298,13 +299,8 @@ def _lonlat_bounds(ds):
     if found is not None:
         lons, lats = found
     else:
-        lon_name = [x for x in ds_xr.coords if "lon" in x][0]
-        lat_name = [x for x in ds_xr.coords if "lat" in x][0]
-        lons = ds_xr[lon_name].values
-        lats = ds_xr[lat_name].values
-    # handle lon > 180 properly, same convention used elsewhere in this module
-    lons = ((lons + 180) % 360) - 180
-    return float(np.nanmin(lons)), float(np.nanmax(lons)), float(np.nanmin(lats)), float(np.nanmax(lats))
+        lons, lats = (one.values for one in extent.coordinates(ds_xr))
+    return extent.box(lons, lats)
 
 
 def _orca_halo(ds_xr):
@@ -316,10 +312,10 @@ def _orca_halo(ds_xr):
     CDO does not see such a grid as going all the way round, so the cells
     between its last column and its first (at 72.6E for eORCA025) were left
     without a model value in every matchup."""
-    names = [x for x in ds_xr.coords if "lon" in x]
-    if not names:
+    found = extent.find(ds_xr)
+    if found is None:
         return None
-    lon = np.asarray(ds_xr[names[0]].values, dtype=float)
+    lon = np.asarray(found.lon.values, dtype=float)
     if lon.ndim != 2 or lon.shape[1] < 4:
         return None
     first, again = lon[:, 0], lon[:, -2]
@@ -360,9 +356,14 @@ def _regrid_onto_common_grid(ds_model, ds_obs):
     """
     model_lon_min, model_lon_max, model_lat_min, model_lat_max = _lonlat_bounds(ds_model)
     ds_xr = ds_model.to_xarray()
-    if wraps_round(ds_xr[[x for x in ds_xr.coords if "lon" in x][0]].values):
+    if wraps_round(extent.coordinates(ds_xr)[0].values):
         # a global model's outermost centres would cut the obs' edge columns
         model_lon_min, model_lon_max = -180, 180
+    elif model_lon_min == model_lon_max or model_lat_min == model_lat_max:
+        raise ValueError(
+            "The model has values in a single column, or a single row, of cells, so nothing can be interpolated from it "
+            "onto a grid of observations. Match it up with point observations instead."
+        )
     # a global ORCA grid's halo kept CDO from joining its edges (a column with
     # no model value at 72.6E for eORCA025)
     _without_orca_halo(ds_model, ds_xr)
@@ -372,8 +373,7 @@ def _regrid_onto_common_grid(ds_model, ds_obs):
     if (lon_max - lon_min) > 90 or (lat_max - lat_min) > 90:
         lons = [lon_min, lon_max]
         ds_xr = ds_obs.to_xarray()
-        lon_name = [x for x in ds_xr.coords if "lon" in x][0]
-        if wraps_round(ds_xr[lon_name].values):
+        if wraps_round(extent.coordinates(ds_xr)[0].values):
             # all the way round the globe, or there is a gap at the date line
             # that nothing can be interpolated across (a 1 degree product's
             # centres, -179.5 to 179.5, gave 719 cells and a transect at 180
@@ -398,11 +398,8 @@ def _crop_to_model_data(ds):
     never a table of every dimension: a table of a 3D model against a 3D
     observation is their outer product, which is many GB for a whole ocean."""
     xr_ds = ds.to_xarray()
-    lon_name = [x for x in xr_ds.coords if "lon" in x][0]
-    lat_name = [x for x in xr_ds.coords if "lat" in x][0]
-    wraps = wraps_round(xr_ds[lon_name].values)
-    lon = xr_ds[lon_name]
-    lat = xr_ds[lat_name]
+    lon, lat = extent.coordinates(xr_ds, "model")
+    wraps = wraps_round(lon.values)
     horizontal = set(lon.dims) | set(lat.dims)
     # a cell has a value if the model has one at any time or level there
     has_value = xr_ds["model"].notnull()
@@ -416,11 +413,9 @@ def _crop_to_model_data(ds):
     lat_cells = lat.broadcast_like(has_value).where(has_value).values.ravel()
     lon_cells = lon_cells[np.isfinite(lon_cells)]
     lat_cells = lat_cells[np.isfinite(lat_cells)]
-    lons = ((lon_cells + 180) % 360) - 180
-    lon_min, lon_max = lons.min(), lons.max()
+    lon_min, lon_max, lat_min, lat_max = extent.box(lon_cells, lat_cells)
     if wraps:
         lon_min, lon_max = -180, 180
-    lat_min, lat_max = lat_cells.min(), lat_cells.max()
     ds.subset(lon=[lon_min, lon_max], lat=[lat_min, lat_max])
 
 
@@ -718,6 +713,8 @@ def gridded_matchup(
                 vertical_gridded = comparison["vertical"]
                 # raw FVCOM output, opened by nctoolkit's open_fvcom (see oceanval.fvcom)
                 fvcom = bool(session_info.get("fvcom", False))
+                # which grid file the cells' places are from, if not from the output (see oceanval.grid_beside)
+                grid = session_info.get("grids", {}).get(vv, "")
                 climatology = comparison["climatology"]
                     # if global is not selected, stop
                 # a dictionary for summarizing things
@@ -728,16 +725,24 @@ def gridded_matchup(
                 )
                 if len(out) > 0:
                     if not picks(session_info["overwrite"], vv, vv_source):
-                        if stored_time_shift(
-                            out[0].replace(os.path.basename(out[0]), f"{vv_source}_matchup_dict.pkl")
-                        ) == session_info.get("time_shift", 0):
+                        stored = out[0].replace(os.path.basename(out[0]), f"{vv_source}_matchup_dict.pkl")
+                        same_grid = extent.grid_kept(
+                            stored, grid, *session_info.get("grid_files", {}).get(vv, ()), limits=True
+                        )
+                        if not same_grid:
+                            print(
+                                f"The {vv} ({vv_source}) matchup was made with the model's cells in other places, "
+                                "so it is made again"
+                            )
+                        elif stored_time_shift(stored) == session_info.get("time_shift", 0):
                             if on_matched is not None:
                                 on_matched("gridded", vv, vv_source)
                             continue
-                        print(
-                            f"The {vv} ({vv_source}) matchup was made with the model's times shifted "
-                            "differently, so it is made again"
-                        )
+                        if same_grid:
+                            print(
+                                f"The {vv} ({vv_source}) matchup was made with the model's times shifted "
+                                "differently, so it is made again"
+                            )
                 if on_matching is not None:
                     on_matching("gridded", vv, vv_source)
                 # figure out the data source
@@ -846,7 +851,7 @@ def gridded_matchup(
                 # the times are those of the files on disk (shifted, if they are)
                 month_per_file = time_res.one_month_per_file({ff: times_dict[ff] for ff in paths})
                 if month_per_file:
-                    print(f"{model_expr.normalise(mapping[vv])}: each file is one month, so its monthly means are taken as the files are read")
+                    print(f"{model_expr.shown(mapping[vv])}: each file is one month, so its monthly means are taken as the files are read")
 
                 # handle 
 
@@ -1255,6 +1260,7 @@ def gridded_matchup(
                         "start": min_year,
                         "end": max_year,
                         "time_shift": session_info.get("time_shift", 0),
+                        "grid": grid,
                         "months": list(month_sel),
                     }
                     # write to pickle
@@ -1357,6 +1363,7 @@ def gridded_matchup(
                             "start": min_year,
                             "end": max_year,
                             "time_shift": session_info.get("time_shift", 0),
+                            "grid": grid,
                             "months": list(month_sel),
                         }
                         # write to pickle
@@ -1398,11 +1405,23 @@ def gridded_matchup(
                     pickle.dump(var_dict, f)
                 if on_matched is not None:
                     on_matched("gridded", vv, vv_source)
+            except extent.NoPlaces as exc:
+                # its own model variable's trouble: the others are still matched up
+                if on_failed is None:
+                    raise
+                # of the model's own file, if it is that: exc can be of a temporary one
+                why = extent.no_places_reason(paths[0], model_expr.names(selection)[0]) if paths and not fvcom else None
+                why = why or str(exc)
+                if len(out) > 0:
+                    why = f"{why} {extent.stale(os.path.dirname(out[0]))}"
+                on_failed("gridded", vv, vv_source, reason=why, error=exc)
+                continue
             except Exception as exc:
                 if not retryable:
                     raise
                 record_gridded_failure(vv, vv_source, exc)
                 if on_failed is not None:
+                    # said once it is not tried again (see retry_failed_gridded)
                     on_failed("gridded", vv, vv_source)
                 continue
         

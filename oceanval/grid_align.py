@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from oceanval import netcdf_lock, sim_unify, viewer_catalogue
+from oceanval import extent, netcdf_lock, sim_unify, viewer_catalogue
 
 # nctoolkit's regrid methods the window offers, and their names
 REGRID_METHODS = sim_unify.METHODS
@@ -47,8 +47,12 @@ def field_for_cdo(path, variable, level=0, missing=(), step=0):
             with warnings.catch_warnings(record=True):
                 ds = nc.open_data(path, checks=False)
                 ds.cdo_command(choice)
+                # where its cells are, if CDO would not find them
+                extent.place(ds, variable, nominal=True)
                 ds.run()
             break
+        except extent.NoPlaces:
+            raise
         except Exception:
             continue
     else:

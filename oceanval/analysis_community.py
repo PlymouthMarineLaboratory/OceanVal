@@ -271,8 +271,9 @@ def share_series(results_dir, types, entries):
     """Save the share of each type in the mean seasonal cycle (each month of the
     year's mean over the years of the seasonal series), over the domain, each
     region and at each station. Returns {"seasonal": csv name, or None for output
-    with one time a year, "regions": [...], "stations": {...}, "notes": [...]}."""
-    found = {"seasonal": None, "regions": [], "stations": {}, "notes": []}
+    with one time a year, "regions": [...], "stations": {...}, "notes": [...],
+    "mean_method": {type: how its domain means were worked out}, "regions_res"}."""
+    found = {"seasonal": None, "regions": [], "stations": {}, "notes": [], "mean_method": {}, "regions_res": None}
     for kind in ("seasonal",):
         frames = []
         for spec, entry in zip(types, entries):
@@ -283,6 +284,8 @@ def share_series(results_dir, types, entries):
             frame["type"] = spec["name"]
             frames.append(frame)
             found["regions"] = entry[kind]["regions"]
+            found["regions_res"] = entry[kind].get("regions_res")
+            found["mean_method"][spec["name"]] = saved.get("mean_method")
             found["stations"].update(entry[kind]["stations"])
             found["notes"] = sorted(set(found["notes"]) | set(entry[kind].get("notes") or []))
         if len(frames) != len(types):

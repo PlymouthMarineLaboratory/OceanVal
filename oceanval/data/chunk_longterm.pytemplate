@@ -28,22 +28,23 @@ for layer, saved in lt["layers"].items():
     where = {"surface": "surface", "bottom": "bottom", "mean": "depth-averaged", "integral": "depth-integrated"}[layer]
     layer_units = ap.unit_html(saved["units"])
     drawn = ap.long_term_plot(results_dir, variable, layer)
-    ap.show(drawn, figure_code, f"Figure {i_figure} on the {name} page")
-    open_circles = (
-        f" Open circles are years that are the mean of fewer than 12 months, because the output is missing some: {', '.join(str(y) for y in saved['incomplete'])}."
-        if saved["incomplete"] else ""
-    )
-    gaps = (
-        f" There is no output for {', '.join(str(y) for y in saved['missing'])}."
-        if saved["missing"] else ""
-    )
-    display(md(
-        f"**Figure {i_figure}**: {series_what(lt, saved)} {where} {name} ({layer_units}), {years}"
-        + (" over the full domain and each region." if lt["regions"] else " over the full domain.")
-        + open_circles + gaps,
-        gallery=ap.gallery_title(layer, "domain and regional means" if lt["regions"] else "domain mean"),
-    ))
-    i_figure += 1
+    if drawn:
+        ap.show(drawn, figure_code, f"Figure {i_figure} on the {name} page")
+        open_circles = (
+            f" Open circles are years that are the mean of fewer than 12 months, because the output is missing some: {', '.join(str(y) for y in saved['incomplete'])}."
+            if saved["incomplete"] else ""
+        )
+        gaps = (
+            f" There is no output for {', '.join(str(y) for y in saved['missing'])}."
+            if saved["missing"] else ""
+        )
+        display(md(
+            f"**Figure {i_figure}**: {series_what(lt, saved)} {where} {name} ({layer_units}), {years}"
+            + (" over the full domain and each region." if lt["regions"] else " over the full domain.")
+            + open_circles + gaps,
+            gallery=ap.gallery_title(layer, "domain and regional means" if lt["regions"] else "domain mean"),
+        ))
+        i_figure += 1
     # the total over the domain in each year (long_term's total)
     drawn = ap.total_plot(results_dir, variable, layer)
     if drawn:
@@ -52,7 +53,7 @@ for layer, saved in lt["layers"].items():
         display(md(
             f"**Figure {i_figure}**: Total {where} {name} over the model's domain in each year, {years}, in {total['units']}: "
             + ("the depth integral summed over the area, an inventory." if total["kind"] == "inventory" else "the flux summed over the area, as a rate for the year.")
-            + " A regional model's total is over its domain only.",
+            + " A regional model's total is over its domain only. " + mean_method.text(total.get("mean_method"), "total"),
             gallery=ap.gallery_title(layer, "total over the domain"),
         ))
         i_figure += 1

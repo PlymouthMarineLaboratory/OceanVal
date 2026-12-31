@@ -23,6 +23,7 @@ def _checked_model_variable(model_variable, name):
     except model_expr.ExpressionError as error:
         raise ValueError(
             f"The model variable for {name}, {str(model_variable).strip()}, cannot be used: {error.message}"
+            + model_expr.quotes_hint(model_variable)
         ) from None
 
 # whether registering a gridded comparison opens its observations on a
@@ -1470,7 +1471,11 @@ definitions = Validator()
 
 def generate_mapping(ds):
     """
-    Generate mapping of model and observational variables
+    Generate mapping of model and observational variables: {variable: its model
+    variable} for those the file of ds holds, each as oceanval.model_expr.parse
+    reads it with the names of the file's variables (a name with a "-" in it, such
+    as siconc-t, in quotes, so that it is never taken for a subtraction again).
+    Raises model_expr.AmbiguousError if one could be read in two ways
     """
 
     model_dict = {}
@@ -1500,13 +1505,21 @@ def generate_mapping(ds):
         return model_dict
 
     for vv in candidate_variables:
-        variables = model_expr.names(definitions[vv].model_variable)
+        available = list(ds_contents.variable.values)
+        try:
+            found = model_expr.parse(definitions[vv].model_variable, available)
+        except model_expr.AmbiguousError as error:
+            raise model_expr.AmbiguousError(f"The model variable for {vv}: {error.message}") from None
+        except Exception:
+            # as it was read before it was checked against a file's variables
+            found = None
+        variables = found.names if found is not None else model_expr.names(definitions[vv].model_variable)
         include = True
         for var in variables:
             if var not in ds_contents.variable.values:
                 include = False
         if include:
-            model_dict[vv] = definitions[vv].model_variable
+            model_dict[vv] = found.text if found is not None else definitions[vv].model_variable
             n_levels = ds_contents.query("variable in @variables")["nlevels"].max()
             if n_levels > definitions[vv].n_levels:
                 definitions[vv].n_levels = n_levels 

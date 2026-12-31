@@ -1,6 +1,8 @@
 import contextlib
 import copy
 import functools
+import traceback
+from collections import namedtuple
 import gc
 import json
 import queue
@@ -44,6 +46,7 @@ from oceanval import data_store as obs_store
 from oceanval import cdo_watch
 from oceanval import viewer_times
 from oceanval import extent
+from oceanval import grid_beside
 from oceanval import grid_cells
 from oceanval import glodap
 from oceanval import hansell
@@ -484,9 +487,9 @@ def _model_box(path, model_variable):
     found = extent.of_file(path, name, session_info.get("as_missing"))
     if found is None:
         lon_min, lon_max, lat_min, lat_max = _lonlat_bounds(nc.open_data(path, checks=False))
-        return [lon_min, lon_max], [lat_min, lat_max]
-    lons = ((found[0] + 180) % 360) - 180
-    return [float(lons.min()), float(lons.max())], [float(found[1].min()), float(found[1].max())]
+    else:
+        lon_min, lon_max, lat_min, lat_max = extent.box(*found)
+    return [lon_min, lon_max], [lat_min, lat_max]
 
 
 def _checked_overwrite(overwrite):
@@ -578,6 +581,9 @@ class _Told:
         self.made_keys = []
         # when each matchup's count of files read was last told
         self.counted = {}
+        # what is said of the matchups not made, and what went wrong with those an error stopped
+        self.reasons = []
+        self.errors = []
 
     def _clock(self):
         """The time the counts of files read are spaced by, in seconds."""
@@ -622,9 +628,9 @@ class _Told:
         self._observations("read", kind, variable, source, layer)
 
     @staticmethod
-    def _tell(state, kind, variable, source, layer):
+    def _tell(state, kind, variable, source, layer, **more):
         key = live.matchup_key(kind, variable, source, layer)
-        prompts.tell({"kind": "matchup", "key": key, "state": state})
+        prompts.tell({"kind": "matchup", "key": key, "state": state, **more})
 
     def matching(self, kind, variable, source, layer=None):
         self._tell("matching", kind, variable, source, layer)
@@ -636,8 +642,114 @@ class _Told:
         if self.builder is not None:
             self.builder.matched(kind, variable, source, layer)
 
-    def not_made(self, kind, variable, source, layer=None):
-        self._tell("not_made", kind, variable, source, layer)
+    def not_made(self, kind, variable, source, layer=None, reason=None, error=None):
+        """Tell that a matchup was not made, and, if a reason is given, say it
+        with the messages at the end. error is the exception that stopped
+        it, if one did: it is not that there was nothing to match."""
+        self._tell("not_made", kind, variable, source, layer, **({"reason": reason} if reason else {}))
+        if error is not None:
+            self.errors.append(error)
+        if reason:
+            self.reasons.append(not_made_text(variable, source, layer, reason))
+            end_message(self.reasons[-1])
+
+
+def not_made_text(variable, source, layer, reason):
+    """What is said of a matchup that was not made."""
+    where = {"surface": ", surface", "all": ", all depths"}.get(layer, "")
+    return f"No matchup was made for {variable} ({source}{where}): {_sentence(reason)}"
+
+
+def _sentence(text):
+    text = str(text).strip()
+    return text if text.endswith((".", "!", "?")) else f"{text}."
+
+
+# those said by the matchup running, which do not stand for the next one in the session
+_of_this_run = []
+
+
+def end_message(text, warn=True):
+    """Keep text for the important messages at the end of the matchup, and
+    tell the oceanval window of it now: as a warning, or only something to know."""
+    if text not in session_info["end_messages"]:
+        session_info["end_messages"].append(text)
+        _of_this_run.append(text)
+        prompts.tell({"kind": "message", "text": text, "warn": bool(warn)})
+
+
+# a model file mm_match could not match, why, in words for the user, and whether it is that nothing says where its cells are
+_NotMatched = namedtuple("_NotMatched", "path why error nowhere")
+
+
+def _placed_here(path, model_variable):
+    """Whether CDO is told where the model file's cells are, as it would not find them itself (extent.grid_file)."""
+    try:
+        return extent.grid_file(path, model_expr.names(model_variable)[0]) is not None
+    except Exception:  # noqa: BLE001 - what is wrong is said when the file is matched up
+        return False
+
+
+class _FileNotMatched(ValueError):
+    """What stopped a model file being matched, which was told from the worker as text."""
+
+
+def _why_not_matched(error, path, model_variable):
+    """(why a model file could not be matched with observations, whether it is
+    that nothing says where its cells are), from the exception that stopped it.
+    The places are looked for first, as what CDO says without them is no help."""
+    if isinstance(error, extent.NoPlaces):
+        return str(error), True
+    if not session_info.get("fvcom", False):
+        try:
+            nowhere = extent.no_places_reason(path, model_expr.names(model_variable)[0])
+        except Exception:  # noqa: BLE001 - what stopped it is said instead
+            nowhere = None
+        if nowhere is not None:
+            return nowhere, True
+    said = " ".join(str(error).split()) or type(error).__name__
+    return f"{os.path.basename(path)} could not be matched ({said[:300]})", False
+
+
+def _times_span(frame):
+    """The first and last of a data frame's years, months and days, those it has, in words."""
+    columns = [x for x in ("year", "month", "day") if x in frame.columns]
+    if not columns or len(frame) == 0:
+        return ""
+    rows = frame.loc[:, columns].drop_duplicates().sort_values(columns).astype(int)
+    first, last = (
+        "-".join(f"{value:04d}" if name == "year" else f"{value:02d}" for name, value in zip(columns, rows.iloc[at]))
+        for at in (0, -1)
+    )
+    if columns[0] == "month":
+        # a month, or a day of one, of no year
+        first, last = (f"{'day' if 'day' in columns else 'month'} {each}" for each in (first, last))
+    return first if first == last else f"{first} to {last}"
+
+
+def _find_grids(rows, files, fvcom):
+    """Find where the cells of each variable of rows (the mapping's: variable,
+    model_variable and pattern) are, from the first of its files (files, by pattern), and keep it
+    in session_info["grids"], as extent.grid_signature gives it, for the matchups to be made and kept by. A grid
+    file beside the output that is used is said, there and with the messages at the end (oceanval.grid_beside)."""
+    session_info["grids"] = {}
+    # the file looked at and the variable's name in it, to tell if a matchup of before had its cells elsewhere (extent.moved)
+    session_info["grid_files"] = {}
+    if fvcom:
+        return
+    for row in rows.dropna(subset=["model_variable", "pattern"]).itertuples():
+        paths = files.get(row.pattern) or []
+        if not paths:
+            continue
+        name = model_expr.names(row.model_variable)[0]
+        session_info["grid_files"][row.variable] = (paths[0], name)
+        try:
+            session_info["grids"][row.variable] = extent.grid_signature(paths[0], name)
+            beside = extent.grid_beside_of(paths[0], name)
+        except Exception:  # noqa: BLE001 - a file that cannot be read is said when it is matched up
+            continue
+        if beside is not None:
+            end_message(grid_beside.sentence(beside, name, extent.only_nominal_own(paths[0], name)), warn=False)
 
 
 def _matchups_news(items, titles, builder):
@@ -776,17 +888,20 @@ def _wet_cells(path, model_variable, salinity_variable=None):
     t = model_expr.names(model_variable)[0]
     s = model_expr.names(salinity_variable)[0] if salinity_variable else None
     names = [t] + ([s] if s is not None and s != t else [])
+    # a formula of their own, with the names as model_expr writes them (siconc-t in quotes)
+    in_t, in_s = model_expr.sum_of([t]), model_expr.sum_of([s or t])
     ds = nc.open_data(path, checks=False)
     ds.subset(time=0, variables=names)
+    extent.place(ds, t)
     if session_info["as_missing"] is not None:
         ds.as_missing(session_info["as_missing"])
     if session_info["invert"]:
         ds.invert_levels()
     if len(names) == 1:
-        formula = f"wet=isMissval({t})?0:({t}!=0)"
+        formula = f"isMissval({in_t})?0:({in_t}!=0)"
     else:
-        formula = f"wet=(isMissval({t})||isMissval({s}))?0:(({t}!=0)&&({s}!=0))"
-    ds.cdo_command(f"-expr,'{formula}'")
+        formula = f"(isMissval({in_t})||isMissval({in_s}))?0:(({in_t}!=0)&&({in_s}!=0))"
+    ds.cdo_command(model_expr.cdo_operator("wet", formula))
     ds.cdo_command("-setctomiss,0")
     ds.run()
     return ds
@@ -1118,18 +1233,19 @@ def _surface_is_first_level(path, model_variable):
         return False, False
     found, why = surface.first_level_is_surface(path, names, nlevels)
     small_cache = found and surface.small_cache_helps(path, names, nlevels)
-    print(f"{model_variable}: {surface.how_read(found, why, small_cache)}")
+    print(f"{model_expr.shown(model_variable)}: {surface.how_read(found, why, small_cache)}")
     return found, small_cache
 
 
 def _model_unit(path, model_variable):
     """The unit of the first variable of model_variable in path."""
-    the_variable = model_expr.names(model_variable)[0]
     if session_info.get("fvcom", False):
         # raw FVCOM output, which CDO cannot read: from its header
         contents = fvcom_mod.fvcom_contents(path)
     else:
         contents = nc.open_data(path, checks=False).contents
+    # the names there tell one with a "-" in it from a subtraction
+    the_variable = model_expr.names(model_variable, list(contents.variable))[0]
     return list(contents.query("variable == @the_variable").unit)[0]
 
 
@@ -1155,8 +1271,11 @@ def _save_point_matchup(out, variable, model_variable, comparison, point_time_re
         "start": min_year,
         "end": max_year,
         "point_time_res": point_time_res,
-        "model_variable": model_variable,
+        # as the simulation's files name it, for the report
+        "model_variable": model_expr.shown(model_variable),
         "time_shift": session_info["time_shift"],
+        # the grid file its cells' places were read from, if any (see oceanval.grid_beside)
+        "grid": session_info["grids"].get(variable, ""),
     }
     if variable == strat_match.STRATIFICATION:
         the_dict["mld"] = _stratification_mld()
@@ -1232,6 +1351,8 @@ def _stratification_salinity(path):
         variables = list(fvcom_mod.fvcom_contents(path).variable)
     else:
         variables = nc.open_data(path, checks=False).variables
+    # a name with a "-" in it is told from a subtraction by the names in the file
+    salinity_variable = model_expr.parse(salinity_variable, variables).text
     missing = [x for x in model_expr.names(salinity_variable) if x not in variables]
     if missing:
         print(
@@ -1331,6 +1452,7 @@ def mm_match(
         What else a cached matchup of ff must be of to be used: how the
         observations were thinned, as another thinning is of other profiles.
 
+    Returns None, or a _NotMatched if ff could not be matched.
     """
 
 
@@ -1343,6 +1465,13 @@ def mm_match(
         cached_as = f"{cached_as}|{model_expr.normalise(salinity_variable)}"
     if cache_tag is not None:
         cached_as = f"{cached_as}|{cache_tag}"
+    # nor one with the cells where another grid file puts them, or a file with none does
+    grid = session_info.get("grids", {}).get(variable)
+    if grid:
+        cached_as = f"{cached_as}|grid:{grid}"
+    elif use_cache and not session_info.get("fvcom", False) and _placed_here(ff, model_variable):
+        # nor one of before OceanVal placed such cells itself
+        cached_as = f"{cached_as}|placed"
 
     if use_cache:
         try:
@@ -1558,7 +1687,10 @@ def mm_match(
                     _session_warnings().append(str(ww.message))
 
     except Exception as e:
-        print(e)
+        why, nowhere = _why_not_matched(e, ff, model_variable)
+        print(f"{os.path.basename(ff)}: {why}")
+        # as text: a worker's exception need not survive being sent back
+        return _NotMatched(ff, why, f"{type(e).__name__}: {e}", nowhere)
 
 example_files = dict()
 
@@ -2046,6 +2178,9 @@ def extract_variable_mapping(folder, exclude=[], n_check=None):
         try:
             ds_dict = generate_mapping(ds)
             stop = False
+        except model_expr.AmbiguousError:
+            # a-b, in a file with a variable of that name and an a and a b
+            raise
         # output error and ff
         except:
             pass
@@ -2094,6 +2229,15 @@ def extract_variable_mapping(folder, exclude=[], n_check=None):
     #  rename variable-value, and value-variable
     all_df = all_df.rename(columns={"variable": "value", "value": "variable"}) 
 
+
+    # a-b read as a variable of that name in some files, and as a minus b in others
+    for vv, rows in all_df.groupby("value"):
+        if rows.variable.nunique() > 1:
+            both = [name for text in rows.variable.unique() for name in model_expr.names(text)]
+            try:
+                model_expr.parse(definitions[vv].model_variable, both)
+            except model_expr.AmbiguousError as error:
+                raise model_expr.AmbiguousError(f"The model variable for {vv}: {error.message}") from None
 
     patterns = set(all_df.pattern)
     resolution_dict = dict()
@@ -2520,6 +2664,13 @@ def matchup(
 
     # check validity of variables chosen
 
+    # a grid file in sim_dir is found for the files in the directories below it too
+    grid_beside.simulation(sim_dir)
+    session_info["grids"], session_info["grid_files"] = {}, {}
+    # what an earlier matchup in this session said of its own matchups
+    session_info["end_messages"][:] = [text for text in session_info["end_messages"] if text not in _of_this_run]
+    _of_this_run.clear()
+
     all_vars = definitions.keys
 
     all_df = extract_variable_mapping(sim_dir, exclude=exclude, n_check=n_check)
@@ -2644,7 +2795,8 @@ def matchup(
                 or definitions[vv].gridded_comparisons[source].get("depth_mean")
             ]
             vertical += [vv for vv, source in point["all"]]
-            for model_variable in dict.fromkeys(definitions[vv].model_variable for vv in vertical):
+            read_as = dict(zip(all_df.variable, all_df.model_variable))
+            for model_variable in dict.fromkeys(read_as.get(vv) or definitions[vv].model_variable for vv in vertical):
                 name = model_expr.names(model_variable)[0]
                 files = list(all_df.loc[all_df.model_variable == model_variable].example_file)
                 ff = files[0] if len(files) > 0 else next(
@@ -2693,6 +2845,7 @@ def matchup(
                 thickness_path, thickness_variable = thickness_in(thickness)
                 ds_thickness = nc.open_data(thickness_path, checks=False)
                 invert_thickness = is_z_up(ds_thickness[0], thickness_variable)
+                thickness_name = thickness_variable
                 ds_thickness.rename({thickness_variable: "cell_thickness"})
                 thickness_label = f"{thickness_variable} in {thickness}"
                 cell_thickness_found = True
@@ -2709,6 +2862,7 @@ def matchup(
                     )
                 ff = _thickness_file(raw_options, thickness)
                 ds_thickness = nc.open_data(ff, checks=False)
+                thickness_name = thickness
                 thickness_label = f"{thickness} in {ff}"
                 cell_thickness_found = True
                 invert_thickness = is_z_up(ff, thickness)
@@ -2716,6 +2870,9 @@ def matchup(
             if not cell_thickness_found:
                 raise ValueError("Unable to find cell_thickness")
 
+            # where its cells are, if CDO would not find them: the depths are matched by place
+            if not fvcom:
+                extent.place(ds_thickness, thickness_name)
             # only the variable of exactly this name, not others with it in
             # their names
             if os.path.exists(thickness) == False:
@@ -2850,6 +3007,10 @@ def matchup(
     )
     all_df_print = all_df_print.reset_index(drop=True)
 
+    # the names as the files have them
+    all_df_print["model_variable"] = [
+        x if x is None else model_expr.shown(x) for x in all_df_print.model_variable
+    ]
     print(all_df_print.to_string(index=False))
 
     observations = dict()
@@ -2908,7 +3069,9 @@ def matchup(
             {
                 "variable": row.variable,
                 "title": definitions[row.variable].short_title,
-                "model_variable": row.model_variable,
+                "model_variable": model_expr.shown(row.model_variable),
+                # the variables it is made of, named as the files name them
+                "parts": model_expr.names(row.model_variable),
                 "pattern": row.pattern,
                 "observations": observations.get(row.variable, []),
                 "groups": model_check.year_groups(
@@ -3057,6 +3220,7 @@ def matchup(
     selection.forget_last_run(session_info["out_dir"] + "oceanval_matchups")
     told = _Told(builder)
     prompts.tell(_matchups_news(items, session_info["short_title"], builder))
+    _find_grids(all_df.loc[all_df.variable.isin(var_chosen)], files, fvcom)
 
     out = session_info["out_dir"] + "/oceanval_matchups/mapping.csv"
     # check directory exists for out
@@ -3067,6 +3231,7 @@ def matchup(
     df_out = all_df.drop(columns="time_res").dropna().reset_index(drop=True)
     final_extension = extension_of_directory(sim_dir)
     df_out["pattern"] = [sim_dir + final_extension + x for x in df_out.pattern]
+    df_out["model_variable"] = [model_expr.shown(x) for x in df_out.model_variable]
     df_out.to_csv(out, index=False)
     # restrict all_df to only variables chosen
     all_df = all_df.query("variable in @var_chosen").reset_index(drop=True)
@@ -3163,6 +3328,10 @@ def matchup(
 
             # whether a matchup here already is made again, though not picked to be
             again = False
+            # the csv there already, by when it was written: one left as it was is not of this run
+            before = os.stat(csv).st_mtime_ns if os.path.exists(csv) else None
+            # why it is not made, if it is not, and the exceptions that stopped it
+            reasons, errors = [], []
             if os.path.exists(out) and not selection.picks(overwrite, variable, source, layer):
                 if time_stamps.stored_time_shift(
                     os.path.join(os.path.dirname(out), "matchup_dict.pkl")
@@ -3171,6 +3340,15 @@ def matchup(
                         f"The {layer} {vv} ({source}) matchup was made with the model's times "
                         "shifted differently, so it is made again"
                     )
+                elif not extent.grid_kept(
+                    os.path.join(os.path.dirname(out), "matchup_dict.pkl"), session_info["grids"].get(vv, ""),
+                    *session_info["grid_files"].get(vv, ()),
+                ):
+                    print(
+                        f"The {layer} {vv} ({source}) matchup was made with the model's cells in other places, "
+                        "so it is made again"
+                    )
+                    again = True
                 elif not _thinning_kept(out, definitions[variable].point_comparisons[source]):
                     print(
                         f"The {layer} {vv} ({source}) matchup was made with its profiles thinned "
@@ -3433,6 +3611,14 @@ def matchup(
 
                         if len(paths) == 0:
                             print(f"No matching times for {variable}")
+                            if len(df) > 0:
+                                of_model = df_times.loc[:, [x for x in ("year", "month", "day") if x in df.columns]]
+                                reasons.append(
+                                    f"none of its {len(df)} observations is at a time the model has output for (the "
+                                    f"observations are of {_times_span(df)}, the model's output of {_times_span(of_model)})"
+                                    if len(df_times) > 0
+                                    else f"the model has no output from {year_start} to {year_end}"
+                                )
 
                         manager = _manager()
 
@@ -3451,7 +3637,18 @@ def matchup(
 
                         if len(df) == 0:
                             print("No data for this variable")
+                            reasons.append(
+                                "there are no observations"
+                                + (" in the top 5 m" if layer == "surface" else "")
+                                + (" in the model's area" if comparison["recipe"] is not None else "")
+                                + ("" if all_years else f" from {year_start} to {year_end}")
+                            )
                             return None
+
+                        if len(paths) > 0 and not fvcom:
+                            # an error now, if the file does not say where its cells are (extent.NoPlaces): those of
+                            # the reading of each file (mm_match) are only printed
+                            extent.grid_file(paths[0], model_expr.names(model_variable)[0])
 
                         salinity_variable = None
                         if strat and len(paths) > 0:
@@ -3459,11 +3656,13 @@ def matchup(
                             top, bottom = _strat_cells(df, ds_depths, paths[0], model_variable, salinity_variable)
                             if top is None or bottom is None:
                                 print("The model's top and bottom cells could not be found where the casts are")
+                                reasons.append("the model's top and bottom cells could not be found where the casts are")
                                 return False
                             places = strat_match.cells(df, top, bottom)
                             df = strat_match.with_cell_rows(df, places)
                             if len(df) == 0:
                                 print("No cast is in the model's sea")
+                                reasons.append("none of its casts is in the model's sea")
                                 return False
                         elif layer == "all" and "depth" in df.columns and len(paths) > 0:
                             top = _top_cell_depths(df, ds_depths, paths[0], model_variable)
@@ -3503,6 +3702,8 @@ def matchup(
 
                         pbar = tqdm(total=len(paths), position=0, leave=True)
                         results = dict()
+                        # the files that could not be matched (_NotMatched)
+                        failed = []
                         # the files read, for the oceanval window's grid
                         told.files("point", variable, source, len(paths), 0, layer)
 
@@ -3537,6 +3738,8 @@ def matchup(
 
                                 for k, v in results.items():
                                     value = v.get()
+                                    if value is not None:
+                                        failed.append(value)
                                     pbar.update(1)
                                     told.files("point", variable, source, len(paths), pbar.n, layer)
                             finally:
@@ -3563,6 +3766,8 @@ def matchup(
                                     salinity_variable,
                                     cache_tag,
                                 )
+                                if value is not None:
+                                    failed.append(value)
                                 pbar.update(1)
                                 told.files("point", variable, source, len(paths), pbar.n, layer)
                         told.files("point", variable, source, len(paths), len(paths), layer, finished=True)
@@ -3570,6 +3775,24 @@ def matchup(
                         df_all = list(df_all)
                         manager.shutdown()
                         df_all = [x for x in df_all if x is not None]
+                        if failed:
+                            errors.extend(
+                                (extent.NoPlaces if each.nowhere else _FileNotMatched)(f"{each.path}: {each.error}")
+                                for each in failed
+                            )
+                            first = _sentence(failed[0].why)
+                            if any(len(x) > 0 for x in df_all):
+                                end_message(
+                                    f"The {layer} {variable} ({source}) matchup was made without {len(failed)} of "
+                                    f"{len(paths)} model files: {first}"
+                                )
+                            else:
+                                reasons.append(first)
+                        if sum(len(x) for x in df_all) == 0 and not failed and not reasons:
+                            reasons.append(
+                                f"the model has no values where and when its {len(df)} observations are: they are "
+                                "on the model's land, or outside its area"
+                            )
                         # do nothing when there is no data
                         if len(df_all) == 0:
                             print(f"No data for {variable}")
@@ -3584,6 +3807,7 @@ def matchup(
                                 paths[0], lon_lim, lat_lim, reused,
                             )
                             if written is None:
+                                reasons.append("none of its casts could be compared with the model")
                                 return False
                             reused_made.update((name, source, "all") for name in written)
                             return None
@@ -3636,6 +3860,7 @@ def matchup(
                         df_all = df_all.groupby(grouping).mean().reset_index()
 
 
+                        n_matched = len(df_all)
                         # create directory for out if it does not exists
                         if not os.path.exists(os.path.dirname(out)):
                             os.makedirs(os.path.dirname(out))
@@ -3689,6 +3914,16 @@ def matchup(
                             return None
                         else:
                             print(f"No data for {variable}")
+                            if n_matched > 0:
+                                inside = [
+                                    what for what, given in (
+                                        ("lon_lim and lat_lim", lon_lim is not None or lat_lim is not None),
+                                        ("the domain mask", session_info["domain_mask"] is not None),
+                                    ) if given
+                                ]
+                                reasons.append(
+                                    f"none of its {n_matched} matched observations is inside {' and '.join(inside)}"
+                                )
                             time.sleep(1)
                             return False
 
@@ -3712,13 +3947,19 @@ def matchup(
                     f"Matching up model output of {key} {vv_variable} with {source} in-situ observational data"
                 )
 
-                # try:
-                if True:
+                try:
                     point_match(
                         vv, source, ds_depths=ds_depths, df_times=df_times, layer=key
                     )
-                # except:
-                #     pass
+                except Exception as error:
+                    # the other matchups are still made: this one is said to have failed at the end, and
+                    # is raised then if nothing was made
+                    traceback.print_exc()
+                    reasons.append(
+                        str(error) if isinstance(error, extent.NoPlaces)
+                        else f"{type(error).__name__}: {' '.join(str(error).split())[:300]}"
+                    )
+                    errors.append(error)
 
                 output_warnings = []
                 for ww in _session_warnings():
@@ -3738,10 +3979,17 @@ def matchup(
                         warnings.warn(message=ww)
                 # empty session warnings
 
-            if os.path.exists(csv):
+            if os.path.exists(csv) and os.stat(csv).st_mtime_ns != before:
+                told.made("point", vv, source, layer)
+            elif os.path.exists(csv) and not reasons:
                 told.made("point", vv, source, layer)
             else:
-                told.not_made("point", vv, source, layer)
+                reason = " ".join(_sentence(each) for each in dict.fromkeys(reasons)) or "there was nothing to match"
+                if before is not None and errors and all(isinstance(each, extent.NoPlaces) for each in errors):
+                    reason = f"{_sentence(reason)} {extent.stale(os.path.dirname(csv))}"
+                elif before is not None:
+                    reason = f"{_sentence(reason)} The one made before is still in {os.path.dirname(csv)}, as it was"
+                told.not_made("point", vv, source, layer, reason, errors[0] if errors else None)
         while session_warnings is not None and len(session_warnings) > 0:
             session_warnings.pop()
 
@@ -3772,7 +4020,8 @@ def matchup(
 
     retry_failed_gridded(ask=ask, **gridded_args)
     # anything not made by now is not made
-    prompts.tell({"kind": "matchups_finished"})
+    messages = [str(text) for text in session_info["end_messages"]]
+    prompts.tell({"kind": "matchups_finished", **({"messages": messages} if messages else {})})
 
     if len(session_info["end_messages"]) > 0:
         print("########################################")
@@ -3821,5 +4070,13 @@ def matchup(
 
     if builder is not None:
         builder.finish()
+
+    # a run that made nothing, as something went wrong, has failed: one with nothing to match has not
+    if not told.made_keys and told.errors:
+        error = told.errors[0]
+        if isinstance(error, (extent.NoPlaces, _FileNotMatched)) or len(told.errors) > 1:
+            kind = extent.NoPlaces if all(isinstance(each, extent.NoPlaces) for each in told.errors) else ValueError
+            raise kind("No matchups were made. " + " ".join(told.reasons)) from error
+        raise error
 
 

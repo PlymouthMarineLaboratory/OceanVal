@@ -350,6 +350,144 @@ def _node():
     return shutil.which("node")
 
 
+# (text, the names of the output's variables, the text it is read as, its names, its kind)
+READINGS = [
+    # no output given, or none with such a name: a subtraction, as it always was
+    ("a-b", None, "a-b", ["a", "b"], me.FORMULA),
+    ("a - b", ["a", "b", "a_b"], "a-b", ["a", "b"], me.FORMULA),
+    ("thetao-273.15", ["thetao", "siconc-t"], "thetao-273.15", ["thetao"], me.FORMULA),
+    # a name the output has is taken whole, in a longer formula too
+    ("siconc-t", ["siconc-t", "x"], '"siconc-t"', ["siconc-t"], me.NAME),
+    ("siconc-t", ["siconc-t", "siconc"], '"siconc-t"', ["siconc-t"], me.NAME),
+    ("siconc-t*100", ["siconc-t"], '"siconc-t"*100', ["siconc-t"], me.FORMULA),
+    ("siconc-t + x", ["siconc-t", "x"], '"siconc-t"+x', ["siconc-t", "x"], me.SUM),
+    ("x-siconc-t", ["siconc-t", "x"], 'x-"siconc-t"', ["x", "siconc-t"], me.FORMULA),
+    ("max(a-b,0)", ["a-b"], 'max("a-b",0)', ["a-b"], me.FORMULA),
+    ("a-b-c", ["a-b", "a-b-c"], '"a-b-c"', ["a-b-c"], me.NAME),
+    ("a-b-c", ["a-b", "b-c", "c"], '"a-b"-c', ["a-b", "c"], me.FORMULA),
+    # only a whole name: not part of a longer one, or of a number
+    ("xa-b", ["a-b", "xa", "b"], "xa-b", ["xa", "b"], me.FORMULA),
+    ("1e-3*x", ["e-3", "x"], "1e-3*x", ["x"], me.FORMULA),
+    # "-" and "_" are two variables, never mixed up
+    ("siconc-t-siconc_t", ["siconc-t", "siconc_t"], '"siconc-t"-siconc_t', ["siconc-t", "siconc_t"], me.FORMULA),
+    ("siconc_t", ["siconc-t", "siconc_t"], "siconc_t", ["siconc_t"], me.NAME),
+    # what is missing is told with the names that are there
+    ("siconc-t+y", ["siconc-t"], '"siconc-t"+y', ["siconc-t", "y"], me.SUM),
+    # either can always be written, whatever the output has
+    ('"a-b"', ["a", "b", "a-b"], '"a-b"', ["a-b"], me.NAME),
+    ('"a-b"*2', None, '"a-b"*2', ["a-b"], me.FORMULA),
+    ("(a)-b", ["a", "b", "a-b"], "(a)-b", ["a", "b"], me.FORMULA),
+    ('"thetao"', None, "thetao", ["thetao"], me.NAME),
+    # the other names CDO's expr cannot take
+    ("chl-2m", ["chl-2m"], '"chl-2m"', ["chl-2m"], me.NAME),
+    ("2x*3", ["2x"], '"2x"*3', ["2x"], me.FORMULA),
+    ("a:b+x", ["a:b", "x"], '"a:b"+x', ["a:b", "x"], me.SUM),
+    ('"M_E"*2', None, '"M_E"*2', ["M_E"], me.FORMULA),
+]
+# both readings are possible: refused, with the place of the name
+AMBIGUOUS = [
+    ("a-b", ["a", "b", "a-b"], (0, 3)),
+    ("a - b", ["a", "b", "a-b"], (0, 5)),
+    ("2*(a-b)", ["a", "b", "a-b"], (3, 6)),
+    ("chl-1", ["chl", "chl-1"], (0, 5)),
+    ("a-b-c", ["a", "b-c", "a-b", "c"], (0, 3)),
+]
+
+
+class TestNamesWithAHyphen:
+    """a-b is a variable of that name if the output has one, else a subtraction."""
+
+    @pytest.mark.parametrize("text, available, read, names, kind", READINGS)
+    def test_the_output_says_which_it_is(self, text, available, read, names, kind):
+        found = me.parse(text, available)
+        assert (found.text, found.names, found.kind) == (read, names, kind)
+        # read again, with the output's names or without, it is the same
+        for again in (me.parse(read), me.parse(read, available)):
+            assert (again.text, again.names, again.kind, again.tree) == (found.text, found.names, found.kind, found.tree)
+
+    @pytest.mark.parametrize("text, available, where", AMBIGUOUS)
+    def test_what_could_be_either_is_refused_saying_how_to_write_each(self, text, available, where):
+        with pytest.raises(me.AmbiguousError) as error:
+            me.parse(text, available)
+        assert (error.value.start, error.value.end) == where
+        assert "with the quotes, for the variable" in error.value.message
+
+    def test_the_message_gives_two_texts_that_are_each_read_one_way(self):
+        message = me.problem("a-b", ["a", "b", "a-b"]).message
+        assert '"a-b"' in message and "(a)-b" in message
+        assert me.names('"a-b"', ["a", "b", "a-b"]) == ["a-b"]
+        assert me.names("(a)-b", ["a", "b", "a-b"]) == ["a", "b"]
+
+    def test_the_kinds_of_files_are_looked_at_one_by_one(self):
+        # a and b are not in one file, so cannot be subtracted: a-b is the variable
+        assert me.parse_among("a-b", [["a"], ["b"], ["a-b"]]).names == ["a-b"]
+        assert me.parse_among("a-b", [["a", "b"], ["x"]]).names == ["a", "b"]
+        with pytest.raises(me.AmbiguousError):
+            me.parse_among("a-b", [["a", "b"], ["a-b"]])
+        # in none: what is missing can be told
+        assert me.parse_among("siconc-t+y", [["siconc-t"], ["x"]]).names == ["siconc-t", "y"]
+
+    def test_how_a_name_is_written_and_shown(self):
+        assert me.written("siconc-t", ["siconc-t"]) == "siconc-t"
+        assert me.written("a-b", ["a", "b", "a-b"]) == '"a-b"'
+        assert me.written("chl-2m", ["chl-2m"]) == '"chl-2m"'
+        assert me.shown('"siconc-t"*100') == "siconc-t*100"
+        assert me.kept("siconc - t", me.parse("siconc - t", ["siconc-t"])) == "siconc-t"
+        assert me.kept("chl-2m", me.parse("chl-2m", ["chl-2m"])) == '"chl-2m"'
+
+    def test_a_name_nothing_can_read_is_said(self):
+        assert "Rename it in the files" in me.problem('"a b"').message
+        assert "no \" after it" in me.problem('"a-b').message
+        assert me.quotes_hint("chl-2m") and not me.quotes_hint("2*(")
+
+    def test_many_places_do_not_take_for_ever(self):
+        text = "+".join(["a-b"] * 40)
+        assert me.parse(text, ["a-b"]).names == ["a-b"]
+
+    def test_the_variable_is_renamed_for_cdo_and_back(self):
+        assert me.cdo_operator("total", '"siconc-t"*100') == "-expr,'total=siconc_t__ov*100;' -chname,siconc-t,siconc_t__ov"
+        assert me.cdo_operator("total", '"siconc-t"', append=True) == (
+            "-chname,siconc_t__ov,siconc-t -aexpr,'total=siconc_t__ov;' -chname,siconc-t,siconc_t__ov"
+        )
+        # never as another variable, or as the one worked out
+        assert me.cdo_operator("t", '"siconc-t"-siconc_t') == "-expr,'t=siconc_t__ov-siconc_t;' -chname,siconc-t,siconc_t__ov"
+        assert me.cdo_operator("t", '"a-b"+"a:b"') == "-expr,'t=a_b__ov+a_b__ov_2;' -chname,a-b,a_b__ov,a:b,a_b__ov_2"
+        assert me.cdo_operator("t", "a-b") == "-expr,'t=a-b;'"
+
+    @pytest.mark.skipif(shutil.which("cdo") is None, reason="CDO is not installed")
+    def test_cdo_reads_the_right_variable(self, tmp_path):
+        import netCDF4
+        import numpy as np
+
+        values = {"siconc-t": 2.0, "siconc_t": 30.0, "siconc": 400.0, "t": 5000.0, "2x": 7.0}
+        path = str(tmp_path / "in.nc")
+        with netCDF4.Dataset(path, "w") as ds:
+            for name, size, units in (("lat", 3, "degrees_north"), ("lon", 4, "degrees_east")):
+                ds.createDimension(name, size)
+                ds.createVariable(name, "f8", (name,))[:] = np.arange(size)
+                ds[name].units = units
+            for name, value in values.items():
+                ds.createVariable(name, "f8", ("lat", "lon"))[:] = value
+        some = ["siconc-t", "siconc_t", "2x"]
+        for text, available, expected in (
+            ("siconc-t*10", some, 20.0),
+            ("siconc-t-siconc_t", some, -28.0),
+            ("siconc-t+2x", some, 9.0),
+            ("siconc-t", ["siconc", "t"], -4600.0),
+            ("(siconc)-t", list(values), -4600.0),
+            ('"siconc-t"+siconc', list(values), 402.0),
+        ):
+            for append in (False, True):
+                out = str(tmp_path / "out.nc")
+                command = me.cdo_operator("total", me.parse(text, available).text, append=append)
+                subprocess.run(f"cdo -O -s {command} {path} {out}", shell=True, check=True, capture_output=True)
+                with netCDF4.Dataset(out) as ds:
+                    assert np.allclose(ds["total"][:], expected), (text, append)
+                    if append:
+                        # each of the file's variables is there still, by its own name
+                        assert {name: float(ds[name][0, 0]) for name in values} == values
+
+
 @pytest.mark.skipif(_node() is None, reason="node is not installed")
 class TestTheWindowReadsItTheSame:
     """OceanValGUI.expression (gui.js) is a port of parse: on the same texts it
@@ -385,3 +523,38 @@ class TestTheWindowReadsItTheSame:
             assert js["ok"], (text, js)
             assert (js["kind"], js["names"], js["text"]) == (found.kind, found.names, found.text), text
             assert js["description"] == me.describe(text), text
+
+    def test_they_agree_on_names_with_a_hyphen(self):
+        source = open(GUI_JS, encoding="utf-8").read()
+        start = source.index("  // ---- a model variable: one variable")
+        end = source.index("  // how long typing pauses")
+        block = source[start:end].replace(
+            "/*__OCEANVAL_EXPR_TABLES__*/ { functions: {}, constants: [], refused: {} }", json.dumps(me.tables())
+        )
+        rng = random.Random(11)
+        pieces = ["a", "b", "c", "-", "-", "-", "+", "*", "2", "1", " ", "(", ")", '"', "_", "2m", ":", "max", "M_E"]
+        names = ["a", "b", "c", "a-b", "b-c", "a-b-c", "a_b", "a-1", "a-2m", "2m", "a:b", "a+b", "a b", "é", "a.b-c", "M_E"]
+        asked = [(text, available or []) for text, available, *_ in READINGS + AMBIGUOUS]
+        for _ in range(3000):
+            text = "".join(rng.choice(pieces) for _ in range(rng.randint(1, 9)))
+            asked.append((text, rng.sample(names, rng.randint(1, 7))))
+        asked.append(("+".join(["a-b"] * 40), ["a-b"]))
+        script = block + (
+            f"\nprocess.stdout.write(JSON.stringify({json.dumps(asked)}.map(([text, available]) => "
+            "[expression(text, available), available.map((name) => writtenName(name, available))])));"
+        )
+        replies = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+        for (text, available), (js, written) in zip(asked, replies):
+            assert written == [me.written(name, available) for name in available], available
+            if not text.strip():
+                assert js["empty"]
+                continue
+            try:
+                found = me.parse(text, available)
+            except me.ExpressionError as error:
+                assert not js["ok"], (text, available)
+                assert js["error"]["message"].split(" Did you mean")[0] == error.message.split(" Did you mean")[0], (text, available)
+                assert (js["error"]["start"], js["error"]["end"]) == (error.start, error.end), (text, available)
+                continue
+            assert js["ok"], (text, available, js)
+            assert (js["kind"], js["names"], js["text"]) == (found.kind, found.names, found.text), (text, available)

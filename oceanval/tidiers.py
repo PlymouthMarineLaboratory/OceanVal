@@ -131,7 +131,8 @@ def md_basic(x):
     x = x.replace(" %", "%")
 
     # ensure there are spaces after commas, using regex
-    x = re.sub(r",(\w)", r", \1", x)
+    # (but not into a number, as 12,345 is)
+    x = re.sub(r",(?=\w)(?!(?<=\d,)\d{3}(?!\d))", ", ", x)
     x = x.replace("CO2", "CO<sub>2</sub>")
 
     return md_markdown(x)
@@ -177,7 +178,8 @@ def md(x, number = False, gallery = None, group = None):
         if x[-1] != ".":
             x = x + "."
     # ensure there are spaces after commas, using regex
-    x = re.sub(r",(\w)", r", \1", x)
+    # (but not into a number, as 12,345 is)
+    x = re.sub(r",(?=\w)(?!(?<=\d,)\d{3}(?!\d))", ", ", x)
 
 
     x = x.replace(" .", ".")

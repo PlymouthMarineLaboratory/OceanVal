@@ -264,9 +264,10 @@ def check_rows(rows, found, time_res_of=analysis.stream_time_res):
         if not model_variable:
             wrong(index, "model_variable", "Give the model variable holding it.")
             continue
-        problem = model_expr.problem(model_variable)
-        if problem is not None:
-            # a formula CDO's expr could not work out (see oceanval.model_expr)
+        try:
+            read = analysis.read_as(model_variable, found)
+        except model_expr.ExpressionError as problem:
+            # a formula CDO's expr could not work out, or a-b with a variable of that name too (see oceanval.model_expr)
             wrong(index, "model_variable", problem.message)
             continue
         try:
@@ -283,8 +284,10 @@ def check_rows(rows, found, time_res_of=analysis.stream_time_res):
                     "index": index,
                     "name": name,
                     "key": analysis.variable_key(name),
-                    "model_variable": model_variable,
-                    "parts": analysis.model_variable_names(model_variable),
+                    "model_variable": model_expr.kept(model_variable, read),
+                    # as read with the output's names (siconc-t in quotes), and the variables it is made of
+                    "read_as": read.text,
+                    "parts": read.names,
                     "pattern": stream["pattern"],
                     "files": list(stream["files"]),
                     "time_res": res,
@@ -422,7 +425,7 @@ def check_community_rows(rows, available):
             problems["model_variable"] = "Give the variable holding this type in the simulation."
         else:
             try:
-                parsed = model_expr.parse(variable)
+                parsed = model_expr.parse(variable, available)
             except model_expr.ExpressionError as error:
                 problems["model_variable"] = error.message
             else:
@@ -431,7 +434,7 @@ def check_community_rows(rows, available):
                     problems["model_variable"] = (
                         f"{', '.join(missing)} {'is' if len(missing) == 1 else 'are'} not in the simulation's output."
                     )
-                variable = parsed.text
+                variable = model_expr.kept(variable, parsed)
         if problems:
             row_errors[number] = problems
             continue
@@ -574,6 +577,20 @@ def _check_series_options(box, start, end, found):
     return window, box["show"]
 
 
+def _check_total(row, found):
+    """Add to found (the errors of a variable's row) that there can be no total of
+    it over the domain, if its first file already says so: the areas of the cells of
+    its grid cannot be worked out (oceanval.cell_areas)."""
+    from oceanval import cell_areas
+
+    names = analysis.model_variable_names(row["model_variable"])
+    if row.get("files") and names and cell_areas.no_total(row["files"][0], names[0]):
+        found["total"] = (
+            "There can be no total: the files do not give the areas or corners of the cells of this grid, and they "
+            "cannot be worked out. Untick the total."
+        )
+
+
 def check_climatology(form, placed, known_years, available, cwd, label="climatology", series=False, fvcom=False):
     """Check the climatology pop-out's boxes (see clean_climatology). series is
     True for the long-term series' pop-out, which also has a rolling mean and a
@@ -597,6 +614,8 @@ def check_climatology(form, placed, known_years, available, cwd, label="climatol
         window, show = 1, analysis.SHOW_ABSOLUTE
         if series and not found:
             window, show = _check_series_options(box, start, end, found)
+        if series and box.get("total") and not found and not fvcom:
+            _check_total(row, found)
         if found:
             errors[row["name"]] = found
             continue
