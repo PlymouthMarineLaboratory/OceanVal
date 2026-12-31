@@ -39,7 +39,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from oceanval import cdo_check, domain_mask, extent, grid_beside, model_expr, nemo, netcdf_lock, prompts, regions, sim_unify, surface, unfinished, z_levels
+from oceanval import cdo_check, domain_mask, extent, grid_beside, model_expr, nemo, netcdf_lock, prompts, regions, roms, sim_unify, surface, unfinished, z_levels
 from oceanval import time_res as time_resolution
 from oceanval.create_recipes import _file_pattern, _looks_like_fvcom, filter_paths, simulation_listing, simulation_paths
 from oceanval import fvcom as fvcom_mod
@@ -1552,6 +1552,7 @@ def locate_rows(rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_
         return labels[tuple(files)]
 
     problems = []
+    timed = []
     for row in rows:
         try:
             # which of the variables' names have a "-" in them, now that the output's are known
@@ -1568,6 +1569,7 @@ def locate_rows(rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_
         row.update(describe_variable(row["model_variable"], stream))
         row["fvcom"] = bool(stream.get("fvcom"))
         if not row["fvcom"]:
+            timed.append((stream["files"][0], row["parts"][0]))
             try:
                 nominal = extent.only_nominal(stream["files"][0], row["parts"][0])
                 if nominal is None:
@@ -1663,6 +1665,9 @@ def locate_rows(rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_
     cdo_check.require(cdo_checked)
     if problems:
         raise ValueError("\n".join(problems))
+    # the variable the time of ROMS output is read from
+    for time in roms.times_read(timed):
+        _say(roms.sentence(time))
 
     paths = sorted({path for row in rows for path in row["files"]})
     # the times the window's check of the dates has read, unshifted as these are, are not read again

@@ -869,6 +869,12 @@
   .review__dates-progress .identify__spinner { width: 22px; height: 22px; border-width: 3px; }
   .review__dates-progress .progress__bar { height: 6px; margin-top: 8px; }
   .review__dates-label { display: block; color: var(--ink-soft); font-size: 13.5px; font-weight: 500; line-height: 1.45; }
+  /* the grid file the coordinates are read from, or the variable ROMS output's time is, and the tick that approves it */
+  .review__grids { margin: 14px 24px 0; color: var(--ink); font-size: 13.5px; line-height: 1.45; }
+  .review__grids[hidden] { display: none; }
+  .review__grids p { margin: 6px 0 0; }
+  .review__grids code { font-size: 13px; overflow-wrap: anywhere; }
+  .review__grids .tick-label { margin-top: 12px; color: var(--ink); font-weight: 600; }
   .review__dates-note { display: flex; gap: 8px; align-items: flex-start; margin: 14px 24px 0; padding: 10px 12px; border: 1px solid var(--red-line); border-radius: 8px; background: var(--red-bg); color: var(--ink); font-size: 13.5px; font-weight: 500; line-height: 1.45; }
   .review__found { display: grid; gap: 4px; margin-top: 4px; }
   .review .review__span { color: var(--ink-soft); }
@@ -2950,6 +2956,8 @@
         </div>
       </div>
       <p class="review__dates-note" id="af-note" role="status" hidden></p>
+      <div class="review__grids" id="af-grids" role="status" hidden></div>
+      <div class="review__grids" id="af-roms" role="status" hidden></div>
       <div class="review__table"><table>
         <colgroup><col style="width:18%"><col style="width:17%"><col style="width:30%"><col style="width:112px"><col style="width:30%"></colgroup>
         <thead><tr>
@@ -3400,6 +3408,8 @@
           <div class="progress__bar" role="progressbar" aria-labelledby="review-dates-label" id="review-dates-bar"><span id="review-dates-fill" style="width:0%"></span></div>
         </div>
       </div>
+      <div class="review__grids" id="review-grids" role="status" hidden></div>
+      <div class="review__grids" id="review-roms" role="status" hidden></div>
       <p class="review__dates-note" id="review-dates-note" role="status" hidden></p>
       <div class="review__table"><table>
         <colgroup><col style="width:15%"><col style="width:104px"><col style="width:13%"><col style="width:15%"><col style="width:30%"><col style="width:112px"><col style="width:27%"></colgroup>
@@ -4303,7 +4313,7 @@
     const key = [view, state.action, state.run.status, Boolean(stopArmed), state.question ? state.question.id : null,
       Boolean(state.run.back),
       state.own.entries.point.length, state.own.entries.gridded.length, Boolean(state.units.rows),
-      state.register.saved.length, analyzeFilesReady(), scFilesReady(), analyzePage.number,
+      state.register.saved.length, analyzeFilesReady(), reviewApproved(), scFilesReady(), analyzePage.number,
       scUnits.page, outputPage.number, outputChecksPassed(),
       ...(view === "validate" || view === "report_options" ? [reportPage.index, onLastReportPage()] : [])].join("|");
     if (key === barShown) {
@@ -4348,7 +4358,7 @@
     } else if (view === "analyze_files") {
       actions.push(backTo(() => post("api/back")),
         button("Continue", "primary", async () => {
-          const reply = await post("api/analyze_files");
+          const reply = await post("api/analyze_files", approved(analyzeGrids(), analyzeRoms()));
           if (!reply.ok) toast(reply.error || "That cannot be done now.");
         }, { id: "af-continue", disabled: !analyzeFilesReady() }));
     } else if (view === "analyze_options") {
@@ -4498,7 +4508,8 @@
         // the answer to whether the matchups are right, beside its question, with Stop where there is no Back
         asked = el("span", { class: "summary__question", id: "review-question", text: "Are you happy with these file selections?" });
         if (hasBack) backTo(() => post("api/back"), backTitle);
-        actions.push(hasBack ? null : stop, button("Yes, continue", "primary", () => send(question.id, "y")));
+        actions.push(hasBack ? null : stop, button("Yes, continue", "primary", () => send(question.id, "y"),
+          { id: "review-yes", disabled: !reviewApproved() }));
       } else {
         if (hasBack) backTo(() => post("api/back"), backTitle);
         actions.push(stop);
@@ -10565,6 +10576,82 @@
     showFold(shown);
   }
 
+  // ---- the coordinates read from a grid file beside the output, which the user approves on the page that lists the
+  // files (see oceanval.extent.grids_beside), in Analyze and Validate alike ----
+  let gridsApproved = null;  // what was approved, so that another file, or other variables, are asked about afresh
+  const gridsKey = (grids) => JSON.stringify(grids.map((grid) => [grid.path, grid.signature, grid.variables]));
+  const gridsReady = (grids) => !(grids && grids.length) || gridsApproved === gridsKey(grids);
+  const approvedGrids = (grids) => (gridsReady(grids) ? grids.map((grid) => grid.path) : []);
+  const reviewGrids = () => (state.question && state.question.details && state.question.details.grids) || [];
+  const analyzeGrids = () => (state.analyze && state.analyze.check && state.analyze.check.grids) || [];
+
+  function renderGrids(box, grids) {
+    const key = grids.length ? gridsKey(grids) : "";
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.replaceChildren();
+      if (grids.length) {
+        const files = grids.length === 1 ? "this file" : "these files";
+        const tick = el("input", { type: "checkbox", class: "tick", id: `${box.id}-approve`, "data-check-needed": "" });
+        tick.addEventListener("change", () => {
+          gridsApproved = tick.checked ? key : null;
+          renderBar();
+        });
+        box.append(
+          el("strong", { class: "group__line" }, icon("warn"),
+            el("span", { text: `The coordinates are read from ${grids.length === 1 ? "a separate file" : "separate files"}` })),
+          ...grids.map((grid) => el("p", {},
+            `The output has ${grid.nominal ? "only nominal (approximate)" : "no"} longitudes and latitudes for `,
+            el("strong", { text: grid.variables.join(", ") }), ", so OceanVal reads them from ",
+            el("code", { text: grid.file, title: grid.path }), ` (${grid.lon} and ${grid.lat}).`)),
+          el("p", { text: `If that is wrong, go back and put the right grid file in the output's folder in place of ${files}.` }),
+          el("label", { class: "tick-label" }, tick,
+            `Required: tick to approve reading the coordinates from ${files}, or you cannot continue`));
+      }
+    }
+    const tick = $(`${box.id}-approve`);
+    if (tick) tick.checked = gridsReady(grids);
+    box.hidden = !grids.length;
+  }
+
+  // ---- the variable the time of ROMS output is read from, approved beside it (see oceanval.roms) ----
+  let romsApproved = null;
+  const romsKey = (times) => JSON.stringify(times.map((time) => [time.time, time.units, time.first, time.variables]));
+  const romsReady = (times) => !(times && times.length) || romsApproved === romsKey(times);
+  const reviewRoms = () => (state.question && state.question.details && state.question.details.roms) || [];
+  const analyzeRoms = () => (state.analyze && state.analyze.check && state.analyze.check.roms) || [];
+  const reviewApproved = () => gridsReady(reviewGrids()) && romsReady(reviewRoms());
+  // both, as the server is told of them
+  const approved = (grids, times) => ({ grids: approvedGrids(grids), times: romsReady(times) ? times.map((time) => time.time) : [] });
+
+  function renderRoms(box, times) {
+    const key = times.length ? romsKey(times) : "";
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.replaceChildren();
+      if (times.length) {
+        const names = [...new Set(times.map((time) => time.time).filter(Boolean))];
+        const tick = el("input", { type: "checkbox", class: "tick", id: `${box.id}-approve`, "data-check-needed": "" });
+        tick.addEventListener("change", () => {
+          romsApproved = tick.checked ? key : null;
+          renderBar();
+        });
+        box.append(
+          el("strong", { class: "group__line" }, icon("warn"), el("span", { text: "OceanVal thinks this is ROMS output" })),
+          ...times.map((time) => el("p", {}, ...(time.time === null
+            ? ["No variable that gives the time of ", el("strong", { text: time.variables.join(", ") }), " was found."]
+            : ["The time of ", el("strong", { text: time.variables.join(", ") }), " is read from ", el("code", { text: time.time }),
+              time.first ? `, whose first date is ${time.first}.` : `, which has no dates${time.units ? ` (its units are "${time.units}")` : ""}.`]))),
+          el("label", { class: "tick-label" }, tick, names.length
+            ? `Required: tick to approve reading the time from ${names.join(" and ")}, or you cannot continue`
+            : "Required: tick to go on without a time, or you cannot continue"));
+      }
+    }
+    const tick = $(`${box.id}-approve`);
+    if (tick) tick.checked = romsReady(times);
+    box.hidden = !times.length;
+  }
+
   function renderAnalyzeFiles() {
     const analysis = state.analyze;
     const shift = analysis.time_shift || { status: "checking", rows: [], choice: null };
@@ -10580,6 +10667,8 @@
     if (analyzeFiles.key !== key) buildAnalyzeFiles();
     const check = analysis.check;
     const running = !check || check.status === "running";
+    renderGrids($("af-grids"), analyzeGrids());
+    renderRoms($("af-roms"), analyzeRoms());
     $("af-progress").hidden = !running;
     if (running) {
       const progress = (check && check.progress) || { done: 0, total: 0 };
@@ -10613,7 +10702,7 @@
     const check = state.analyze.check;
     if (shift.status === "checking" || !shift.status) return false;
     if (shift.status === "asked" && !shift.choice) return false;
-    return Boolean(check) && check.status !== "running";
+    return Boolean(check) && check.status !== "running" && gridsReady(check.grids) && romsReady(check.roms);
   }
 
   async function openAnalyzeFiles(shown) {
@@ -16290,7 +16379,7 @@
   async function send(id, text) {
     document.querySelectorAll("#ask-answer input, #ask-answer button, #actions button")
       .forEach((control) => { control.disabled = true; });
-    const reply = await post("api/answer", { id, answer: text });
+    const reply = await post("api/answer", { id, answer: text, ...approved(reviewGrids(), reviewRoms()) });
     if (!reply.ok) toast("That question has been answered already.");
   }
 
@@ -16457,6 +16546,8 @@
       };
       return [main, fold];
     })));
+    renderGrids($("review-grids"), details.grids || []);
+    renderRoms($("review-roms"), details.roms || []);
     renderReviewFilters(question);
     renderReviewDates();
     $("review").hidden = false;

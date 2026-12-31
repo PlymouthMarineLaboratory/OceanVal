@@ -61,6 +61,18 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
     the variable's point (`point_of`: t, u, v, f): a velocity is never given the middles.
   - *Several that differ* (more than a tenth of a cell in over 1% of cells): `Ambiguous`, naming them, as `extent.NoPlaces`. The viewer draws the
     likeliest; a matchup at the wrong places looks right, so it is refused.
+  - *The user approves it* (the user's rule, 2026-12-31): the file-check pages of Analyze and Validate name each grid file used
+    (`extent.grids_beside`) and need a tick before Continue (`renderGrids` in `oceanval_app.html`); the server refuses without it
+    (`grid_beside.not_approved`). Analyze's list is the `"grids"` event of `model_check` (first, so it does not wait for the dates), Validate's is
+    in the question's details, and `matchup` prints it just before asking. The check is made again after Back if it found a grid file or a
+    file's folder has changed (`_grids_may_differ`). Compare simulations and the monitor do not ask yet.
+- **ROMS output** (`oceanval/roms.py`, the user's rule, 2026-12-31): told apart by its dimensions (`xi_rho`, `eta_rho`) or its header (`type`,
+  `source`, `model` naming ROMS or CROCO). The variable its time is read from, as `viewer_times.file_times` reads it, and its first date are
+  shown and approved exactly as a grid file is (`renderRoms`, `"roms"` in the same event and question details, `roms.not_approved`), and
+  said by `matchup()` and `analyze()`.
+- **nctoolkit's `match_points` gives dates only if the time's name starts with "time"**, so `ocean_time` came back without year, month and day,
+  and each observation was paired with the mean of every day matched. `matchall._with_dates` works them out from the time column, and raises if it
+  cannot: never let matched values go on without the dates the observations are matched by. A cached matchup without them is made again.
   - *Nominal axes and no grid file*: `matchup` refuses (its answer is a comparison of places, silently wrong); Analyze warns, as its
     means and maps of the model alone need them only roughly, and gives no stations.
   - *Positions missing over land* are carried on from the nearest cells (`filled`): CDO 2.4.1 regrids wrongly from a grid with some missing.

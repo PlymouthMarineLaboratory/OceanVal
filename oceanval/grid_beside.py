@@ -344,10 +344,20 @@ def sentence(found, variable, nominal=False):
     )
 
 
-def tell(found, variable, nominal=False):
-    """Say which grid file is used, once for each file and variable. Returns what was said, or None."""
+# what is said when a page's Continue is asked for before the grid file it names is approved
+NOT_APPROVED = "Approve the file the coordinates are read from first."
+
+
+def not_approved(grids, approved):
+    """Whether any of grids (see extent.grids_beside) is not among approved, the paths of the files the user approved."""
+    paths = {path for path in approved if isinstance(path, str)} if isinstance(approved, (list, tuple)) else set()
+    return any(grid.get("path") not in paths for grid in grids or [])
+
+
+def tell(found, variable, nominal=False, again=False):
+    """Say which grid file is used, once for each file and variable, or again if it is to be. Returns what was said, or None."""
     key = (found.path, found.lon, str(variable))
-    if key in _said:
+    if key in _said and not again:
         return None
     _said.add(key)
     text = sentence(found, variable, nominal)

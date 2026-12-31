@@ -679,6 +679,34 @@ def grid_beside_of(path, name=None):
         return None
 
 
+def grids_beside(rows, folder=None):
+    """The grid files that the places of the cells are read from, as the user is told of them and approves them: for
+    rows of (a model file, the name of a variable in it), a list of {"path", "file" (path as shown: from folder, if it
+    is in it), "lon", "lat", "nominal" (the output has only nominal ones of its own), "variables", "signature"}, one for
+    each file. A row whose file has its own places, or has none to use, adds nothing."""
+    found = {}
+    for path, name in rows:
+        try:
+            beside = grid_beside_of(path, name)
+            nominal = beside is not None and only_nominal_own(path, name)
+        except Exception:  # noqa: BLE001 - a file that cannot be read is said when it is used
+            continue
+        if beside is None:
+            continue
+        shown = beside.path
+        if folder is not None:
+            inside = os.path.relpath(os.path.realpath(beside.path), os.path.realpath(folder))
+            shown = beside.path if inside.startswith(os.pardir) else inside
+        grid = found.setdefault(
+            (beside.path, beside.lon, beside.lat, nominal),
+            {"path": beside.path, "file": shown, "lon": beside.lon, "lat": beside.lat, "nominal": nominal,
+             "variables": [], "signature": beside.signature},
+        )
+        if name not in grid["variables"]:
+            grid["variables"].append(name)
+    return list(found.values())
+
+
 # grid_signature of a file that does not say where its cells are, and has no grid file beside it
 NO_PLACES = "no places"
 

@@ -29,6 +29,7 @@ forms and their checks are in oceanval.analysis_forms.
 """
 
 import atexit
+import contextlib
 import os
 import shutil
 import tempfile
@@ -41,11 +42,14 @@ from oceanval import (
     analysis,
     analysis_examples,
     analysis_forms,
+    grid_beside,
     missing_probe,
     model_types,
     model_check,
+    model_expr,
     nemo,
     recipes_gui,
+    roms,
     sim_compare_forms,
     time_stamps,
 )
@@ -172,6 +176,7 @@ class AnalyzeSteps:
         # the check of the dates of the files, and the shift it was made with
         self.analyze_check = None
         self._analyze_check_shift = None
+        self._analyze_check_folders = {}
         # the folder the check's times are kept in for a run (see _analyze_keep_times)
         self.analyze_times_dir = None
         # each pop-out's boxes as last confirmed, and what they chose
@@ -408,11 +413,27 @@ class AnalyzeSteps:
             self.analyze_placed = placed
             self.analyze_refilled = False
             self.view = "analyze_files"
-            if changed or self.analyze_shift is None or self.analyze_check is None:
+            if changed or self.analyze_shift is None or self.analyze_check is None or self._grids_may_differ():
                 self._drop_analyze_check()
                 self._check_time_stamps()
             self._notify()
         return 200, {"ok": True}
+
+    def _grid_folders(self):
+        """When the folders of the variables' first files were last changed,
+        as by a grid file put in one. Called with the lock held."""
+        folders = {os.path.dirname(row["files"][0]) for row in self.analyze_placed or [] if row["files"]}
+        found = {}
+        for folder in folders:
+            with contextlib.suppress(OSError):
+                found[folder] = os.stat(folder).st_mtime_ns
+        return found
+
+    def _grids_may_differ(self):
+        """Whether the grid files the check found may not be those there now:
+        the user is told to go back and change one that is wrong. Called with
+        the lock held."""
+        return bool(self.analyze_check.grids) or self._grid_folders() != self._analyze_check_folders
 
     def _community_section(self, community):
         """The variables page's community composition section as sent, cleaned and
@@ -551,7 +572,14 @@ class AnalyzeSteps:
             "time_shift": shift or 0,
             "rows": rows,
             "files": files,
+            # to tell the user of a grid file their places are read from
+            "grids_of": [
+                [row["files"][0], name]
+                for row in self.analyze_placed if row["files"]
+                for name in model_expr.names(row.get("read_as") or row["model_variable"])[:1]
+            ],
         }
+        self._analyze_check_folders = self._grid_folders()
         self.analyze_check = model_check.ModelCheck(CHECK_ID, request, self._notify)
         self._analyze_check_shift = shift
         threading.Thread(target=self.analyze_check.start, name="oceanval-analyze-check", daemon=True).start()
@@ -617,8 +645,10 @@ class AnalyzeSteps:
 
         return time_res_of
 
-    def analyze_files(self):
-        """The files step's Continue."""
+    def analyze_files(self, grids=None, times=None):
+        """The files step's Continue. grids is the paths of the grid files
+        the user has approved reading the places of the cells from, and times
+        the names of the variables they have approved as ROMS output's time."""
         with self._lock:
             if self.view != "analyze_files":
                 return 409, {"ok": False, "error": "This step is over."}
@@ -630,6 +660,10 @@ class AnalyzeSteps:
             check = self.analyze_check
             if check is not None and check.status == "running":
                 return 409, {"ok": False, "error": "The dates of the files are still being read."}
+            if check is not None and grid_beside.not_approved(check.grids, grids):
+                return 409, {"ok": False, "error": grid_beside.NOT_APPROVED}
+            if check is not None and roms.not_approved(check.roms, times):
+                return 409, {"ok": False, "error": roms.NOT_APPROVED}
             self._enter_analyze_options()
             self._notify()
         return 200, {"ok": True}

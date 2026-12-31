@@ -371,7 +371,8 @@ def check(request, emit):
         {"sim_dir", "years": [start, end], "fvcom", "time_shift",
          "rows": [{"variable", "pattern", "time_res",
                    "groups": [{"years", "sources", "gridded"}]}],
-         "files": {pattern: [absolute paths]}, "out_dir"}
+         "files": {pattern: [absolute paths]}, "out_dir",
+         "grids_of": [[absolute path, name in it]]}
 
     where a row's groups are its datasets grouped by the years they are
     matched up for (see year_groups), and time_shift the days matchup shifts
@@ -379,6 +380,11 @@ def check(request, emit):
     dates are said as shifted, as they are matched up, while the times saved
     are as read, as matchup shifts them itself. The events, as dicts with
     "event", are:
+        "grids"     {"grids"}, first, if grids_of is given (Analyze's: Validate's
+                     question has its own): the grid files the places of the
+                     cells are read from (see extent.grids_beside), with
+                     "roms", what the time of ROMS output is read from (see
+                     roms.times_read)
         "progress"  {"done", "total"}, as the times of the files are read
         "indexed"   {"index"}, where they are saved (see load_times_index)
         "files"     {"variable", "total", "time_res" (the row's, or its files'
@@ -415,6 +421,15 @@ def check(request, emit):
             said[0] = done
             emit({"event": "progress", "done": done, "total": total})
 
+    if request.get("grids_of") and not fvcom:
+        from oceanval import extent, grid_beside, roms
+
+        grid_beside.simulation(sim_dir)
+        emit({
+            "event": "grids",
+            "grids": extent.grids_beside(request["grids_of"], sim_dir),
+            "roms": roms.times_read(request["grids_of"]),
+        })
     progress(0)
     index_times(listed, fvcom=fvcom, times=times, progress=progress)
     progress(total)
@@ -509,6 +524,10 @@ class ModelCheck:
         self.status = "running"
         self.progress = {"done": 0, "total": 0}
         self.index = None
+        # the grid files the places of the cells are read from (see check)
+        self.grids = []
+        # and what the time of ROMS output is read from
+        self.roms = []
         self.error = None
         self.process = None
         self._lock = threading.Lock()
@@ -593,6 +612,9 @@ class ModelCheck:
                 return
             if kind == "progress":
                 self.progress = {"done": int(event["done"]), "total": int(event["total"])}
+            elif kind == "grids":
+                self.grids = list(event["grids"])
+                self.roms = list(event["roms"])
             elif kind == "indexed":
                 self.index = event["index"]
             elif kind == "files" and event["variable"] in self.rows:
@@ -688,5 +710,7 @@ class ModelCheck:
                 "status": self.status,
                 "progress": dict(self.progress),
                 "error": self.error,
+                "grids": [dict(grid) for grid in self.grids],
+                "roms": [dict(time) for time in self.roms],
                 "rows": rows,
             }

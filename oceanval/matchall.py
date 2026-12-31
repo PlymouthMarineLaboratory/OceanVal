@@ -64,6 +64,7 @@ from oceanval import model_check
 from oceanval import model_expr
 from oceanval import nemo
 from oceanval import prompts
+from oceanval import roms
 from oceanval import selection
 from oceanval import server_trouble
 from oceanval import time_res
@@ -730,13 +731,14 @@ def _times_span(frame):
 def _find_grids(rows, files, fvcom):
     """Find where the cells of each variable of rows (the mapping's: variable,
     model_variable and pattern) are, from the first of its files (files, by pattern), and keep it
-    in session_info["grids"], as extent.grid_signature gives it, for the matchups to be made and kept by. A grid
-    file beside the output that is used is said, there and with the messages at the end (oceanval.grid_beside)."""
+    in session_info["grids"], as extent.grid_signature gives it, for the matchups to be made and kept by. Returns
+    what is said of each grid file beside the output that is used (oceanval.grid_beside): here, and with the messages at the end."""
     session_info["grids"] = {}
     # the file looked at and the variable's name in it, to tell if a matchup of before had its cells elsewhere (extent.moved)
     session_info["grid_files"] = {}
+    said = []
     if fvcom:
-        return
+        return said
     for row in rows.dropna(subset=["model_variable", "pattern"]).itertuples():
         paths = files.get(row.pattern) or []
         if not paths:
@@ -744,12 +746,14 @@ def _find_grids(rows, files, fvcom):
         name = model_expr.names(row.model_variable)[0]
         session_info["grid_files"][row.variable] = (paths[0], name)
         try:
-            session_info["grids"][row.variable] = extent.grid_signature(paths[0], name)
             beside = extent.grid_beside_of(paths[0], name)
+            if beside is not None:
+                # just before the question that approves it, though it may have been said already
+                said.append(grid_beside.tell(beside, name, extent.only_nominal_own(paths[0], name), again=True))
+            session_info["grids"][row.variable] = extent.grid_signature(paths[0], name)
         except Exception:  # noqa: BLE001 - a file that cannot be read is said when it is matched up
             continue
-        if beside is not None:
-            end_message(grid_beside.sentence(beside, name, extent.only_nominal_own(paths[0], name)), warn=False)
+    return said
 
 
 def _matchups_news(items, titles, builder):
@@ -1427,6 +1431,34 @@ def _stratification_matchup(matched, rows, places, out, source, model_variable, 
     return written
 
 
+DATE_COLUMNS = ("year", "month", "day")
+
+
+def _lacks_dates(found, places):
+    """Whether values matched at places (data frames) lost the dates the places are matched by."""
+    return any(x in places.columns and x not in found.columns for x in DATE_COLUMNS)
+
+
+def _with_dates(found, places):
+    """found, what match_points gave for places, with the year, month and day of
+    each value. nctoolkit gives them only if the name of the model's time starts with
+    "time": ROMS calls it ocean_time, and without its dates each observation was
+    paired with the mean of every day matched. Raises ValueError if they cannot be told."""
+    if len(found) == 0 or not _lacks_dates(found, places):
+        return found
+    times = [
+        x for x in found.columns
+        if x not in ("lon", "lat", "depth") and all(hasattr(found[x].iloc[0], each) for each in DATE_COLUMNS)
+    ]
+    if len(times) == 1:
+        return found.assign(**{x: [getattr(when, x) for when in found[times[0]]] for x in DATE_COLUMNS})
+    asked = places.loc[:, [x for x in DATE_COLUMNS if x in places.columns]].drop_duplicates()
+    if len(asked) == 1:
+        # one date was matched, so every value is of it
+        return found.assign(**{x: asked[x].iloc[0] for x in asked.columns})
+    raise ValueError("the dates of the model's values cannot be read, so they cannot be paired with the observations' dates")
+
+
 def mm_match(
     ff, model_variable, df, df_times, ds_depths, variable, df_all, layer=None, surface_fast=False, small_cache=False,
     salinity_variable=None, cache_tag=None,
@@ -1480,11 +1512,13 @@ def mm_match(
                 .query("path == @ff & layer == @layer & variable == @variable & model_variable == @cached_as")
                 .output
             )
-            # read this pickle file in
-            with open(ff_read.values[0], "rb") as f:
-                df_ff = pickle.load(f)
-                df_all.append(df_ff)
-                return None
+            for kept in ff_read.values:
+                with open(kept, "rb") as f:
+                    df_ff = pickle.load(f)
+                # one kept before the dates of ROMS output were read has none: it is made again
+                if not _lacks_dates(df_ff, df):
+                    df_all.append(df_ff)
+                    return None
         except:
             pass
 
@@ -1626,7 +1660,7 @@ def mm_match(
 
             if len(df_locs) > 0:
                 if df_ff is not None:
-                    df_ff = df_ff.dropna().reset_index(drop=True)
+                    df_ff = _with_dates(df_ff.dropna().reset_index(drop=True), df_locs)
 
                 if df_ff is not None:
                     valid_vars = ["lon", "lat", "year", "month", "day", "depth"]
@@ -3120,6 +3154,20 @@ def matchup(
             "rows": time_res_rows,
         }
 
+    # the grid files the cells' places are read from, which the answer approves
+    chosen_rows = all_df.loc[all_df.variable.isin(var_chosen)]
+    read_from = [
+        (files[row.pattern][0], model_expr.names(row.model_variable)[0])
+        for row in chosen_rows.dropna(subset=["model_variable", "pattern"]).itertuples()
+        if files.get(row.pattern)
+    ]
+    grid_sentences = _find_grids(chosen_rows, files, fvcom)
+    details["grids"] = [] if fvcom else extent.grids_beside(read_from, sim_dir)
+    # and the variable the time of ROMS output is read from
+    details["roms"] = [] if fvcom else roms.times_read(read_from)
+    for time_read in details["roms"]:
+        print(roms.sentence(time_read))
+
     question = "Are you happy with these matchups? (y/n) "
     if ask:
         x = prompts.ask(question, ("y", "n"), details=details)
@@ -3220,7 +3268,8 @@ def matchup(
     selection.forget_last_run(session_info["out_dir"] + "oceanval_matchups")
     told = _Told(builder)
     prompts.tell(_matchups_news(items, session_info["short_title"], builder))
-    _find_grids(all_df.loc[all_df.variable.isin(var_chosen)], files, fvcom)
+    for sentence in grid_sentences + [roms.sentence(each) for each in details["roms"]]:
+        end_message(sentence, warn=False)
 
     out = session_info["out_dir"] + "/oceanval_matchups/mapping.csv"
     # check directory exists for out

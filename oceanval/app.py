@@ -64,7 +64,7 @@ import traceback
 import urllib.parse
 
 import oceanval
-from oceanval import domain_mask, model_expr, model_types, leftovers, live, netcdf_lock, prompts, recipes_gui, regions
+from oceanval import domain_mask, grid_beside, model_expr, model_types, leftovers, live, netcdf_lock, prompts, recipes_gui, regions, roms
 from oceanval.app_child import ANSWER_MARKER, PROGRESS_MARKER, QUESTION_MARKER
 from oceanval.analysis_app import SIMCOMPARE, AnalyzeSteps
 from oceanval.monitor_app import MONITOR, MonitorSteps
@@ -6471,6 +6471,18 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
                 if number != self._reset_count:
                     raise EOFError("The window was restarted before the question was answered")
 
+    def approval_waiting(self, number, text, grids=None, times=None):
+        """What is still to be approved if text says yes to the matchups question numbered number, or None: a grid file the
+        cells' places are read from (its details' "grids") that is not among grids, the paths of those the user approved, or
+        a variable ROMS output's time is read from (its "roms") that is not among times, the names they approved."""
+        with self._lock:
+            question = self.question
+        if question is None or question.id != number or not question.matchups or str(text).strip().lower() != "y":
+            return None
+        if grid_beside.not_approved(question.details.get("grids"), grids):
+            return grid_beside.NOT_APPROVED
+        return roms.NOT_APPROVED if roms.not_approved(question.details.get("roms"), times) else None
+
     def answer(self, number, text):
         """Answer the question numbered number, if it is still being asked.
         No to whether the matchups are right stops the run instead, as
@@ -6934,8 +6946,15 @@ class _Handler(recipes_gui._Handler):
         if path == "/api/analyze_variables":
             self._reply_json(*app.analyze_variables(payload.get("rows"), payload.get("community")))
             return
+        if path == "/api/answer":
+            waiting = app.approval_waiting(
+                payload.get("id"), payload.get("answer", ""), payload.get("grids"), payload.get("times")
+            )
+            if waiting is not None:
+                self._reply_json(409, {"ok": False, "error": waiting})
+                return
         if path == "/api/analyze_files":
-            self._reply_json(*app.analyze_files())
+            self._reply_json(*app.analyze_files(payload.get("grids"), payload.get("times")))
             return
         if path == "/api/monitor_variables":
             self._reply_json(*app.monitor_variables(payload.get("rows")))
