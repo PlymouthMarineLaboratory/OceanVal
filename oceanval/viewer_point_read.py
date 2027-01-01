@@ -38,7 +38,8 @@ deep the levels are, FVCOM's zeta at the nodes of the cell, ROMS's at the cell o
 those round it, or the thickness of NEMO's top cell); a file that has none is answered without. Each of
 the files is {"file": its
 number, "path", "start", "stop": the times wanted (stop None: all of them, and
-the answer then has the file's time axis), "levels": the depths wanted}.
+the answer then has the file's time axis), "levels": the depths wanted}, and, where
+the cell is not at the same place in each of them, "axes", its own.
 """
 
 import base64
@@ -216,6 +217,11 @@ def run_of(places):
 def _packed(values):
     """An array as JSON holds it, unpacked by viewer_point."""
     return [values.dtype.str, base64.b64encode(np.ascontiguousarray(values).tobytes()).decode("ascii")]
+
+
+def _spec_of(file, spec):
+    """The spec a file of a request is read by: with its own axes, if it has any."""
+    return dict(spec, axes=file["axes"]) if "axes" in file else spec
 
 
 class Cell:
@@ -396,7 +402,7 @@ def read_piece(file, spec, start=None, stop=None):
     """The answer for the times start to stop of a file (by default those wanted of it), with an "error" if it could
     not be read. Never raises."""
     try:
-        with Cell(file["path"], spec) as cell:
+        with Cell(file["path"], _spec_of(file, spec)) as cell:
             if start is None:
                 start, stop = file["start"], cell.rows if file["stop"] is None else file["stop"]
             return _answer(cell, file, start, stop)
@@ -440,7 +446,7 @@ def read_files(files, spec, workers=1):
         known -= _rows_of(file, 0)
         unknown -= file["stop"] is None
         try:
-            with Cell(file["path"], spec) as cell:
+            with Cell(file["path"], _spec_of(file, spec)) as cell:
                 start = file["start"]
                 stop = cell.rows if file["stop"] is None else min(file["stop"], cell.rows)
                 block = rows = cell.rows_a_block()

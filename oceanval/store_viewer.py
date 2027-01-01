@@ -136,16 +136,6 @@ class Time(NamedTuple):
     at: list
 
 
-class Drawn(NamedTuple):
-    """What viewer_point_plots.draw asks of a cell's data, for a cell that is in several file types."""
-
-    about: dict
-    reach: tuple
-
-    def span(self):
-        return self.reach
-
-
 class StoredGrid:
     """A gridded dataset of the store, open. row is that of app.BUILTIN_DATASETS, held the store's pieces, and period the
     decade wanted of a dataset that has several (None: the last held). Raises ValueError, in words for the user, if there is
@@ -439,7 +429,7 @@ class StoredGrid:
         return None if self.undated is None else dict(self.undated, values=None)
 
     def plot(self, kind, step, level, cells, page):
-        """How far a plot of a place has got: (its viewer_point.State, over every part that has the place, a Drawn, whether
+        """How far a plot of a place has got: (its viewer_point.State, over every part that has the place, a viewer_point.Drawn, whether
         that is all there will be, what went wrong)."""
         plot = viewer_point.PLOTS[kind]
         level = int(level)
@@ -469,7 +459,7 @@ class StoredGrid:
         above = [span[2] for span in spans if span[2] is not None]
         reach = (min(s[0] for s in spans), max(s[1] for s in spans), min(above) if above else None) if spans else None
         state = self._joined(kind, there, states, viewer_point.Want(kind, (0, 0), level))
-        return state, Drawn(dict(self.about, name=self.variable), reach), complete, problem
+        return state, viewer_point.Drawn(dict(self.about, name=self.variable), reach), complete, problem
 
     def _joined(self, kind, there, states, want):
         """The States of the parts as one, of every time of the dataset. A time that does not cover the place, or a depth
@@ -629,7 +619,8 @@ class StoreSteps:
 
         name, recipe, *_ = [*str(key).split("/"), "", ""]
         with self._lock:
-            settings, there = dict(self.settings), self.view == VIEWS[kind]
+            # (a panel of the simulation viewer can have a gridded one: see oceanval.viewer_store)
+            settings, there = dict(self.settings), self.view == VIEWS[kind] or (kind == "gridded" and self.view == "viewer")
         row = next((
             row for row in app.BUILTIN_DATASETS
             if (row["name"], row["recipe"]) == (name, recipe) and row["point"] == (kind == "point") and store_expand.kept(recipe)
@@ -639,6 +630,13 @@ class StoreSteps:
         held, root, _ = store_view.store_of(settings)
         return row, held, root
 
+    def _store_grid(self, key):
+        """The StoredGrid of a key, opened."""
+        row, held, root = self._store_row("gridded", key)
+        period = next(iter(str(key).split("/")[2:]), "").split("-")
+        period = tuple(int(year) for year in period) if len(period) == 2 and all(year.isdigit() for year in period) else None
+        return StoredGrid(row, held, root, period)
+
     def _stored_grid(self, key, again=False):
         """The StoredGrid of this key, opened if it is not; or, if again, if what the store holds of it is not what it was."""
         with self._store_opening:
@@ -647,10 +645,7 @@ class StoreSteps:
                 if found is not None and not again:
                     self._stores_open.move_to_end(key)
                     return found
-            row, held, root = self._store_row("gridded", key)
-            period = next(iter(str(key).split("/")[2:]), "").split("-")
-            period = tuple(int(year) for year in period) if len(period) == 2 and all(year.isdigit() for year in period) else None
-            made = StoredGrid(row, held, root, period)
+            made = self._store_grid(key)
             gone = []
             with self._lock:
                 left = self.view != VIEWS["gridded"]

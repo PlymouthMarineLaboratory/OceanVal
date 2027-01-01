@@ -16,7 +16,9 @@ through these states (ViewerSlot.view):
                         background, in a process of their own
 
 Panel 1 is there from the start; "add" and "remove" (not 1) add and remove the
-others. The landing page's tile asks first what to view (App.view "viewer_menu"):
+others. Each asks first what it is to show (ViewerSlot.source): netCDF
+files, by its setup box, or a gridded dataset of the observational
+datastore (see oceanval.viewer_store), which is named by its key and only read. The landing page's tile asks first what to view (App.view "viewer_menu"):
 netCDF files, which is this, or an existing validation (oceanval.matchup_viewer).
 Back goes from the viewer to that question, stopping every reading
 and keeping each panel's form, for the viewer to start from as it was left.
@@ -43,9 +45,11 @@ import threading
 import time
 import traceback
 
-from oceanval import user_cache, viewer_catalogue, viewer_cells, viewer_linked, viewer_point
+from oceanval import user_cache, viewer_catalogue, viewer_cells, viewer_linked, viewer_point, viewer_units
 from oceanval.viewer_linked_point import LinkedPointSteps
 
+# what a panel can show (ViewerSlot.source): a simulation, or a dataset of the observational datastore
+NETCDF, STORE = "netcdf", "store"
 # the action of these steps, which the netCDF files tile of the page before them chooses
 VIEWER = "viewer"
 # the least time, in seconds, between telling the page how many files' times have been read
@@ -250,8 +254,13 @@ class ViewerSlot:
     given, and what is read of its files. The App keeps the panels by their
     numbers (see ViewerSteps._init_viewer)."""
 
-    def __init__(self, number, form=None):
+    def __init__(self, number, form=None, source=None, dataset=None):
         self.number = number
+        # what it shows, NETCDF or STORE, once the user has said (None: not yet)
+        self.source = source
+        # the dataset shown, by its key (see store_viewer.StoredGrid), and what the panel is called then
+        self.dataset = dataset
+        self.title = ""
         # "setup" until the simulation is read (and while it is set up again),
         # then "viewer_scanning", then "viewer"
         self.view = "setup"
@@ -288,11 +297,16 @@ class ViewerSlot:
         self.scanned = None
         # what is kept for the clicks on the panel's map (see oceanval.viewer_point)
         self.points = viewer_point.Points()
+        # what the user said of the units its variables are shown in
+        self.units = viewer_units.PanelUnits()
 
     def state(self):
         return {
             "id": self.number,
             "view": self.view,
+            "source": self.source,
+            "dataset": self.dataset,
+            "title": self.title,
             "form": self.form,
             "error": self.error,
             "scan": dict(self.scan) if self.scan else None,
@@ -301,6 +315,7 @@ class ViewerSlot:
             "times_number": self.times_number,
             "missing_source": self.missing_source,
             "missing_looking": self.missing_looking(),
+            "units_number": self.units.number,
         }
 
     def missing_looking(self):
@@ -328,7 +343,8 @@ class ViewerSteps(LinkedPointSteps):
     def _init_viewer(self):
         # the panels, {number: ViewerSlot}: panel 1 is always there, and no more than VIEWERS_MOST
         self.viewers = {}
-        # the forms of the panels Back left, by number, for the viewer to start from as it was left
+        # the forms of the panels Back left, by number, for the viewer to start from as it was left: each with the panel's
+        # "source" and "dataset"
         self.viewer_kept = {}
         # one panel's times are read at a time: each reading starts processes of its own
         self._viewer_turn = threading.Lock()
@@ -349,7 +365,11 @@ class ViewerSteps(LinkedPointSteps):
         it was left (not its reading, which is done again). Called with the
         lock held."""
         numbers = sorted({1, *self.viewer_kept})[:VIEWERS_MOST]
-        self.viewers = {number: ViewerSlot(number, self.viewer_kept.get(number)) for number in numbers}
+        self.viewers = {}
+        for number in numbers:
+            kept = dict(self.viewer_kept.get(number) or {})
+            source, dataset = kept.pop("source", None), kept.pop("dataset", None)
+            self.viewers[number] = ViewerSlot(number, kept or None, source, dataset)
         self.viewer_kept = {}
 
     def _viewer_slot_of(self, value):
@@ -408,15 +428,15 @@ class ViewerSteps(LinkedPointSteps):
 
     def viewer_remove(self, value):
         """Remove a panel, letting go of its simulation. Panel 1 is not
-        removed: with a simulation it is emptied, as a fresh viewer starts
-        (its box asks for a directory again). The steps' reply is whether it
-        was removed or emptied."""
+        removed: with a simulation or a dataset it is emptied, as a fresh
+        viewer starts (it asks what it is to show again). The steps' reply is
+        whether it was removed or emptied."""
         number = _panel_number(value)
         with self._lock:
             if number is None or number not in self.viewers or self.view != "viewer":
                 return False
             if number == 1:
-                if self.viewers[1].view == "setup":
+                if self.viewers[1].view == "setup" and self.viewers[1].source != STORE:
                     return False
                 old = self._viewer_drop(self.viewers[1])
                 self.viewers[1] = ViewerSlot(1)
@@ -427,6 +447,84 @@ class ViewerSteps(LinkedPointSteps):
         if old is not None:
             old.close()
         return True
+
+    # ---- a dataset of the observational datastore in a panel (see oceanval.viewer_store) ----
+
+    def viewer_source(self, value, source):
+        """What a panel is to show (NETCDF or STORE), or None to be asked again. Not of one that has a simulation. The steps'
+        reply is whether it was done."""
+        with self._lock:
+            slot = self._viewer_slot_of(value)
+            if (
+                slot is None or self.view != "viewer" or source not in (None, NETCDF, STORE)
+                or (slot.source == NETCDF and slot.view != "setup")
+            ):
+                return False
+            old = self._viewer_drop(slot)
+            slot.source, slot.view, slot.error, slot.dataset, slot.title = source, "setup", None, None, ""
+            self._notify()
+        if old is not None:
+            old.close()
+        return True
+
+    def viewer_store_open(self, value, key):
+        """Show a gridded dataset of the store in a panel, by its key: what the store holds of it is read afresh, in a thread,
+        as it can have more than it had. The steps' reply is whether there is such a panel."""
+        key = str(key or "")
+        with self._lock:
+            slot = self._viewer_slot_of(value)
+            if slot is None or slot.source != STORE or self.view != "viewer":
+                return False
+            old = self._viewer_drop(slot)
+            if str(slot.dataset or "").split("/")[:2] != key.split("/")[:2]:
+                slot.units = viewer_units.PanelUnits()
+            slot.dataset, slot.error, slot.view = key, None, "viewer_scanning"
+            number = slot.reading
+            self._notify()
+        if old is not None:
+            old.close()
+        threading.Thread(target=self._viewer_store_read, args=(slot, number, key), name="oceanval-viewer-store", daemon=True).start()
+        return True
+
+    def _viewer_store_read(self, slot, number, key):
+        """Open the dataset for a panel."""
+        from oceanval import viewer_store
+
+        found = error = None
+        title = ""
+        try:
+            title = viewer_store.title_of(self._store_row("gridded", key)[0])
+            grid = self._store_grid(key)
+            found = viewer_store.PanelCatalogue(grid)
+            title = viewer_store.title_of(grid.row, grid)
+        except ValueError as problem:
+            # (nothing of it is held)
+            error = str(problem)
+        except Exception as problem:  # noqa: BLE001 - told to the page
+            traceback.print_exc()
+            error = f"The observations could not be read: {problem}"
+        with self._lock:
+            wanted = self._viewer_current(slot, number)
+            if wanted:
+                slot.title, slot.error = title, error
+                slot.catalogue = found
+                slot.view = "setup" if found is None else "viewer"
+                if found is not None:
+                    slot.dataset = grid.key
+                    slot.catalogue_number += 1
+                self._notify()
+        if not wanted and found is not None:
+            found.close()
+
+    def _viewer_store_drop(self):
+        """Let go of the files of every dataset of the store: called with the lock held; returns the catalogues, which the
+        caller closes."""
+        dropped = []
+        for slot in self.viewers.values():
+            if slot.source == STORE:
+                dropped.append(self._viewer_drop(slot))
+                slot.view = "setup"
+        return [catalogue for catalogue in dropped if catalogue is not None]
 
     # ---- the setup box of a panel ----
 
@@ -448,6 +546,7 @@ class ViewerSteps(LinkedPointSteps):
             slot = self._viewer_slot_of(form.get("viewer"))
             if slot is None:
                 return 409, {"ok": False, "error": "That panel is not there."}
+            slot.source, slot.dataset, slot.title = NETCDF, None, ""
             previous_key, previous_text = slot.missing_key, slot.form.get("missing", "")
             slot.form = self._viewer_form(form)
             arguments, errors = check_setup(slot.form, self.cwd, find=self._found_files)
@@ -464,6 +563,7 @@ class ViewerSteps(LinkedPointSteps):
                 # with no simulation yet, whose form Back kept (typed in its Map options), starts with its own
                 typed = slot.form.get("missing", "") if previous_key is None else ""
                 slot.missing_key = key
+                slot.units = viewer_units.PanelUnits()
                 if typed:
                     self._set_missing(slot, typed, "user")
                 else:
@@ -642,7 +742,7 @@ class ViewerSteps(LinkedPointSteps):
             # the missing value only if the user typed it (in Map options): one OceanVal found is looked for again,
             # and the setup box the page sends has no missing value boxes, so what it holds is the panel's
             kept["missing"] = slot.form.get("missing", "") if slot.missing_source == "user" else ""
-            self.viewer_kept[number] = kept
+            self.viewer_kept[number] = dict(kept, source=slot.source, dataset=slot.dataset)
         old = self._viewer_drop_all()
         self.viewers = {}
         self.view = "viewer_menu"
@@ -757,13 +857,16 @@ class ViewerSteps(LinkedPointSteps):
     def viewer_plot(self, slot, found, query):
         """The map the page asks for: {"ok", "item" (a Bokeh json_item),
         "notes", "clim" (the colour scale's limits), "when", "file", "drawn" (its number, for a click on it: see
-        viewer_point)}."""
+        viewer_point), "units_said" (what its values are in: see viewer_units.Conversion.reply)}."""
         stream = query.get("stream", "0")
         step, level = int(query.get("step") or 0), int(query.get("level") or 0)
         names = parse_names(query.get("vars"))
         about = found.combined(stream, names)
+        convert = slot.units.alone(about, viewer_linked._title(slot))
         data, when = found.field(stream, names, step, level, slot.missing)
-        reply = self._viewer_map(slot, found, stream, step, about, data, when, query)
+        reply = self._viewer_map(slot, found, stream, step, about, convert.apply(data), when, query)
+        reply["units_said"] = convert.reply(about)
+        reply["said"] = found.notes(step, level)
         if not query.get("cmap"):
             from oceanval import viewer_plots
 
@@ -863,15 +966,16 @@ class ViewerSteps(LinkedPointSteps):
         look = data.look(want)
         if look is None:
             return nothing
+        convert = slot.units.alone(about, viewer_linked._title(slot))
         pending = data.pending()
         if pending:
             data.read_ends()
         return {
             "ok": True, "found": True, "cell": cell, "mark": mark,
             "place": viewer_point.place_text(cells, cell, *mark),
-            "title": about["long_name"] or about["name"], "units": about["units"],
+            "title": about["long_name"] or about["name"], "units": convert.units,
             "plots": viewer_point.offered(data.plots(want)),
-            "value": viewer_point.value_text(look.value, about["units"]),
+            "value": viewer_point.value_text(convert.apply(look.value), convert.units),
             "depths_most": viewer_point.DEPTHS_MOST, "pending": pending,
         }
 
@@ -915,9 +1019,11 @@ class ViewerSteps(LinkedPointSteps):
         if query.get("seen") == seen and not complete:
             return reply
         slots = json.loads(query.get("colours") or "{}")
+        convert = slot.units.alone(about, viewer_linked._title(slot))
+        shown = state._replace(values=convert.apply(state.values), about=convert.shown(state.about or data.about))
         began = time.perf_counter()
         with self._viewer_drawing:
-            made = viewer_point_plots.draw(state, data, {
+            made = viewer_point_plots.draw(shown, viewer_point.Drawn(shown.about, convert.reach(data.span())), {
                 "cmap": query.get("cmap") or "", "log": query.get("log") == "1",
                 "vmin": _number(query.get("vmin")), "vmax": _number(query.get("vmax")),
                 "colours": {int(level): int(slot) for level, slot in slots.items()},
@@ -978,16 +1084,96 @@ class ViewerSteps(LinkedPointSteps):
             self._notify()
         return {"ok": True}
 
+    # ---- the units of the maps (see oceanval.viewer_units) ----
+
+    def _viewer_units_of(self, maps):
+        """What the Change units pop-out is of, the map that leads first: [(the panel, what is known of its variable, what it
+        is put in the units of, what it is called)]. maps is as the page sends the linked maps (a map alone is one of them)."""
+        rows = []
+        for asked in maps if isinstance(maps, list) else []:
+            slot = self._viewer_slot_of(asked.get("viewer"))
+            catalogue = slot.catalogue if slot is not None else None
+            if catalogue is None:
+                raise ValueError("One of the maps is no longer there.")
+            about = catalogue.combined(asked.get("stream") or 0, asked.get("vars"))
+            rows.append([slot, about, None, str(asked.get("label") or viewer_linked._title(slot))])
+        if not rows:
+            raise ValueError("There is nothing to map.")
+        slot, about, _, label = rows[0]
+        rows[0][2] = slot.units.wanted(about)
+        for row in rows[1:]:
+            row[2] = slot.units.alone(about, label).shown(about)
+        return [tuple(row) for row in rows]
+
+    def viewer_units(self, query):
+        """The rows of the Change units pop-out (viewer_units.PanelUnits.row), by panel, the map that leads first. "units", if
+        given, are those typed in it, not applied yet: what OceanVal makes of them."""
+        try:
+            rows = self._viewer_units_of(json.loads(query.get("maps") or "[]"))
+            text = query.get("units")
+            if text is not None:
+                trying = viewer_units.PanelUnits()
+                trying.typed = dict(rows[0][0].units.typed)
+                trying.choose(rows[0][1], text)
+                wanted = trying.wanted(rows[0][1])
+                shown = trying.to(wanted, rows[0][1], rows[0][3]).shown(rows[0][1])
+                rows = [(slot, about, shown if at else wanted, label) for at, (slot, about, _, label) in enumerate(rows)]
+            return {"ok": True, "rows": [
+                {"viewer": slot.number, **slot.units.row(wanted, about, label)} for slot, about, wanted, label in rows
+            ]}
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            return {"ok": False, "error": str(error.args[0]) if error.args else "That cannot be done now."}
+
+    def viewer_set_units(self, maps, text, conversions, reset=False):
+        """What the Change units pop-out holds, applied: the units that the first of maps (see _viewer_units_of) is shown in,
+        text, and the boxes of each, {panel number: {"multiplier", "adder"}}. reset: every one of them as OceanVal has it. Returns
+        {"ok"}, or {"ok": False, "error"} or "errors" ({panel number: in words}), with nothing changed."""
+        boxes = conversions if isinstance(conversions, dict) else {}
+        with self._lock:
+            kept = {}
+            try:
+                rows = self._viewer_units_of(maps)
+                kept = {slot: (dict(slot.units.chosen), dict(slot.units.typed)) for slot, *_ in rows}
+                if reset:
+                    for slot, about, _, _ in rows:
+                        slot.units.forget(about)
+                else:
+                    rows[0][0].units.choose(rows[0][1], text)
+                    errors = {}
+                    for at in range(len(rows)):
+                        # (what the others are put in is known once the first's numbers are)
+                        slot, about, wanted, label = self._viewer_units_of(maps)[at]
+                        try:
+                            slot.units.type(wanted, about, label, boxes.get(str(slot.number)))
+                        except ValueError as error:
+                            errors[str(slot.number)] = str(error)
+                    if errors:
+                        self._units_back_to(kept)
+                        return {"ok": False, "errors": errors}
+            except (ValueError, KeyError, TypeError, AttributeError) as error:
+                self._units_back_to(kept)
+                return {"ok": False, "error": str(error.args[0]) if error.args else "That cannot be done now."}
+            for slot in kept:
+                slot.units.number += 1
+            self._notify()
+        return {"ok": True}
+
+    @staticmethod
+    def _units_back_to(kept):
+        for slot, (chosen, typed) in kept.items():
+            slot.units.chosen, slot.units.typed = chosen, typed
+
     @_answered
     def viewer_limits(self, slot, found, query):
         """The range of the variable (or sum) over the whole run, or the years
         chosen, so an animation can keep one colour scale
         (viewer_linked.limits_reply). "box": in the area shown only."""
         names = parse_names(query.get("vars"))
-        found.combined(query.get("stream", "0"), names)
+        about = found.combined(query.get("stream", "0"), names)
         box = json.loads(query.get("box") or "null")
         ends = found.ends(
             query.get("stream", "0"), names, int(query.get("level") or 0), slot.missing,
             first=int(query.get("first") or 0), last=int(query["last"]) if query.get("last") else None, box=box,
+            convert=slot.units.alone(about, viewer_linked._title(slot)).apply,
         )
         return viewer_linked.limits_reply(ends, query.get("log") == "1", box)

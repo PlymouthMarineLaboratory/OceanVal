@@ -65,6 +65,43 @@ def test_one_scale_units_and_longitudes(app, tmp_path):
     assert scale["symmetric"] and scale["vmax"] == pytest.approx(23.5, abs=1e-2)
 
 
+def test_variables_that_are_not_the_same_have_units_and_a_scale_each(app, tmp_path):
+    one = grid_file(tmp_path / "a", lon=(-180, 180), lat=(-60, 60), step=10, values=lambda x, y: x / 10)
+    two = grid_file(tmp_path / "b", lon=(0, 360), lat=(-60, 60), step=10, units="K", values=lambda x, y: x / 10 + 280)
+    _open(app, one, two)
+    maps = json.loads(_maps(1, 2))
+    maps[1].update(cmap="magma", log="1")
+    reply = _linked(app, json.dumps(maps), same="0", cmap="viridis", vmin="0", vmax="1")
+    assert reply["ok"] and "difference" not in reply and reply["notes"] == [] and reply["units"] is None
+    first, second = reply["maps"]["1"], reply["maps"]["2"]
+    # each of its own values, in its own units; the limits given were not for either
+    assert first["clim"] == pytest.approx([-17.5, 17.5], abs=1e-3) and second["clim"][0] > 280
+    assert (first["units_said"]["units"], second["units_said"]["units"]) == ("°C", "K")
+    # colours are found for the one that has none chosen
+    assert first["palettes"] == viewer_plots.palettes() and "palettes" not in second
+    assert "LogColorMapper" in json.dumps(second["item"]) and "LogColorMapper" not in json.dumps(first["item"])
+    # one place is one place on both
+    drawn = json.dumps({"1": first["drawn"], "2": second["drawn"]})
+    values = get_json(app, "/api/viewer/linked/values", x=-75, y=25, drawn=drawn)[1]["values"]
+    assert values == pytest.approx({"1": -7.5, "2": 28.5 + 280}, abs=1e-3)
+    # limits each are kept to, as is an animation's scale
+    maps[1].update(vmin="290", vmax="300", log="")
+    assert _linked(app, json.dumps(maps), same="0")["maps"]["2"]["clim"] == [290, 300]
+    for each in maps:
+        each.update(first=0, last=1)
+    scale = get_json(app, "/api/viewer/linked/limits", maps=json.dumps(maps), same="0")[1]
+    assert scale["ok"] and scale["each"]["1"]["vmax"] == pytest.approx(18.5, abs=1e-2) and scale["each"]["2"]["vmin"] > 270
+
+
+def test_the_units_can_be_those_of_another_than_the_one_that_leads(app, tmp_path):
+    _open(app, grid_file(tmp_path / "a", units="K", values=lambda x, y: x / 10 + 280), grid_file(tmp_path / "b"))
+    reply = _linked(app, _maps(1, 2), difference="[1, 2]", units_of=json.dumps({"viewer": 2, "label": "b", "stream": 0, "vars": ["sst"]}))
+    assert reply["units"] == "degC" and reply["notes"] == ["a is converted from K to degC."] and reply["difference"]["ok"]
+    assert reply["maps"]["1"]["clim"][1] < 100
+    gone = _linked(app, _maps(1, 2), units_of=json.dumps({"viewer": 4, "label": "d", "stream": 0, "vars": ["sst"]}))
+    assert gone == {"ok": False, "error": "One of the maps is no longer there."}
+
+
 def test_what_cannot_be_subtracted_is_said(app, tmp_path):
     _open(app, grid_file(tmp_path / "a"), grid_file(tmp_path / "b", units="mmol m-3"))
     reply = _linked(app, _maps(1, 2), difference="[1, 2]")

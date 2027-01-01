@@ -206,6 +206,9 @@ class Look(NamedTuple):
     now: bool
     value: float
     place: tuple
+    # a place with data at a time that has two depths or more, where the one found has not and the files are not all of the same
+    # depths, else None
+    later: tuple = None
 
 
 def depth_text(about, level):
@@ -319,6 +322,17 @@ def _unpacked(packed):
 
 # ---- what has been read of a cell ----
 
+class Drawn(NamedTuple):
+    """What viewer_point_plots.draw asks of a cell's data, for one whose values are not as they were read: in other units, or
+    of several file types together."""
+
+    about: dict
+    reach: tuple
+
+    def span(self):
+        return self.reach
+
+
 class CellData:
     """What has been read of one cell of a variable (or of the sum of several)
     of a file type: its values at each depth, for the times of each file."""
@@ -333,8 +347,10 @@ class CellData:
         self.about = about = profile_about(catalogue.combined(stream, names))
         record = catalogue.streams[self.stream]
         self.paths = record["files"]
+        # where it is in each of the files, if that is not the same in all of them (viewer_store.Reached), else None
+        self.reached = catalogue.reached(stream, names, cell)
         self.spec = {
-            "names": self.names,
+            "names": self.names if self.reached is None else [self.reached.name],
             # any dimension that is not of the map is taken at its first index, as the map's are
             "axes": [
                 "t" if dim in about["time_dims"] else "z" if dim == about["vertical"] else int(cell.get(dim, 0))
@@ -434,8 +450,28 @@ class CellData:
 
     # ---- the values ----
 
+    def _nothing(self, files, levels):
+        """Which times (the files they are in) by depths there is nothing to read of: those of a file that could not be
+        read, or that does not have the place, or the depth."""
+        found = np.repeat(np.isin(files, list(self.failed))[:, None], len(levels), axis=1)
+        if self.reached is not None and len(levels):
+            found |= self.reached.levels[np.ix_(files, levels)] < 0
+        return found
+
+    def own_levels(self, file, levels):
+        """A file's own numbers of some of the levels, in order."""
+        return list(levels) if self.reached is None else sorted(int(self.reached.levels[file, level]) for level in levels)
+
+    def file_spec(self, file):
+        """The spec to read a file with (see viewer_point_read)."""
+        return self.spec if self.reached is None else dict(self.spec, axes=self.reached.axes[file])
+
     def add(self, answer):
         """Take an answer of viewer_point_read's."""
+        if self.reached is not None and "levels" in answer:
+            # (a level of the file that is none of the dataset's is kept by a number nothing asks for)
+            numbers = {int(own): level for level, own in enumerate(self.reached.levels[answer["file"]]) if own >= 0}
+            answer = dict(answer, levels=[numbers.get(own, -1 - own) for own in answer["levels"]])
         if self.cells is not None and answer.get("beside"):
             answer = dict(answer)
             self.cells.take(answer, answer.pop("beside"))
@@ -568,7 +604,7 @@ class CellData:
         """The value at a time and depth, or None if it has not been read (NaN where the file could not be)."""
         with self.changed:
             self._settle()
-            if file in self.failed:
+            if self._nothing(np.array([file]), [level])[0, 0]:
                 return float("nan")
             values, had = self._table(np.array([file]), np.array([row]), [level])
         return float(values[0, 0]) if had[0, 0] else None
@@ -590,7 +626,9 @@ class CellData:
             some, of = slice(first or 0, None if last is None else last + 1), record
             if record["pending"]:
                 some, of = slice(None), self.catalogue.steps_known(self.stream, self.times)
-            found, undated = of["steps"][some] if self.about["timed"] else [], of["undated"]
+            # (each in a file that has the place, of those that have the time)
+            steps = of["steps"] if self.reached is None else self.reached.steps
+            found, undated = steps[some] if self.about["timed"] else [], of["undated"]
             if undated is not None:
                 # (one for each of the steps, where there are any)
                 undated = {key: each[some][:len(found)] if isinstance(each, list) else each for key, each in undated.items()}
@@ -607,6 +645,8 @@ class CellData:
         step is meant if the times have been numbered again since the page was told of them."""
         record = self.catalogue.streams[self.stream]
         steps, times = record["steps"], record["times"]
+        if self.reached is not None:
+            steps = self.reached.steps
         step = min(max(int(step), 0), len(steps) - 1)
         if when and times[step] != when and when in times:
             step = times.index(when)
@@ -649,10 +689,13 @@ class CellData:
             return None
         beside = [level for level in (place[2] - 1, place[2] + 1) if 0 <= level < count]
         value = self.value(*shown, want.level)
+        deep, later = any(here.has(*place[:2], level) for level in beside), None
+        if not deep and self.reached is not None and count > 1:
+            # (the time shown can be one of those with the surface alone)
+            under = ends[0] + 1 if ends[0] == 0 else ends[0] - 1
+            later = next(((*self.reached.deepest, level) for level in (under,) if here.has(*self.reached.deepest, level)), None)
         return Look(
-            here=place[2] == want.level or self._ever(want.level),
-            deep=any(here.has(*place[:2], level) for level in beside),
-            now=now, value=value, place=place,
+            here=place[2] == want.level or self._ever(want.level), deep=deep, now=now, value=value, place=place, later=later,
         )
 
     def _ever(self, level):
@@ -675,7 +718,7 @@ class CellData:
                 seasonal = seasonal or self._will_be_seasonal()
 
         def possible(plot):
-            if not (look.here if plot.depths == "one" else look.deep):
+            if not (look.here if plot.depths == "one" else look.deep or (look.later and plot.times == "all")):
                 return False
             return look.now if plot.times == "one" else many and (seasonal or not plot.yearly)
 
@@ -716,9 +759,10 @@ class CellData:
         if look is None and self.depths is None:
             return
         last = self.about["levels"] - 1
+        found = look and (look.later or look.place)
 
         def edge(end):
-            file, row, level = look.place
+            file, row, level = found
             if here.has(file, row, end):
                 return end
             inside, outside = level, end
@@ -729,6 +773,8 @@ class CellData:
 
         low, high = self.depths or (edge(0), edge(last))
         times = [want.at] if self.depths else [want.at, *self._spread(want, DEPTH_TIMES)]
+        if self.reached is not None and not self.depths:
+            times.append(self.reached.deepest)
         for time_of in times:
             while low > 0 and here.has(*time_of, low - 1):
                 low -= 1
@@ -839,7 +885,7 @@ class CellData:
                 steps = self.steps(want.first, want.last)
             values, had = self._table(steps.files, steps.rows, levels or [])
             # a file that cannot be read is not waited for
-            had |= np.isin(steps.files, list(self.failed))[:, None]
+            had |= self._nothing(steps.files, levels or [])
             waiting = np.zeros(0, dtype="int64")
             # (steps with no dates are known once every file's are)
             if not one and self.pending() and self.spec["time_name"]:
@@ -864,7 +910,7 @@ class CellData:
         """The State of what is still to be read of these times and depths (wanted: which of them, an array of times by depths;
         None: all), or None if nothing is. Called holding changed, the answers settled."""
         values, had = self._table(files, rows, levels)
-        had |= np.isin(files, list(self.failed))[:, None]
+        had |= self._nothing(files, levels)
         if wanted is not None:
             had |= ~wanted
         steps = Steps(files, rows, None)
@@ -903,6 +949,15 @@ class CellData:
         return [
             {"file": file, "path": self.paths[file], "start": start, "stop": stop, "levels": wanted}
             for _, file, start, stop, wanted in entries
+        ]
+
+    def sent(self, request):
+        """The entries of a request as viewer_point_read has them: each by the file's own places and levels."""
+        if self.reached is None:
+            return request
+        return [
+            dict(entry, axes=self.reached.axes[entry["file"]], levels=self.own_levels(entry["file"], entry["levels"]))
+            for entry in request
         ]
 
     def _parts(self, levels):
@@ -969,12 +1024,12 @@ class _Here:
             try:
                 if self.file != file:
                     self._close()
-                    self.cell = viewer_point_read.Cell(data.paths[file], data.spec)
+                    self.cell = viewer_point_read.Cell(data.paths[file], data.file_spec(file))
                     self.file = file
                 began = time.perf_counter()
                 block = self.cell.rows_a_block()
                 start = row // block * block
-                answer = self.cell.read(start, start + block, levels)
+                answer = self.cell.read(start, start + block, data.own_levels(file, levels))
                 data._seconds = min(data._seconds, max(time.perf_counter() - began, 1e-9) / len(levels))
                 data._row_block, data._level_block = block, self.cell.levels_a_block()
                 data._block_bytes = self.cell.block_bytes()
@@ -1074,7 +1129,7 @@ class Job:
     def _read(self, data, state, spec):
         """Read what a State of some data lacks in a process of its own, telling of it as it comes."""
         request = data.request(state)
-        asked = {"spec": spec, "files": request, "workers": self.reading.workers}
+        asked = {"spec": spec, "files": data.sent(request), "workers": self.reading.workers}
         with contextlib.closing(self.reading.answers(asked)) as answers:
             for answer in answers:
                 data.add(answer)

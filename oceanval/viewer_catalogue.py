@@ -1228,11 +1228,24 @@ class Catalogue:
         total.attrs = {"n_missing": n_missing}
         return total, (when if about["timed"] else None)
 
+    def notes(self, step, level):
+        """What the page says of a map at a time step and level (nothing, of a simulation's: see viewer_store)."""
+        return []
+
+    def steps_at(self, stream, level):
+        """The numbers of the steps that there is a level at: all of them, in a simulation."""
+        return range(len(self.streams[int(stream)]["steps"]))
+
     def put_right(self, stream, values, cell=None):
         """What is shown for values as they are in the files: those of a slice (a DataArray, see field) or, if a cell is
         given ({dimension: index}), an array of that cell's. They are shown as they are, but by a catalogue that says
         otherwise (store_viewer's)."""
         return values
+
+    def reached(self, stream, names, cell):
+        """Where a cell ({dimension: index}) is read, if it is not at the same place of every file (viewer_store.Reached), or
+        None: it is, in a simulation's."""
+        return None
 
     def position(self, stream, names, cell):
         """The longitude and latitude the file has for one cell of the grid ({dimension: index}) of the variables
@@ -1292,11 +1305,9 @@ class Catalogue:
         count = len(self.streams[int(stream)]["steps"])
         last = count - 1 if last is None else min(max(int(last), 0), count - 1)
         first = min(max(int(first), 0), last)
-        count = last - first + 1
-        if count <= samples:
-            steps = list(range(first, last + 1))
-        else:
-            steps = sorted({first + round(i * (count - 1) / (samples - 1)) for i in range(samples)})
+        steps = [step for step in self.steps_at(stream, level) if first <= step <= last]
+        if len(steps) > samples:
+            steps = [steps[at] for at in sorted({round(i * (len(steps) - 1) / (samples - 1)) for i in range(samples)})]
         found = []
         for step in steps:
             data, _ = self.field(stream, names, step, level, missing)

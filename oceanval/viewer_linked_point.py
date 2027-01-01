@@ -53,16 +53,9 @@ class There(NamedTuple):
     def by_month(self):
         return bool(self.asked.get("by_month"))
 
-    def converted(self, values):
-        return values * self.convert.multiplier + self.convert.adder if self.convert.changes else values
-
     def span(self):
         """The CellData.span of its values, in the shared units."""
-        found = self.data.span()
-        if found is None or not self.convert.changes:
-            return found
-        low, high = sorted(self.converted(value) for value in found[:2])
-        return low, high, low if low > 0 else found[2] * self.convert.multiplier if found[2] and not self.convert.adder else None
+        return self.convert.reach(self.data.span())
 
 
 # ---- which level goes with which ----
@@ -146,7 +139,7 @@ class LinkedPointSteps(LinkedSteps):
         sides, asked = self._linked_sides(query), json.loads(query["maps"])
         lead = sides[0][1]
         return lead, [
-            (slot, side, one, viewer_compare.conversion(lead.about["units"], side.about, side.label))
+            (slot, side, one, side.convert)
             for (slot, side), one in zip(sides, asked) if not one.get("aside")
         ]
 
@@ -179,18 +172,21 @@ class LinkedPointSteps(LinkedSteps):
             places[str(slot.number)] = viewer_point.place_text(drawn, cell, *mark)
             kinds.update(data.plots(want))
             starts.append((not look.here or bool(one.get("absent")), side.about["levels"] < 2, len(starts), slot.number, want.level))
-            units = lead.about["units"] if convert.possible else side.about["units"]
-            said = viewer_point.value_text(look.value * convert.multiplier + convert.adder, units) or "no value"
+            said = viewer_point.value_text(convert.apply(look.value), convert.units) or "no value"
             values.append((slot.number, side.label, "no output for this time" if one.get("absent") else said))
         if not cells:
             if problem is not None and len(found) == 1:
                 raise problem
             return dict(NOTHING)
         *_, reference, level = min(starts)
+        names = list(dict.fromkeys(side.about["long_name"] or side.about["name"] for slot, side, *_ in found if str(slot.number) in cells))
         return {
             "ok": True, "found": True, "cell": cells, "mark": marks, "ref": reference, "level": level,
             "place": places.get(query.get("of")) or next(iter(places.values())),
-            "title": lead.about["long_name"] or lead.about["name"], "units": lead.about["units"],
+            # (of variables that are not the same each has its own units)
+            **({"title": " and ".join(names), "units": ""} if query.get("same") == "0" else {
+                "title": lead.about["long_name"] or lead.about["name"], "units": lead.shown["units"],
+            }),
             "plots": viewer_point.offered([kind for kind in viewer_point.PLOTS if kind in kinds]),
             "value": [{"name": name, "text": text} for _, name, text in sorted(values)], "depths_most": viewer_point.DEPTHS_MOST, "pending": pending,
         }
@@ -198,8 +194,9 @@ class LinkedPointSteps(LinkedSteps):
     @_said
     def viewer_linked_point_plot(self, query):
         """A plot of a place on the linked maps, of every simulation there, as viewer_point_plot gives one of a map's: "cell"
-        is what viewer_linked_point gave, "ref" the simulation whose level "level" and "depths" are, and "difference" the two that a
-        heatmap has the difference of."""
+        is what viewer_linked_point gave, "ref" the simulation whose level "level" and "depths" are, "difference" the two that a
+        heatmap has the difference of, and "panels" whether lines are in a small plot for each ("1"), not all in one. Of variables
+        that are not the same ("same" is 0) they always are, and each has its own units and scale."""
         from oceanval import viewer_point_together
         from oceanval.sim_compare import COLOURS
         from oceanval.viewer_app import parse_cell
@@ -207,7 +204,7 @@ class LinkedPointSteps(LinkedSteps):
         kind, page, clicked = query.get("kind"), query.get("page", ""), json.loads(query.get("cell") or "{}")
         if kind not in viewer_point.PLOTS:
             raise ValueError("There is nothing to plot there.")
-        plot, notes, there, months = viewer_point.PLOTS[kind], [], [], None
+        plot, notes, there, months, unlike = viewer_point.PLOTS[kind], [], [], None, query.get("same") == "0"
         lead, found = self._linked_asked(query)
         for slot, side, one, convert in sorted(found, key=lambda each: each[0].number):
             if str(slot.number) not in clicked:
@@ -274,12 +271,12 @@ class LinkedPointSteps(LinkedSteps):
             if state.about is None and each.data.column is not None and plot.depths == "all" and not reply["complete"]:
                 # (how deep FVCOM's layers are comes with the first of its values)
                 return reply
-            about = dict(state.about or each.data.about, **{key: lead.about[key] for key in ("name", "long_name", "units")})
+            about = dict(state.about or each.data.about, **{key: (each.side if unlike else lead).shown[key] for key in ("name", "long_name", "units")})
             # (one whose values could not be put in the units of the axis says what its own are)
-            said = [beside.get(each.key), None if each.convert.possible else each.side.about["units"]]
+            said = [beside.get(each.key), None if each.convert.possible or unlike else each.side.about["units"]]
             models.append(viewer_point_together.Model(
                 each.key, each.name, COLOURS[int(each.asked.get("colour") or 0) % len(COLOURS)],
-                state._replace(values=each.converted(state.values)), about, each.span() if plot.times == "one" else None,
+                state._replace(values=each.convert.apply(state.values)), about, each.span() if plot.times == "one" else None,
                 each.side.catalogue.streams[each.side.stream]["resolution"], "".join(f" ({one})" for one in said if one), each.by_month,
             ))
         if plot.depths == "all" and models:
@@ -290,7 +287,8 @@ class LinkedPointSteps(LinkedSteps):
         style = {
             "log": query.get("log") == "1", "cmap": query.get("cmap") or "",
             "vmin": _number(query.get("vmin")), "vmax": _number(query.get("vmax")),
-            "difference": pair, "months": months,
+            "difference": pair, "months": months, "apart": unlike or (query.get("panels") == "1" and len(models) > 1),
+            "own": {each.key: {"log": each.asked.get("log") == "1", "cmap": each.asked.get("cmap") or ""} for each in there} if unlike else None,
         }
         if plot.depths == "some":
             style["panels"] = self._linked_panels(there, reference, states, reply.get("chosen") or chosen, levels)

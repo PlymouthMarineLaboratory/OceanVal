@@ -519,14 +519,14 @@ class _Depths:
         }
 
 
-def _keep_axis(plot, span, log):
+def _keep_axis(plot, span, log, name="pt-values"):
     """Has the axis of the values of a plot down the depths be of a span (CellData.span), not of what is drawn."""
     if not span[1] > span[0]:
         return
     low, high = np.log10([span[2], span[1]]) if log else span[:2]
     room = 0.06 * (high - low) or 0.1
     ends = low - room, high + room
-    plot.x_range = _range("pt-values", *(np.power(10.0, ends) if log else ends))
+    plot.x_range = _range(name, *(np.power(10.0, ends) if log else ends))
 
 
 def _down(state, about, mean, style, tooltips, more=None, span=None):

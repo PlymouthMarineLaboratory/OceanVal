@@ -5290,6 +5290,9 @@ def test_the_files_skipped_start_as_they_should_in_a_browser(browser, tmp_path, 
         page.click(tile)
         if tile == "#home-viewer":
             page.click("#menu-viewer")
+            from viewer_pages import ask_for_files
+
+            ask_for_files(page)
         if tile == "#home-analyze":
             page.click("#model-bgc")
             page.click("#menu-analyze")

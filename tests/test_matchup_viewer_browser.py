@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 from test_app import leftover_dir  # noqa: F401 (autouse)
 from test_matchup_map import profiles, surface
+from viewer_pages import ask_for_files
 
 from oceanval.app import App
 from oceanval.matchup_map import PROFILE, SERIES, VALUE
@@ -106,7 +107,7 @@ def test_the_two_menus_and_the_way_back(page):
     assert tab.locator("#view-viewer-menu .choice__title").all_text_contents() == ["netCDF files", "Existing validation"]
     # netCDF files is the viewer there was
     tab.click("#menu-viewer")
-    tab.wait_for_selector("#vw-setup-pop:not([hidden])")
+    ask_for_files(tab)
     tab.click("#back-open")
     tab.wait_for_selector("#view-viewer-menu:not([hidden])")
     tab.click("#menu-matchups")

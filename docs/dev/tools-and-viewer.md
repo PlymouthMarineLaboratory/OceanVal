@@ -202,12 +202,33 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   redraws and starts or stops Play, held in `mirrorPending` until the catalogue is loaded. A new tab sends `hello` and the other answers.
   Zoom is not mirrored. When the panel's slot goes (Back/Restart), `#mirror-closed` covers the page.
 
+- **Every panel, the first included, asks what to show** (2027-01-01, the user's choice): two equal buttons, **netCDF files** and **Observational datastore** (`data-vw="choose"`; `ViewerSlot.source` is None until one is
+  pressed, then `netcdf` or `store`, by `/api/viewer/source`). The setup box has a Back to them (`#vw-setup-back`). Tests press the button with `tests/viewer_pages.py`.
+- **A dataset of the data store in a panel** (`oceanval/viewer_store.py`, 2027-01-01) is a `viewer_catalogue.Catalogue` like any other (`PanelCatalogue`, made from a `store_viewer.StoredGrid`), so maps, animations, clicks, units,
+  linking and differences are the viewer's own code. It has one variable in one stream of every time held, on one grid over all the areas held (`_axis`; `field` puts a time's values in their place, empty elsewhere). Its
+  variable is `placed`, so a difference uses `field`, not CDO on the file, which would miss what `put_right` does to sea ice; `field` must keep the units and `standard_name` of its lat and lon, or CDO finds "generic grids".
+  `Reached` says which file has which time, area and depths, for a click. Steps without the depth chosen are left out of an animation (`levels_at`).
+  - Opening is `/api/viewer/store_open` (`viewer`, `key`): a dataset's name, never a path, and the store is only read. `store_remove` closes the panels that show what goes. Back keeps each panel's source and dataset.
+  - In the page a store panel has the lists of the datastore's page in place of the search box (`data-vw="dataset"`; `storeLists`, `fillHeldFirst`, `showHeld`, `openStoreExpand` take elements or ids). `isStore`, `renderStage`, `stored`, `openDataset`,
+    `keepDataset`/`takeDataset` (the time, depth and colours kept when a dataset is read again after Expand).
+- **Units** (`oceanval/viewer_units.py`, 2027-01-01, the user's choice: validate's approach, in every panel). `PanelUnits` is the panel's own (`slot.units`): the units chosen of each variable, and the numbers typed for a variable and target. `alone(about, label)` is the
+  `Conversion` of a panel by itself, `to(target, about, label)` into another map's. OceanVal converts first (`unit_conversion.suggest`), typed numbers win, and missing values are applied before either. Every route that gives values goes through the `Conversion`
+  (map, limits, value under the pointer, click, plots, difference), so a new one must too. A dataset's is worked out from its catalogue units and OceanVal's name for the variable, not the units displayed.
+  The pop-out is `openUnits`, with a row for each map while they move together, the one whose units they are in first.
+
 - **Maps moving together** (2026-12-26, the user's choices: one shared column while linked; all are linked, two are compared). The page's `LinkedMaps`
   (the one `linked`) and the server's `viewer_linked.LinkedSteps` (a base of `ViewerSteps`) and `viewer_compare.py` (no window code).
   - **One panel leads** (`linked.lead`): its variable column is *moved* to `#vw-shared-side`, so its controls and listeners are used as they are. Hence a
     panel finds its parts by `this.parts`, kept when it is made, never by a query of its root. Its `requestPlot`, `fetchFrame` and `ensureScale` ask
     `/api/viewer/linked` for every map in one reply; a follower's `requestPlot` goes to the lead. `giveBack` returns all that was lent (columns, missing
     value boxes, titles) and must be called before a panel goes (`linked.leaving`). Unlinking goes on from where the maps were (`lend`).
+  - **Are the variables the same?** (`#vw-same`, 2027-01-01, the user's choice) is always asked when the box is ticked, and linking starts on the answer (`saySame`; `linked.same`, null until then).
+    - **Yes**: what each panel shows goes with what the lead does (`pairUp`, kept in `said`), so nothing is asked of a dataset, nor of two simulations each already on a variable. If the lead's variable or a dataset changes so that a dataset's pairing is
+      not known (`unsaid`), the question is red again and that map waits.
+    - **No**: every request has `same=0`. Side by side only; each panel keeps its own variable, file type, units and colours (`goesAlong`, `coloursOf`, `paintOwn`), and only the place, time and depth are shared (`lend`). The server makes each `Side` with
+      `units.alone` and replies with limits for each map (`_linked_apart`; `each` of `/linked/limits`). The shared column has the listed panel's picker, units and options (`list`, `sendListsHome`).
+  - **Datasets in linked maps**: a simulation leads if any has a map (`best`), but one with several years takes over (`handOver`). The units are a simulation's even so: `units_of` names the map they are of (`unitsFrom`), if not the lead. A store panel counts as one of the maps
+    while it is read or has nothing held (`loaded`), so `panel.catalogue` can be null.
   - **Whose variables are listed** (`linked.listed`, 2026-12-30, the user's choice) is not who leads: it is changed only by the drop-down `#vw-link-list` ("Variables of"), or when its map is no longer on
     show (`render`), and `handOver` leaves it be. `list` puts the panel's `picker` (search box and list) in the lead's column, and the lead's in the listed panel's, out of sight; `sendListsHome` undoes it.
     A follower's list marks `namesOf(panel)`, never its `pick`, which is stale while its map has a problem. What is picked in it goes to `chose`: the lead maps it if it has it (so the time, units and
@@ -237,6 +258,8 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
     - The panels' figures are named `panel …`, not `pt-…`: the page refills everything named `pt-`. It keeps the zoom of each by its name (`spotFigures`).
     - Heatmaps share one time axis unless more than half of it would be empty in all (`_panel_ranges`: control runs centuries apart), when each has its own.
     - With nothing to plot, "value" is a list, a name and a value for each, on rows of their own in the pop-out.
+    - **One plot or panels** (2027-01-01, the user's choice): `#spot-panels` at the top of the pop-out, for plots of lines of several maps, sends `panels=1`. `_groups` then gives a figure for each, and `_panels` puts them on one axis of values
+      (one `DataRange1d` of all that is drawn). Of several depths each simulation's panel has a line for each (`_several_apart`). Variables that are not the same are always so, with style's `own`: units, scale and colours each, no limits and no difference.
     - Names are directories', and long: `fitted` cuts what they share and then their middles. Values whose units cannot be converted are drawn with their own units in the legend, and have no difference.
     - **A single year is matched by the month** (2026-12-29, the user's choices: only with no year in common, repeated in every year of the others, on the maps and the plots).
       `LinkedMaps.byMonth(panel)` alone decides, from whole records (not the years typed), and gives the sentence that says so, which goes with the simulation as `"by_month"`; the
@@ -245,9 +268,9 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
       A year both have is compared as itself, a climatology's stamped year included. Months of no year are `"months"` in a stream (`viewer_times._steps`: a variable named month, or units of
       months with whole numbers 1 to 12); bare numbers, and ROMS's seconds of a repeating year, are not known. A difference of daily and monthly output is allowed only here.
     - Checked on 2026-12-29 with every netCDF file on the user's Mac (`netcdf_data/`, CMIP6, FVCOM, NEMO and others), each with a copy of itself and with other models.
-  - Tests: `tests/test_viewer_compare.py` (xarray and numpy check it), `test_viewer_linked_app.py` and `test_viewer_linked_point.py` (HTTP), `test_viewer_linked.py` (browser).
+  - Tests: `tests/test_viewer_compare.py` (xarray and numpy check it), `test_viewer_linked_app.py` and `test_viewer_linked_point.py` (HTTP), `test_viewer_linked.py` (browser); of units `test_viewer_units.py` and `test_viewer_units_browser.py`; of datasets in a panel `test_viewer_store.py` and `test_viewer_store_browser.py`.
 
-- `viewer_remove` (`/api/viewer/remove`): panel 1's × empties it (a fresh `ViewerSlot(1)`, its box reopens blank via `ViewerPanel.justEmptied` in `renderViewers`); panels 2–4 are removed. Panel 1's × shows only while it has a simulation.
+- `viewer_remove` (`/api/viewer/remove`): panel 1's × empties it (a fresh `ViewerSlot(1)`, which has its two buttons again); panels 2–4 are removed. Panel 1's × shows only while there is something in it.
 
 ### View simulation output: an existing validation (`oceanval/matchup_viewer.py`, 2026-12-27)
 
@@ -310,4 +333,5 @@ The data store's own maps, largely the same as an existing validation's. Mixin `
 - **The colour scale** of the store's point map (2026-12-27): `write_observations` writes a regular and a logarithmic scale, each with a colour bar, one of them hidden, and their own limits in the index's `scales`. The page
   changes between them and sets their ends (`OceanValMap.colours`), with nothing read again; `matchupPoints.colour` keeps the choice until the variable changes. A bias has one scale.
 - ICES's exports go through `ices`' own reading, so its failed values are left out.
+- The viewer's panels show a dataset too, from the same `StoredGrid` (`viewer_store.py`, above).
 - Tests: `tests/test_store_viewer.py` and `test_store_viewer_browser.py`, on the made-up store of `tests/store_files.py`.

@@ -1032,7 +1032,15 @@
   .vw-panel.is-empty .vw-setup-pop { position: static; width: min(600px, 100%); max-height: none; margin: 0 auto; box-shadow: var(--shadow-md); }
   .vw-setup-pop__body { min-height: 0; overflow-y: auto; padding: 12px 16px; }
   .vw-setup-pop__body .setup-form { gap: 14px; }
-  .vw-setup-pop__foot { display: flex; justify-content: flex-end; padding: 12px 16px; border-top: 1px solid var(--line); }
+  .vw-setup-pop__foot { display: flex; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); }
+  /* a panel that shows nothing yet: what it is to show */
+  .vw-choose { flex: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; align-content: center; gap: 16px; min-height: 300px; }
+  .vw-choose[hidden], .vw-choose:not([hidden]) + .vw-panel__setup { display: none; }
+  .vw-choose .btn { min-width: 260px; justify-content: center; }
+  /* the dataset of a panel that shows the data store's, in place of a simulation's variables */
+  .vw-dataset { display: grid; gap: 8px; }
+  .vw-dataset[hidden], .vw-finder[hidden], .vw-missing[hidden] { display: none; }
+  .vw-dataset .s-select { width: 100%; }
   /* a panel's sidebar and map sit side by side when the panel is wide enough, else one above the other */
   .vw { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
   @container (min-width: 520px) { .vw { grid-template-columns: var(--vw-side, 280px) 8px minmax(0, 1fr); gap: 6px; } .vw > .vw-split { display: block; align-self: stretch; } }
@@ -1077,6 +1085,16 @@
   .vw-info dt { color: var(--muted); }
   .vw-info dd { margin: 0; overflow-wrap: anywhere; }
   .vw-info dd.is-mono { font-family: var(--font-mono); font-size: 12px; }
+  /* the units of what is mapped: the button under them that changes them, and what OceanVal could not tell of them */
+  .vw-units { display: grid; gap: 8px; justify-items: start; margin-top: 8px; }
+  .vw-units[hidden] { display: none; }
+  .vw-units .btn { height: 30px; padding: 0 12px; font-size: 13px; }
+  .vw-units .group__msg { margin: 0; font-size: 12.5px; }
+  .vw-units .group__msg:empty { display: none; }
+  #vw-units-dialog .units table { min-width: 620px; }
+  #vw-units-dialog .vw-units__show { max-width: 260px; }
+  #vw-units-dialog .units { margin: 14px 0 0; }
+  #vw-units-dialog .picker__foot .btn { flex: none; }
   .vw-streams { display: grid; gap: 8px; }
   .vw-streams__ask { margin: 0; font-size: 13px; }
   .vw-streams .ptr-mode { flex-wrap: nowrap; align-items: flex-start; padding: 10px 12px; font-size: 13px; }
@@ -1152,6 +1170,9 @@
   /* maps moving together: the shared column, the maps beside it (a swipe's two in one place), and the numbers below */
   .vw-link { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin: 0 0 12px; }
   .vw-link .tick-label input { accent-color: var(--teal-600); }
+  .vw-same { display: flex; align-items: center; gap: 10px; }
+  .vw-same[hidden] { display: none; }
+  .vw-same .g-label { margin: 0; }
   .vw-link__pair { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; color: var(--ink-soft); }
   .vw-link__pair .s-select { width: auto; max-width: 260px; }
   .vw-shared.is-linked { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 16px; align-items: start; --vw-room: calc(100vh - var(--masthead-h, 80px) - 254px); }
@@ -1160,12 +1181,12 @@
   .vw-shared__asks { display: grid; gap: 8px; }
   /* whose variables are listed is said by the drop-down above them, in place of the list's own heading */
   .vw-whose { margin-bottom: -6px; }
-  .vw-shared__side [data-vw="picker"] > .vw-head { display: none; }
+  .vw-shared__side [data-vw="finder"] > .vw-head { display: none; }
   /* the tick takes a line above the panels that are not linked */
   .vw-link:not([hidden]) ~ .vw-shared:not(.is-linked) .vw-panels[data-count="2"] .vw-panel { min-height: calc(100vh - var(--masthead-h, 80px) - 154px); }
   .vw-link:not([hidden]) ~ .vw-shared:not(.is-linked) .vw-panels[data-count="2"] .vw-side { max-height: calc(100vh - var(--masthead-h, 80px) - 162px); }
   .vw-panel__at { font: 500 13px/1.3 var(--font-mono); color: var(--ink-soft); }
-  .vw-shared:not(.is-linked) .vw-panel__at { display: none; }
+  .vw-shared:not(.is-linked) .vw-panel__at, .vw-shared.is-linked .vw-said { display: none; }
   .vw-shared.is-linked .vw-panel .vw { grid-template-columns: minmax(0, 1fr); flex: 1; align-items: stretch; }
   .vw-shared.is-linked .vw-panel .vw-split, .vw-shared.is-linked .vw-panel .vw-side { display: none; }
   .vw-shared.is-linked .vw-panel__name { flex: 1; flex-direction: column; align-items: flex-start; gap: 2px; }
@@ -1281,6 +1302,8 @@
   .spot__nav:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
   .spot__count { flex: none; align-self: flex-start; color: var(--muted); font-size: 13px; font-weight: 700; line-height: 24px; white-space: nowrap; }
   .spot .picker__head { flex-wrap: nowrap; }
+  .spot__panels { flex: none; align-self: flex-start; margin-top: -3px; }
+  .spot:not([data-view="plot"]) .spot__panels { display: none; }
   /* the × takes the corner, the title the rest */
   .spot__close { align-self: flex-start; margin: -2px -8px 0 0; }
   .spot__count + .spot__close { margin-left: 4px; }
@@ -2149,10 +2172,11 @@
     <!-- the maps of several simulations moving together (see LinkedMaps): one column of controls for them all -->
     <div class="vw-link" id="vw-link" hidden>
       <label class="tick-label"><input type="checkbox" id="vw-linked"> Move the maps together</label>
+      <div class="vw-same yes-no-question" id="vw-same" role="group" aria-labelledby="vw-same-label" hidden><span class="g-label" id="vw-same-label">Are the variables the same?</span><div class="vw-seg"><button type="button" data-same="yes" aria-pressed="false">Yes</button><button type="button" data-same="no" aria-pressed="false">No</button></div></div>
       <div class="vw-seg" id="vw-link-views" role="group" aria-label="How to compare them" hidden>
         <button type="button" data-view="side" aria-pressed="true">Side by side</button><button type="button" data-view="difference" aria-pressed="false">Difference</button><button type="button" data-view="swipe" aria-pressed="false">Swipe</button>
       </div>
-      <div class="vw-link__pair" id="vw-link-pair" hidden><select class="s-select" id="vw-link-one" aria-label="The first simulation"></select><span id="vw-link-word">minus</span><select class="s-select" id="vw-link-two" aria-label="The second simulation"></select></div>
+      <div class="vw-link__pair" id="vw-link-pair" hidden><select class="s-select" id="vw-link-one" aria-label="The first map"></select><span id="vw-link-word">minus</span><select class="s-select" id="vw-link-two" aria-label="The second map"></select></div>
     </div>
     <div class="vw-read" id="vw-read" hidden>
       <p id="vw-read-how" role="note"></p>
@@ -2163,12 +2187,12 @@
     <div class="vw-shared__side" id="vw-shared-side" hidden>
       <div class="vw-whose" id="vw-link-whose">
         <h2 class="vw-head vw-tip" tabindex="0" data-tip="Click a variable to map it. Use the + buttons to map the sum of several variables.">Variables of</h2>
-        <select class="s-select" id="vw-link-list" aria-label="The simulation whose variables are listed"></select>
+        <select class="s-select" id="vw-link-list" aria-label="Whose variables are listed"></select>
       </div>
       <div class="vw-shared__asks" id="vw-link-asks" hidden></div>
     </div>
     <div class="vw-panels" id="vw-panels" data-count="0">
-      <button type="button" class="vw-add" id="vw-add" aria-label="Add a simulation" title="Add a simulation"><span class="vw-add__plus" aria-hidden="true">+</span><span class="vw-add__text">Add a simulation</span></button>
+      <button type="button" class="vw-add" id="vw-add" aria-label="Add a panel" title="Add a panel"><span class="vw-add__plus" aria-hidden="true">+</span><span class="vw-add__text">Add a panel</span></button>
       <article class="vw-panel card is-difference" id="vw-diff" aria-label="The difference" hidden>
         <header class="vw-panel__head"><div class="vw-panel__name"><h2 class="vw-panel__title" data-diff="title"></h2></div>
           <label class="vw-diff__limit"><input class="s-input is-num" id="vw-diff-limit" aria-label="Largest difference the colours show" placeholder="Largest" inputmode="decimal" spellcheck="false" autocomplete="oceanval-none"></label>
@@ -2187,7 +2211,7 @@
     </div>
     <div class="vw-setup-pop card" id="vw-setup-pop" role="dialog" aria-label="Provide simulation info" hidden>
       <div class="vw-setup-pop__body" id="vw-setup-body"></div>
-      <div class="vw-setup-pop__foot"><button type="button" class="btn btn--primary" id="vw-apply">View</button></div>
+      <div class="vw-setup-pop__foot"><button type="button" class="btn btn--ghost" id="vw-setup-back">Back</button><button type="button" class="btn btn--primary" id="vw-apply">View</button></div>
     </div>
   </section>
   <!-- a gridded matchup of an existing validation: the maps of the model and the observations (see MatchupMaps) -->
@@ -2317,6 +2341,10 @@
           <button type="button" class="vw-icon-btn" data-vw="remove" aria-label="Remove this simulation" title="Remove this simulation">&times;</button>
         </div>
       </header>
+      <div class="vw-choose" data-vw="choose" role="group" aria-label="What to show in this panel" hidden>
+        <button type="button" class="btn btn--primary" data-source="netcdf">netCDF files</button>
+        <button type="button" class="btn btn--primary" data-source="store">Observational datastore</button>
+      </div>
       <div class="vw-panel__setup" data-vw="setup-slot"></div>
       <p class="vw-error" data-vw="error" role="alert" hidden></p>
       <div class="vw-scanning" data-vw="scanning" hidden>
@@ -2329,15 +2357,28 @@
         <aside class="vw-side card" aria-label="What to plot">
           <div class="vw-side-body" data-vw="side-body">
         <div data-vw="picker">
+        <div class="vw-dataset" data-vw="dataset" hidden>
+        <label><span class="g-label">Variable</span><select class="s-select" data-vw="ds-variable"></select></label>
+        <label><span class="g-label">Dataset</span><select class="s-select" data-vw="ds-source"></select></label>
+        <label data-vw="c-decade" hidden><span class="g-label">Decade</span><select class="s-select" data-vw="ds-decade"></select></label>
+        <p class="is-matchups__about" data-vw="ds-about"></p>
+        <div class="store__held" data-vw="ds-held" role="status"></div>
+        </div>
+        <div class="vw-finder" data-vw="finder">
         <h2 class="vw-head vw-tip" tabindex="0" data-tip="Click a variable to map it. Use the + buttons to map the sum of several variables.">Variable selector</h2>
         <input class="s-input" data-vw="search" type="search" placeholder="Search by name or description, e.g. P*_Chl" spellcheck="false" autocapitalize="off" autocomplete="oceanval-none">
         <p class="vw-sum"><button type="button" class="link" data-vw="clear" hidden>Clear</button></p>
         <ul class="vw-list" data-vw="list" role="listbox" aria-label="Variables" aria-multiselectable="true"></ul>
         </div>
+        </div>
         <div data-vw="chosen" class="vw-about" hidden>
         <dl class="vw-info" data-vw="info"></dl>
+        <div class="vw-units" data-vw="units" hidden>
+        <button type="button" class="btn btn--ghost" data-vw="units-change" aria-haspopup="dialog">Change units</button>
+        <p class="group__msg" data-vw="units-doubt" role="status"></p>
         </div>
-        <div class="vw-teal">
+        </div>
+        <div class="vw-teal" data-vw="when-box">
         <div class="vw-control" data-vw="c-time" hidden>
         <h2 class="vw-head">Selection and animation</h2>
         <div class="vw-time-row">
@@ -2384,7 +2425,7 @@
         <label class="tick-label"><input type="checkbox" data-vw="log"> Logarithmic</label>
         <label class="tick-label" data-vw="coast-label"><input type="checkbox" data-vw="coast"> Coastlines</label>
         </div>
-        <div class="vw-missing">
+        <div class="vw-missing" data-vw="missing">
         <span class="g-label">Set to missing value</span>
         <div class="span-row">
         <input class="s-input is-num" data-vw="mv-from" placeholder="value" aria-label="Missing value, from" inputmode="decimal" spellcheck="false" autocomplete="oceanval-none" autocapitalize="off">
@@ -2410,6 +2451,7 @@
         </div>
         <p class="vw-error" data-vw="plot-error" role="alert" hidden></p>
         <p class="vw-hint" data-vw="hint" hidden>Click the map for plots of that location</p>
+        <p class="vw-hint vw-said" data-vw="said" role="note" hidden></p>
         </section>
       </div>
     </article>
@@ -3634,6 +3676,30 @@
   </div>
 </div>
 
+<!-- the units of the viewer's maps (see oceanval.viewer_units): what OceanVal converts them by, to check or change -->
+<div class="picker" id="vw-units-dialog" hidden>
+  <div class="picker__card is-wide" role="dialog" aria-modal="true" aria-labelledby="vw-units-title">
+    <div class="picker__head">
+      <h2 id="vw-units-title">Change units</h2>
+    </div>
+    <div class="bank-info__form">
+      <label class="vw-units__show"><span class="g-label">Show the values in</span>
+        <input class="s-input" id="vw-units-show" placeholder="e.g. mg m-3" spellcheck="false" autocapitalize="off" autocomplete="oceanval-none"></label>
+      <div class="units"><table>
+        <colgroup><col style="width:32%"><col style="width:18%"><col style="width:18%"><col style="width:16%"><col style="width:16%"></colgroup>
+        <thead><tr><th scope="col">Map</th><th scope="col">Units in the files</th><th scope="col">Shown in</th><th scope="col">Multiply by</th><th scope="col">Add</th></tr></thead>
+        <tbody id="vw-units-body"></tbody>
+      </table></div>
+    </div>
+    <div class="picker__foot">
+      <span class="bank-info__count is-error" id="vw-units-msg" role="alert"></span>
+      <button type="button" class="btn btn--ghost" id="vw-units-undo" hidden>Use the files' units</button>
+      <button type="button" class="btn btn--ghost" id="vw-units-close">Close</button>
+      <button type="button" class="btn btn--primary" id="vw-units-apply">Apply</button>
+    </div>
+  </div>
+</div>
+
 <div class="picker" id="sample" hidden>
   <div class="picker__card" role="dialog" aria-modal="true" aria-labelledby="sample-title">
     <div class="picker__head">
@@ -3927,6 +3993,7 @@
         <h2 id="spot-title"></h2>
         <p class="example-where" id="spot-where"></p>
       </div>
+      <div class="vw-seg spot__panels" id="spot-panels" role="group" aria-label="One plot or panels" hidden><button type="button" data-panels="no" aria-pressed="true">One plot</button><button type="button" data-panels="yes" aria-pressed="false">Panels</button></div>
       <span class="spot__count" id="spot-count" hidden></span>
       <button type="button" class="server-trouble__close spot__close" id="spot-close" aria-label="Close" title="Close (Esc)"></button>
     </div>
@@ -4653,8 +4720,9 @@
   let setupPanel = null;
   const panelDrafts = new Map();
 
-  // the name a panel is called by: its name in the bank, else its directory (or file), else its number
+  // the name a panel is called by: its name in the bank, else its directory (or file), else its number; or its dataset's
   function panelTitle(slot) {
+    if (slot.source !== "netcdf") return slot.source ? slot.title || "Observational datastore" : `Panel ${slot.id}`;
     const form = slot.form || {};
     const folder = String(form.simdir || "").trim().split(/[\\/]/).filter(Boolean).pop();
     return String(form.name || "").trim() || folder || `Simulation ${slot.id}`;
@@ -4925,6 +4993,14 @@
       this.shown = null;
       this.timesNumber = null;
       this.pick = freshPick();
+      // of a panel that shows a dataset of the data store: what is picked of its lists, and what was shown of the last, for the
+      // next to start at; the dataset's row (api/data_store_view); whether that was asked for; the dataset the server last had
+      // here, and how many have been asked of it with no answer yet
+      this.data = { variable: "", source: "", decade: "", when: "", depth: null, looks: new Map() };
+      this.row = null;
+      this.storeAsked = false;
+      this.datasetSeen = null;
+      this.opening = 0;
       this.lastClim = null;
       // the colour scale an animation keeps: {key, area, values (its ends, or null where nothing is shown)}, for the variables
       // and level, and the area shown, it was made for; the one last painted ({key, scale}), and the two palettes to choose from
@@ -4944,6 +5020,10 @@
       this.missingNumber = 0;
       // the missing value as the server last had it, and the boxes' state once it has been put in them
       this.missingSeen = null;
+      // the same of the units the values are shown in: the number of their last change, and what the map drawn last is in
+      // ({key, said}: see oceanval.viewer_units)
+      this.unitsSeen = null;
+      this.unitsSaid = null;
       this.plotNumber = 0;
       this.plotTimer = null;
       this.yearsTimer = null;
@@ -4977,6 +5057,17 @@
         const reply = await post("api/viewer/remove", { viewer: this.number });
         if (!reply.ok) toast(reply.error || "That cannot be done now.");
       });
+      for (const button of this.$("choose").children) {
+        button.addEventListener("click", async () => {
+          // (its box opens, if it is of files)
+          this.wantsBox = true;
+          const reply = await post("api/viewer/source", { viewer: this.number, source: button.dataset.source });
+          if (!reply.ok) toast(reply.error || "That cannot be done now.");
+        });
+      }
+      this.$("ds-variable").addEventListener("change", (event) => this.pickDataset({ variable: event.target.value, source: "", decade: "" }));
+      this.$("ds-source").addEventListener("change", (event) => this.pickDataset({ source: event.target.value, decade: "" }));
+      this.$("ds-decade").addEventListener("change", (event) => this.pickDataset({ decade: event.target.value }));
       this.$("search").addEventListener("input", () => { this.listActive = 0; this.renderList(); });
       this.$("search").addEventListener("keydown", (event) => this.searchKey(event));
       this.$("clear").addEventListener("click", () => this.pickNames([]));
@@ -5019,6 +5110,7 @@
       });
       this.$("log").addEventListener("change", (event) => { this.pick.log = event.target.checked; this.requestPlot(0); });
       this.$("coast").addEventListener("change", (event) => { this.pick.coast = event.target.checked; this.requestPlot(0); });
+      this.$("units-change").addEventListener("click", (event) => openUnits(event.currentTarget, this));
       for (const name of ["mv-from", "mv-to"]) {
         this.$(name).addEventListener("change", () => this.applyMissing());
         this.$(name).addEventListener("input", () => this.showMissingSource({ missing_source: "user", missing_looking: false }));
@@ -5139,7 +5231,8 @@
     update(slot) {
       this.slot = slot;
       this.$("title").textContent = panelTitle(slot);
-      this.$("error").hidden = !slot.error;
+      // (what is wrong with a dataset is said where its map would be: see renderStage)
+      this.$("error").hidden = !slot.error || slot.source === "store";
       this.$("error").textContent = slot.error || "";
       // the missing value boxes take the simulation's value when it changes (not while one is being typed in)
       const missingText = String((slot.form && slot.form.missing) || "");
@@ -5156,40 +5249,186 @@
         }
       }
       this.showMissingSource(slot);
-      // panel 1's × shows while it has a simulation: closing it empties the panel (see oceanval.viewer_app.viewer_remove)
-      const hasSimulation = slot.view === "viewer" || slot.view === "viewer_scanning";
+      if (slot.units_number !== this.unitsSeen) {
+        const changed = this.unitsSeen !== null;
+        this.unitsSeen = slot.units_number;
+        if (changed && this.catalogue) this.unitsChanged();
+      }
+      const store = this.isStore;
+      this.$("choose").hidden = slot.source !== null;
+      for (const [part, shown] of [["dataset", store], ["finder", !store], ["missing", !store]]) this.$(part).hidden = !shown;
+      // panel 1's × shows while it has a simulation or a dataset: closing it empties the panel (see oceanval.viewer_app.viewer_remove)
+      const hasSimulation = slot.view === "viewer" || slot.view === "viewer_scanning" || store;
       const remove = this.$("remove");
       remove.hidden = this.number === 1 && !hasSimulation;
-      const label = this.number === 1 ? "Close this simulation" : "Remove this simulation";
+      const label = `${this.number === 1 ? "Close" : "Remove"} this ${store ? "dataset" : slot.source ? "simulation" : "panel"}`;
       remove.setAttribute("aria-label", label);
       remove.title = label;
       // a panel that had a simulation and is empty again opens its box again, blank, for a new directory
       if (slot.view === "setup" && this.hadSimulation) { this.wantsBox = true; panelDrafts.delete(this.number); }
       if (slot.view === "setup" && slot.error) this.wantsBox = true;
       this.hadSimulation = hasSimulation;
-      const scanning = slot.view === "viewer_scanning";
+      const scanning = slot.view === "viewer_scanning" && !store;
       const ready = slot.view === "viewer";
-      // an empty panel has its setup box in its middle (see renderViewers)
-      this.root.classList.toggle("is-empty", slot.view === "setup");
+      // an empty panel has its setup box in its middle (see renderViewers), or the choice of what it is to show
+      this.root.classList.toggle("is-empty", slot.view === "setup" && !store);
       // a hidden subtree forgets its scroll, so put it back when the body returns
       const side = this.$("body").querySelector(".vw-side");
       const sideTop = side ? side.scrollTop : 0;
       const listTop = this.$("list").scrollTop;
       const wasHidden = this.$("body").hidden;
       this.$("scanning").hidden = !scanning;
-      this.$("body").hidden = !ready;
+      this.$("body").hidden = !ready && !store;
       if (ready && wasHidden && this.keptScroll) { if (side) side.scrollTop = this.keptScroll.side; this.$("list").scrollTop = this.keptScroll.list; }
       if (!ready && !wasHidden) this.keptScroll = { side: sideTop, list: listTop };
       this.$("open-tab").hidden = !ready || Boolean(MIRROR) || !mirrorChannel || linked.on;
       if (scanning) this.renderScan(slot.scan);
       // a simulation being read, or none: what was shown is gone
       if (!ready && this.catalogue) this.reset();
+      if (store) this.updateDataset(slot);
       if (!ready) return;
       ensureBokeh();
       if (slot.catalogue_number !== null && slot.catalogue_number !== this.shown) this.loadCatalogue();
       // every file's times have come in
       else if (this.catalogue && slot.times_number !== this.timesNumber) this.refreshTimes();
       this.renderYears();
+    }
+
+    // ---- a dataset of the data store in place of a simulation (see oceanval.viewer_store) ----
+    get isStore() { return Boolean(this.slot) && this.slot.source === "store"; }
+
+    // the state of the panel from the server, of one that shows a dataset
+    updateDataset(slot) {
+      // (the one the server has: another tab can have picked it, or Back brought it here again)
+      if (!this.opening && slot.dataset && slot.dataset !== this.datasetSeen) {
+        this.datasetSeen = slot.dataset;
+        const [variable, source, decade] = slot.dataset.split("/");
+        Object.assign(this.data, { variable, source, decade: decade ? slot.dataset : "" });
+        if (this.row) this.renderDataset();
+      }
+      if (!this.storeAsked) {
+        this.storeAsked = true;
+        // (what another panel has read stays on show meanwhile)
+        const others = [...panels.values()].some((panel) => panel !== this && panel.isStore && panel.row);
+        this.$("ds-held").replaceChildren(el("span", { class: "group__line is-finding" }, el("span", { class: "identify__spinner", "aria-hidden": "true" }), "Reading the data store"));
+        fillDataStoreView(others);
+      }
+      if (slot.view !== "viewer") { this.renderSide(); this.renderYears(); this.renderStage(); }
+    }
+
+    // where the map goes while there is none: that it is on its way, or why there is not one
+    get reading() { return this.isStore && !this.catalogue && (this.slot.view !== "setup" || this.opening > 0 || !this.storeSaid); }
+
+    renderStage() {
+      const { reading } = this;
+      this.$("plot-busy").hidden = !reading;
+      this.$("plot-error").hidden = true;
+      this.$("plot-empty").replaceChildren(el("div", { text: this.notThere() }));
+      this.$("plot-empty").hidden = false;
+      for (const part of ["hint", "said"]) this.$(part).hidden = true;
+    }
+
+    // why a dataset has no map, in words ("": it is being read)
+    notThere() { return this.reading ? "" : this.slot.error || this.storeSaid; }
+
+    // What the data store holds has been read, or read again as something was added to it (see fillDataStoreView): what is
+    // shown is opened again if there is more of it. error: it could not be read
+    stored(error) {
+      if (!this.isStore) return;
+      const { reply } = storeView, there = Boolean(reply && reply.has_store) && !error;
+      for (const name of ["variable", "source"]) this.$(`ds-${name}`).parentElement.hidden = !there;
+      // what is said where there is no map
+      this.storeSaid = there ? NOT_HELD : error || reply.note;
+      if (!there) {
+        this.row = null;
+        this.$("c-decade").hidden = true;
+        this.$("ds-held").replaceChildren();
+        if (this.slot.view !== "viewer") this.renderStage();
+        return;
+      }
+      const before = this.row && JSON.stringify(this.row);
+      this.renderDataset();
+      if (this.slot.view === "setup" || (before && before !== JSON.stringify(this.row))) this.openDataset();
+    }
+
+    // the lists, with what is picked, and how much of it there is
+    renderDataset() {
+      if (!storeView.reply || !storeView.reply.has_store) return;
+      const row = this.row = storeLists([this.$("ds-variable"), this.$("ds-source")], "gridded", this.data);
+      showHeld(this.$("ds-held"), row);
+      const store = this.catalogue && this.catalogue.store, mine = store && store.key.startsWith(sxKey(row)) ? store : null;
+      const decades = (mine && mine.decades) || [];
+      this.$("c-decade").hidden = decades.length < 2;
+      if (decades.length) fillChoice(this.$("ds-decade"), decades.map(({ key, text }) => [key, text]), mine.key);
+      this.$("ds-about").textContent = (mine && mine.about) || "";
+    }
+
+    pickDataset(change) {
+      Object.assign(this.data, change);
+      this.renderDataset();
+      this.openDataset();
+    }
+
+    // (of one that nothing is held of the server says so, and lets go of what was shown)
+    async openDataset() {
+      this.stopPlay();
+      this.datasetSeen = this.data.decade || sxKey(this.row);
+      this.opening += 1;
+      const reply = await post("api/viewer/store_open", { viewer: this.number, key: this.datasetSeen });
+      this.opening -= 1;
+      if (!reply.ok) toast(reply.error || "That cannot be done now.");
+    }
+
+    // the time and depth shown, for the dataset that comes next, and the colours, for when its variable does
+    keepDataset() {
+      const now = this.inStream();
+      if (!now) return;
+      const { cmap, vmin, vmax, log, fixed, coast } = this.pick;
+      this.data.when = this.streamOf(now.stream).times[this.pick.step] || this.data.when;
+      if (now.levels > 1) this.data.depth = now.level_values[this.pick.level];
+      this.data.looks.set(this.pick.names[0], { cmap, vmin, vmax, log, fixed, coast });
+    }
+
+    // the dataset that has been read: at the time and depth of the one before it, if it has them
+    takeDataset() {
+      const [name] = Object.keys(this.catalogue.variables), [now] = this.catalogue.variables[name].streams, { times } = this.catalogue.streams[0];
+      const level = now.levels > 1 ? now.level_values.indexOf(this.data.depth) : -1;
+      Object.assign(this.pick, {
+        names: [name], stream: now.stream, step: Math.max(0, times.indexOf(this.data.when)), level: level < 0 ? now.surface_level || 0 : level,
+        ...(this.data.looks.get(name) || { cmap: "", vmin: "", vmax: "", fixed: false, log: this.catalogue.store.log }),
+      });
+      if (!this.heldAt(this.pick.step)) this.pick.level = now.surface_level || 0;
+    }
+
+    // whether a step has the depth shown: only the surface of some months can be in the data store
+    heldAt(step) {
+      const now = this.inStream(), levels = now && now.levels_at;
+      return !levels || levels[step].includes(this.pick.level);
+    }
+
+    // the values are in other units: limits typed for them as they were are of no use, nor are the frames read ahead
+    unitsChanged() {
+      this.missingNumber += 1;
+      for (const panel of linked.on && linked.same ? [this, linked.lead] : [this]) Object.assign(panel.pick, { vmin: "", vmax: "", fixed: false });
+      for (const one of linked.on ? [this, linked] : [this]) one.spotScales.clear();
+      if (linked.on) linked.unitsChanged();
+      this.scale = null;
+      this.forgetFrames();
+      if (this.pick.names.length) this.requestPlot(0);
+    }
+
+    // what the units of the map are, under the variables chosen, and what OceanVal could not tell of them (of every map's, if
+    // they move together). A map not drawn yet is in those of its files
+    renderUnits() {
+      const now = this.inStream(), maps = linked.lead === this && linked.same ? linked.shown() : [this];
+      this.$("units").hidden = !now;
+      if (!now) return;
+      const of = (panel) => (panel.unitsSaid && panel.unitsSaid.key === panel.mapKey() ? panel.unitsSaid.said : null), said = of(this);
+      const shown = this.$("info").querySelector("[data-units]");
+      if (shown && said && said.changed) shown.textContent = `${said.units || "none"} (in the files: ${said.own || "none"})`;
+      else if (shown) shown.textContent = shown.dataset.units;
+      const doubts = maps.map(of).filter((one) => one && one.doubt).map((one) => one.doubt);
+      this.$("units-doubt").replaceChildren(...[...new Set(doubts)].map((text) => line(text, "warn")));
     }
 
     renderScan(scan) {
@@ -5205,6 +5444,7 @@
       this.leaveSpot();
       this.disposeFigures();
       this.spotScales.clear();
+      if (this.isStore) this.keepDataset();
       this.catalogue = null;
       this.shown = null;
       this.timesNumber = null;
@@ -5234,6 +5474,7 @@
         return;
       }
       if (!reply.ok || reply.number !== number) return;
+      if (this.isStore) this.keepDataset();
       this.catalogue = reply;
       this.timesNumber = timesAtLoad;
       Object.assign(this.pick, { names: [], stream: null, step: 0, level: 0, first: "", last: "" });
@@ -5241,14 +5482,16 @@
       this.forgetFrames();
       this.$("search").value = "";
       this.clearPlot();
+      if (this.isStore) this.takeDataset();
       this.renderList();
       this.renderSide();
       this.renderYears();
       renderBar();
-      if (activePanel === this.number) this.$("search").focus({ preventScroll: true });
+      if (activePanel === this.number && !this.isStore) this.$("search").focus({ preventScroll: true });
       this.toastUnreadable();
       if (this.mirrorPending) this.applyMirror(this.mirrorPending);
       linked.sync();
+      if (this.isStore) this.requestPlot(0);
     }
 
     // ---- following the same simulation in another tab ----
@@ -5345,10 +5588,11 @@
 
     // the variables its map is of: its own, or of a map that moves with another's, those that go with the other's (null: not known)
     chosenNames() {
-      return linked.lead && linked.lead !== this ? linked.namesOf(this) || [] : this.pick.names;
+      return linked.lead && linked.lead !== this && linked.same ? linked.namesOf(this) || [] : this.pick.names;
     }
 
     renderList() {
+      if (this.isStore) { if (this.row) this.renderDataset(); return; }
       if (!this.catalogue) return;
       const found = this.matching(), chosen = this.chosenNames();
       this.listActive = Math.min(this.listActive, found.length - 1);
@@ -5442,7 +5686,10 @@
     // the variables picked in the list (when: the time to go to, if not the one shown). A simulation whose map moves with
     // another's has them settled with it: see LinkedMaps.chose
     pickNames(names, when = "") {
-      if (linked.lead && linked.lead !== this) { linked.chose(this, names); return; }
+      if (linked.lead && linked.lead !== this) {
+        if (linked.same) { linked.chose(this, names); return; }
+        linked.lead.stopPlay();
+      }
       const before = this.inStream();
       this.pick.names = names;
       this.settle();
@@ -5496,10 +5743,14 @@
       const abouts = this.pick.names.map((name) => this.catalogue.variables[name]);
       const about = abouts[0];
       const sum = this.pick.names.length > 1;
+      // (they are written in when it is known what the map is in: see renderUnits)
+      const units = new Set(abouts.map((one) => one.units));
       const info = sum
         ? [["Sum of", this.pick.names.map((name, index) => `${name}${abouts[index].units ? ` (${abouts[index].units})` : ""}`).join(" + "), true]]
         // (the variable's name and description are in the list above)
-        : [["Units", about.units]];
+        : [];
+      if (now) info.push(["Units", (units.size === 1 && about.units) || (sum ? "of each variable" : "not in the files")]);
+      else if (!sum) info.push(["Units", about.units]);
       if (now) {
         const stream = this.streamOf(now.stream);
         if (now.mesh) info.push(["FVCOM mesh", now.mesh === "node" ? "values on the nodes" : "values on the elements (triangles)"]);
@@ -5511,10 +5762,11 @@
         if (stream.pending > 0) info.push(["Time resolution", "being read"]);
       }
       // under the list of another simulation, whose these are is said
-      if (linked.lead === this && linked.listed !== this) info.unshift(["Simulation", linked.title(this)]);
+      if (linked.lead === this && linked.listed !== this && linked.same) info.unshift([this.isStore ? "Dataset" : "Simulation", linked.title(this)]);
       this.$("info").replaceChildren(...info.filter(([, value]) => value).flatMap(([key, value, mono]) => [
-        el("dt", { text: key }), el("dd", { class: mono ? "is-mono" : "", text: value }),
+        el("dt", { text: key }), el("dd", { class: mono ? "is-mono" : "", text: value, "data-units": key === "Units" ? value : null }),
       ]));
+      this.renderUnits();
 
       // the file types that hold it (all of them, for a sum)
       const holders = this.streamsFor(this.pick.names);
@@ -5797,10 +6049,15 @@
       return promise;
     }
 
-    stepsAhead(from, count) {
+    // the steps an animation goes through: those of the years chosen that have the depth shown
+    steps() {
       const span = this.windowOf(this.streamOf(this.inStream().stream));
-      const total = span.hi - span.lo + 1;
-      return Array.from({ length: Math.min(count, total) }, (_, i) => span.lo + ((from - span.lo + i) % total));
+      return Array.from({ length: span.hi - span.lo + 1 }, (_, at) => span.lo + at).filter((step) => this.heldAt(step));
+    }
+
+    stepsAhead(from, count) {
+      const all = this.steps(), first = Math.max(0, all.findIndex((step) => step >= from));
+      return Array.from({ length: Math.min(count, all.length) }, (_, at) => all[(first + at) % all.length]);
     }
 
     readyAhead(from, count) {
@@ -5819,7 +6076,9 @@
     // the years chosen are part of what the scale is for
     scaleKey() {
       const span = this.pick.stream === null ? null : this.windowOf(this.streamOf(this.pick.stream));
-      return JSON.stringify([this.pick.names, this.pick.stream, this.pick.level, span && span.lo, span && span.hi, this.pick.log]);
+      // (and of maps with a scale each, what every one of them is of)
+      const others = linked.lead === this && !linked.same ? linked.shown().map(({ pick }) => [pick.names, pick.stream, pick.log]) : null;
+      return JSON.stringify([this.pick.names, this.pick.stream, this.pick.level, span && span.lo, span && span.hi, this.pick.log, others]);
     }
 
     // the part of the map on the screen, as JSON of west, east, south, north ("": all of it)
@@ -5837,13 +6096,15 @@
         stream: String(this.pick.stream), vars: JSON.stringify(this.pick.names), level: String(this.pick.level),
         first: String(span.lo), last: String(span.hi), viewer: String(this.number), ...asked,
       });
-      return { reply, scale: { key, area, values: reply.ok && reply.vmin !== null ? [reply.vmin, reply.vmax] : null } };
+      const ends = (one) => (one && one.ok && one.vmin !== null ? [one.vmin, one.vmax] : null);
+      // (each: that of every map, by its number, if they have a scale each)
+      return { reply, scale: { key, area, values: reply.each ? null : ends(reply), each: Object.fromEntries(Object.entries(reply.each || {}).map(([number, one]) => [number, ends(one)])) } };
     }
 
     // the range of the variable over the whole run in the area shown, once for the variables and level shown
     async ensureScale(run) {
       if (this.scale && this.scale.key === this.scaleKey()) { this.renewScale(); return true; }
-      if (this.limit("vmin") !== "" && this.limit("vmax") !== "") return true;
+      if (this.limit("vmin") !== "" && this.limit("vmax") !== "" && !(linked.on && !linked.same)) return true;
       this.$("play-status").textContent = "Preparing the animation…";
       const { reply, scale } = await this.askScale();
       if (run !== this.playRun) return false;
@@ -5915,8 +6176,7 @@
       if (!now) return;
       const stream = this.streamOf(now.stream);
       if (stream.pending > 0) return;
-      const span = this.windowOf(stream);
-      const total = span.hi - span.lo + 1;
+      const steps = this.steps(), total = steps.length;
       if (total < 2) return;
       // nothing else is to draw while it plays
       clearTimeout(this.plotTimer);
@@ -5925,7 +6185,8 @@
       this.$("plot-error").hidden = true;
       const run = ++this.playRun;
       this.setPlaying(true);
-      this.playNext = this.pick.step >= span.hi ? span.lo : this.pick.step + 1;
+      const after = (step) => steps.find((one) => one > step) ?? steps[0];
+      this.playNext = after(this.pick.step);
       const current = () => this.playing && run === this.playRun;
       let due = 0;
       while (current()) {
@@ -5958,7 +6219,7 @@
         this.$("play-status").textContent = "";
         await this.showFrame(reply, wanted);
         if (!current()) return;
-        this.playNext = span.lo + ((wanted - span.lo + 1) % total);
+        this.playNext = after(wanted);
         this.topUp();
       }
     }
@@ -5969,6 +6230,8 @@
       if (!now) return;
       this.lastClim = reply.clim || null;
       this.pick.step = step;
+      this.tellUnits(reply);
+      this.tellSaid(reply);
       if (linked.lead === this) await linked.draw(reply);
       else await this.drawAlone(reply);
       this.updateTime(now);
@@ -5989,6 +6252,20 @@
       };
     }
 
+    // what the map of a reply is in (the linked maps' are told as they are drawn)
+    tellUnits(reply) {
+      if (!reply.units_said) return;
+      this.unitsSaid = { key: this.mapKey(), said: reply.units_said };
+      this.renderUnits();
+    }
+
+    // what the server says of the map of a dataset: the area held then, if it is not the same at every time
+    tellSaid(reply) {
+      const said = (reply.said || []).join(" ");
+      this.$("said").hidden = !said;
+      this.$("said").textContent = said;
+    }
+
     // a problem with what was drawn, said once (the Natural Earth coastline that could not be fetched)
     tellWarning(text) {
       if (text && text !== this.lastWarning) toast(text);
@@ -6007,7 +6284,8 @@
       this.$("plot-empty").hidden = false;
       this.$("plot-busy").hidden = true;
       this.$("plot-error").hidden = true;
-      if (this.catalogue && this.pick.names.length && this.pick.stream === null) {
+      if (this.isStore) this.$("plot-empty").replaceChildren();
+      else if (this.catalogue && this.pick.names.length && this.pick.stream === null) {
         this.$("plot-empty").replaceChildren(el("div", {}, el("strong", { text: "Choose the file type" }), "They are in more than one: say which on the left."));
       } else {
         this.$("plot-empty").replaceChildren(el("div", {}, el("strong", { text: "Choose a variable" }), "Search for it on the left."));
@@ -6028,20 +6306,29 @@
       this.plotTimer = setTimeout(async () => {
         const reply = await this.fetchFrame(this.pick.step);
         if (number !== this.plotNumber) return;
-        this.$("plot-busy").hidden = true;
-        if (linked.lead === this) linked.busy(false);
+        // (until the map is there, not only read. Another that leads by now has asked for its own)
+        const arrived = () => {
+          if (number !== this.plotNumber || (linked.lead && linked.lead !== this)) return;
+          this.$("plot-busy").hidden = true;
+          if (linked.lead === this) linked.busy(false);
+        };
         if (!reply.ok) {
+          arrived();
           this.showPlotError(reply.error);
           return;
         }
         this.$("plot-error").hidden = true;
         this.lastClim = reply.clim || null;
+        this.tellUnits(reply);
+        this.tellSaid(reply);
         this.tellWarning(reply.warning);
-        if (linked.lead === this) await linked.draw(reply);
-        else {
-          await this.drawAlone(reply);
-          if (number === this.plotNumber) this.$("plot-empty").hidden = true;
-        }
+        try {
+          if (linked.lead === this) await linked.draw(reply);
+          else {
+            await this.drawAlone(reply);
+            if (number === this.plotNumber) this.$("plot-empty").hidden = true;
+          }
+        } finally { arrived(); }
         if (number !== this.plotNumber) return;
         const now = this.inStream();
         if (now) this.renderControls(now);
@@ -6231,7 +6518,7 @@
       this.valuesBusy = false;
       if (this.at !== at) { this.askValues(); return; }
       if (!got.ok || this.reply !== reply) return;
-      $(this.lines.values).textContent = `${got.place}: ${this.named(got.values).map(([name, value]) => `${name} ${written(value)}`).join(", ")}${reply.units_text ? ` (${reply.units_text})` : ""}`;
+      $(this.lines.values).textContent = `${got.place}: ${this.named(got.values).map(([name, value, units]) => `${name} ${written(value)}${units && value !== null ? ` ${units}` : ""}`).join(", ")}${reply.units_text ? ` (${reply.units_text})` : ""}`;
     }
 
   }
@@ -6289,6 +6576,12 @@
       this.view = "side";
       // the two panels compared, by number
       this.pair = [];
+      // whether the user has asked for them to move together and not yet said if the variables are the same, and what was said
+      // (null: nothing yet). If they are not, each map has a variable, units and colours of its own, and there is no difference
+      this.asking = false;
+      this.same = null;
+      // whether what they show is still to be taken for the same (see pairUp)
+      this.toPair = false;
       // what the user said goes with the lead's variable or file type in another simulation: "number|lead's" -> name or id.
       // Of a variable it is kept both ways, whichever of the two leads (see answer)
       this.said = new Map();
@@ -6313,7 +6606,12 @@
     }
 
     wire() {
-      $("vw-linked").addEventListener("change", (event) => (event.target.checked ? this.start() : this.stop()));
+      $("vw-linked").addEventListener("change", (event) => {
+        this.asking = event.target.checked;
+        if (this.asking) this.render();
+        else this.stop();
+      });
+      for (const button of document.querySelectorAll("#vw-same [data-same]")) button.addEventListener("click", () => this.saySame(button.dataset.same === "yes"));
       for (const button of $("vw-link-views").children) {
         button.addEventListener("click", () => { if (this.view !== button.dataset.view) { this.view = button.dataset.view; this.lead.stopPlay(); this.render(); this.lead.requestPlot(0); } });
       }
@@ -6337,9 +6635,10 @@
       this.wireBar();
     }
 
-    // the panels whose simulation has been read, in order
+    // the panels whose simulation or dataset has been read, in order. (Of maps that move together one with a dataset is there
+    // while it is read, or if nothing of it is held, as its lists are in the column they share)
     loaded() {
-      return [...panels.values()].filter((panel) => panel.catalogue && panel.slot && panel.slot.view === "viewer").sort((a, b) => a.number - b.number);
+      return [...panels.values()].filter((panel) => panel.slot && ((panel.catalogue && panel.slot.view === "viewer") || (this.on && panel.isStore))).sort((a, b) => a.number - b.number);
     }
 
     // the panels whose maps are shown
@@ -6350,8 +6649,8 @@
 
     // what a simulation is called here: its name, or of files whose names differ in part, that part
     title(panel) {
-      const names = this.loaded().map((one) => panelTitle(one.slot)), own = panelTitle(panel.slot);
-      if (names.length < 2 || !names.every((name) => name.endsWith(".nc"))) return own;
+      const names = this.loaded().filter((one) => !one.isStore).map((one) => panelTitle(one.slot)), own = panelTitle(panel.slot);
+      if (panel.isStore || names.length < 2 || !names.every((name) => name.endsWith(".nc"))) return own;
       const parts = names.map((name) => name.slice(0, -3).split("_")), mine = own.slice(0, -3).split("_");
       if (parts.some((one) => one.length !== mine.length)) return own;
       // the first part that tells them all apart by itself, else every part that differs
@@ -6360,16 +6659,80 @@
       return alone !== undefined ? mine[alone] : differ.map((at) => mine[at]).join("_") || own;
     }
 
+    // with its variable, where that is not the same on every map
+    label(panel) { return this.same || panel.isStore || !panel.pick.names.length ? this.title(panel) : `${this.title(panel)}: ${panel.pick.names.join(" + ")}`; }
+
     start() {
-      const all = this.loaded();
-      if (this.on || all.length < 2) return;
+      if (this.on || this.loaded().length < 2) return;
       stopAllPlay();
       this.on = true;
+      this.asking = false;
       this.range = null;
-      const last = panels.get(activePanel);
-      this.take(all.includes(last) && last.inStream() ? last : all.find((panel) => panel.inStream()) || all[0]);
+      this.take(this.best());
       this.sync();
       this.lead.requestPlot(0);
+    }
+
+    // the panel to lead: one with a map, and a simulation rather than a dataset, as its variable, times and depths are the
+    // ones looked for in the others
+    best() {
+      const all = this.loaded(), last = panels.get(activePanel);
+      const order = [(panel) => panel === last && panel.inStream() && !(panel.isStore && this.same), (panel) => !panel.isStore && panel.inStream(), (panel) => panel.inStream(), (panel) => panel.catalogue];
+      return order.map((wanted) => all.find(wanted)).find(Boolean) || all[0];
+    }
+
+    // whether the variables are the same, as the user says
+    saySame(yes) {
+      const before = this.same;
+      if (!this.on && !this.asking) return;
+      this.same = this.toPair = yes;
+      if (!yes) this.view = "side";
+      if (!this.on) { this.start(); return; }
+      this.lead.stopPlay();
+      if (before !== yes) {
+        for (const panel of this.loaded()) { panel.scale = null; panel.spotScales.clear(); }
+        this.spotScales.clear();
+        this.lead.forgetFrames();
+        this.leaveSpot();
+        this.list(this.listed);
+        this.render();
+      }
+      this.lead.requestPlot(0);
+    }
+
+    // What is mapped is the same, the user has said: what each shows goes with what the lead does, if its name does not say so
+    pairUp() {
+      const lead = this.lead, wanted = lead.pick.names, { keyOf } = this;
+      this.toPair = false;
+      for (const panel of this.loaded()) {
+        if (panel === lead || !panel.catalogue || this.namesOf(panel)) continue;
+        const own = panel.isStore ? Object.keys(panel.catalogue.variables) : panel.pick.names;
+        if (own.length !== 1 || (wanted.length !== 1 && !panel.isStore)) continue;
+        this.said.set(keyOf(lead, own[0]), wanted.join("+"));
+        if (wanted.length === 1) this.said.set(keyOf(panel, wanted[0]), own[0]);
+      }
+    }
+
+    // the datasets on show that have not been said to be of the lead's variable, as it, or theirs, is another than it was
+    unsaid() {
+      if (!this.on || !this.same || !this.lead || !this.lead.inStream()) return [];
+      return this.shown().filter((panel) => panel !== this.lead && panel.isStore && panel.catalogue && !this.namesOf(panel));
+    }
+
+    // what is kept of what the user said of a panel (a dataset is the same one when it is read again)
+    keyOf(panel, what) { return `${panel.number}|${panel.isStore ? "store" : panel.shown}|${what}`; }
+
+    // whose units the maps are all in: the lead's, or if that is a dataset those of the first simulation that goes with it
+    unitsFrom() {
+      const lead = this.lead;
+      return !lead.isStore ? lead : this.shown().find((panel) => !panel.isStore && !this.goes(panel).problem) || lead;
+    }
+
+    // what the server is told of that
+    together() {
+      if (!this.same) return { same: "0" };
+      const from = this.unitsFrom(), { stream, vars } = from === this.lead ? {} : this.goes(from);
+      return from === this.lead ? {} : { units_of: JSON.stringify({ viewer: from.number, label: this.title(from), stream, vars }) };
     }
 
     // the panel that leads: its column is the shared one
@@ -6388,9 +6751,17 @@
       this.listed = panel;
       // the lead's own list is out of sight meanwhile, in the column of the one listed
       if (panel !== lead) panel.$("side-body").prepend(lead.$("picker"));
+      // (and its units and colours, where each map has its own)
+      if (panel !== lead && !this.same) {
+        for (const [from, to] of [[lead, panel], [panel, lead]]) { to.$("side-body").prepend(from.$("chosen")); to.$("when-box").after(from.$("streams"), from.$("controls")); }
+        panel.renderSide();
+      }
       // (the drop-down is not moved when it is what was used, or it would lose the keyboard)
       if (whose.parentElement !== body) body.prepend(whose);
       whose.after(panel.$("picker"), $("vw-link-asks"));
+      for (const [name, text] of Object.entries(panel.isStore ? {} : { tabindex: "0", "data-tip": "Click a variable to map it. Use the + buttons to map the sum of several variables." })) whose.firstElementChild.setAttribute(name, text);
+      whose.firstElementChild.classList.toggle("vw-tip", !panel.isStore);
+      if (panel.isStore) whose.firstElementChild.removeAttribute("tabindex");
       this.listKey = "";
       this.renderListed();
       lead.renderSide();
@@ -6400,7 +6771,13 @@
 
     // each list in the column of its own panel
     sendListsHome() {
-      for (const panel of panels.values()) panel.$("side-body").prepend(panel.$("picker"));
+      for (const panel of panels.values()) {
+        const body = panel.$("side-body"), part = (name) => panel.$(name);
+        body.prepend(part("picker"));
+        if (part("controls").parentElement === body && part("chosen").parentElement === body) continue;
+        part("picker").after(part("chosen"));
+        part("when-box").after(part("streams"), part("controls"));
+      }
     }
 
     // Another panel leads, from what lend gave it (act: what is done once it does). The list stays as far down as it was, and
@@ -6431,6 +6808,7 @@
     // goes with the lead's, that is the answer. Only if neither does the panel lead
     chose(panel, names) {
       const lead = this.lead, wanted = lead.pick.names, has = (one) => one in lead.catalogue.variables;
+      if (!lead.catalogue) { this.passTo(panel, () => panel.pickNames(names)); return; }
       if (!names.length || (names.every(has) && lead.streamsFor(names).length)) { lead.pickNames(names); return; }
       if (names.length === 1 && wanted.length === 1 && !this.namesOf(panel)) { this.answer(panel, wanted[0], names[0]); return; }
       const known = names.length === 1 ? this.told(lead, names[0]) : undefined;
@@ -6444,12 +6822,12 @@
 
     // what the user said of a panel: which of its variables, or file types, goes with what
     told(panel, what) {
-      return this.said.get(`${panel.number}|${panel.shown}|${what}`);
+      return this.said.get(this.keyOf(panel, what));
     }
 
     // value is the variable (or the file type) of a panel that goes with the lead's
     answer(panel, what, value) {
-      const lead = this.lead, key = (one, of) => `${one.number}|${one.shown}|${of}`;
+      const lead = this.lead, key = this.keyOf;
       if (what === lead.pick.names[0]) {
         // (one that was wrong is forgotten)
         const before = this.told(panel, what);
@@ -6474,8 +6852,7 @@
         this.head(panel, null);
         panel.$("title").title = "";
         if (panel.slot) panel.$("title").textContent = panelTitle(panel.slot);
-        const missing = panel.missingBox;
-        if (missing) { missing.firstElementChild.textContent = "Set to missing value"; panel.missingHome.append(missing); }
+        this.missingHome(panel);
       }
       const lead = this.lead;
       this.lead = null;
@@ -6492,14 +6869,24 @@
       this.diff.disposeFigures();
     }
 
+    // a panel's missing value in its own options
+    missingHome(panel) {
+      const missing = panel.$("missing");
+      missing.firstElementChild.textContent = "Set to missing value";
+      panel.$("c-colour").append(missing);
+    }
+
     // each goes on from where the maps were, with its own column
     stop() {
-      if (!this.on) return;
+      this.asking = false;
+      if (!this.on) { this.render(); return; }
       this.giveBack();
       this.on = false;
+      this.same = null;
       this.listed = null;
       this.view = "side";
       this.render();
+      for (const panel of panels.values()) if (panel.isStore && !panel.catalogue) { panel.renderSide(); panel.renderStage(); }
       for (const panel of this.loaded()) {
         panel.scale = null;
         panel.$("plot-busy").hidden = true;
@@ -6515,6 +6902,7 @@
     leaving(numbers) {
       if (!this.on || !this.lead) return;
       const gone = (panel) => !numbers.includes(panel.number), listed = gone(this.listed);
+      for (const panel of panels.values()) if (gone(panel)) panel.linkedMap = false;
       if (gone(this.lead)) this.giveBack();
       else if (listed) this.list(this.lead);
       if (listed && !this.lead) this.listed = null;
@@ -6526,13 +6914,17 @@
       if (this.on && all.length < 2) { this.stop(); return; }
       if (this.on) {
         let changed = !this.lead;
-        if (!this.lead) this.take(all.find((panel) => panel.inStream()) || all[0]);
+        if (!this.lead) this.take(this.best());
+        // (another dataset is being read for it, or nothing is held of the one picked)
+        else if (!this.lead.catalogue && this.best().catalogue) { this.passTo(this.best()); return; }
         for (const panel of all) {
           if (panel.linkedMap) continue;
           changed = true;
           panel.linkedMap = true;
           // its map as it was is not on the shared scale or longitudes
           panel.disposeFigures();
+          // (one that has just been given the data store is picked from in the column)
+          if (panel.isStore && !panel.catalogue) this.list(panel);
         }
         this.render();
         if (changed) this.lead.requestPlot(0);
@@ -6541,12 +6933,14 @@
 
     render() {
       const all = this.loaded(), numbers = all.map((panel) => panel.number);
+      if (all.length < 2) this.asking = false;
       $("vw-link").hidden = Boolean(MIRROR) || all.length < 2;
-      $("vw-linked").checked = this.on;
+      $("vw-linked").checked = this.on || this.asking;
+      this.renderSame();
       this.pair = this.pair.filter((number) => numbers.includes(number));
       for (const number of numbers) if (this.pair.length < 2 && !this.pair.includes(number)) this.pair.push(number);
       const two = this.on && this.view !== "side";
-      $("vw-link-views").hidden = !this.on;
+      $("vw-link-views").hidden = !this.on || !this.same;
       for (const button of $("vw-link-views").children) button.setAttribute("aria-pressed", String(button.dataset.view === this.view));
       $("vw-link-pair").hidden = !two || all.length < 3;
       $("vw-link-word").textContent = this.view === "swipe" ? "and" : "minus";
@@ -6574,15 +6968,23 @@
         if (this.view !== "swipe" || panel !== shown[1]) panel.$("plot-wrap").style.clipPath = "";
         panel.$("title").textContent = this.title(panel);
         panel.$("title").title = panelTitle(panel.slot);
-        // a missing value is each simulation's own, so each has its box, in the lead's options
-        const missing = panel.missingBox || (panel.missingBox = panel.side.querySelector(".vw-missing"));
-        panel.missingHome = panel.missingHome || missing.parentElement;
+        // a missing value is each simulation's own, so each has its box: in the lead's options, if those are every map's
+        if (!this.same) { this.missingHome(panel); continue; }
+        const missing = panel.$("missing");
         missing.firstElementChild.textContent = `Set to missing value in ${this.title(panel)}`;
-        this.lead.missingBox && this.lead.missingHome && this.lead.missingHome.append(missing);
+        this.lead.$("c-colour").append(missing);
       }
       $("vw-diff").querySelector("[data-diff=title]").textContent = shown.length > 1 ? `${this.title(shown[0])} minus ${this.title(shown[1])}` : "";
       this.renderHow();
       this.placeBar();
+    }
+
+    // whether the variables are the same: asked as the maps are to move together, and again once one of them is another
+    renderSame() {
+      const asked = this.asking || this.unsaid().length > 0;
+      $("vw-same").hidden = !this.on && !this.asking;
+      $("vw-same").classList.toggle("needs-answer", asked);
+      for (const button of document.querySelectorAll("#vw-same [data-same]")) button.setAttribute("aria-pressed", String(!asked && this.same === (button.dataset.same === "yes")));
     }
 
     // How the maps on show were made, at the top: whether anything was regridded. Nothing is said while there are no maps, or
@@ -6590,8 +6992,9 @@
     renderHow() {
       const reply = this.reply;
       let text = "";
-      if (reply && this.view !== "difference") text = "Each map is on its simulation's own grid. Nothing is regridded.";
-      else if (reply && reply.hasDifference && reply.pair === JSON.stringify(this.pair)) text = reply.note || "Both simulations are on the same grid, so nothing is regridded.";
+      if (reply && !this.same) text = "Each map is on its own grid, with its own units and colours.";
+      else if (reply && this.view !== "difference") text = "Each map is on its own grid. Nothing is regridded.";
+      else if (reply && reply.hasDifference && reply.pair === JSON.stringify(this.pair)) text = reply.note || "Both maps are on the same grid, so nothing is regridded.";
       $("vw-read-how").replaceChildren(...(text ? [icon("info"), el("span", { text })] : []));
     }
 
@@ -6661,8 +7064,8 @@
       if (!best) return false;
       const { panel, goes, theirs } = best, { names, stream, step, level } = lead.pick, month = own.months[step];
       // what goes with what is as it was, the other way about
-      const say = (what, value) => this.said.set(`${lead.number}|${lead.shown}|${what}`, value);
-      if (names.length === 1 && names[0] !== goes.vars[0]) say(goes.vars[0], names[0]);
+      const say = (what, value) => this.said.set(this.keyOf(lead, what), value);
+      if (this.same && (panel.isStore || (names.length === 1 && names[0] !== goes.vars[0]))) say(goes.vars[0], names.join("+"));
       say(`type ${names.join("+")}`, stream);
       this.lend(panel, { ...goes, step: Math.max(0, theirs.months.indexOf(month)) });
       Object.assign(panel.pick, { first: "", last: "" });
@@ -6673,7 +7076,10 @@
     // the same whatever the step: the file type, variables and level
     goes(panel) {
       const lead = this.lead, now = lead.inStream(), name = this.title(panel);
+      if (!panel.catalogue) return { problem: panel.notThere() || "Reading the observations." };
       if (panel === lead) return { stream: now.stream, vars: lead.pick.names, level: lead.pick.level };
+      if (!this.same) return this.goesAlong(panel, now, name);
+      if (panel.isStore && !this.namesOf(panel)) return { problem: "Say above whether the variables are the same." };
       const wanted = lead.pick.names, has = (one) => one in panel.catalogue.variables;
       const found = this.asks(panel);
       if (!found.names) return { problem: wanted.length > 1 ? `${name} does not have all of ${wanted.join(", ")}.` : `Say on the left which variable of ${name} is ${wanted[0]}.` };
@@ -6683,10 +7089,25 @@
       return level.problem ? level : { stream: found.stream, vars: found.names, level: level.level };
     }
 
+    // of a panel with a variable of its own: that, at the lead's depth if both have depths to go by, else at its own
+    goesAlong(panel, now, name) {
+      const own = panel.inStream();
+      if (!own) return { problem: panel.pick.names.length ? `Say on the left which file type of ${name} to use.` : `Choose a variable of ${name} on the left.` };
+      const level = now.vertical && now.levels > 1 ? this.levelOf(now, this.lead.pick.level, own, name) : { problem: true };
+      return { stream: own.stream, vars: panel.pick.names, level: level.problem ? panel.pick.level : level.level };
+    }
+
     // the variables of a panel that are the lead's: of the same names, or what the user said is the lead's (null: not known)
     namesOf(panel) {
-      const wanted = this.lead.pick.names, has = (one) => one in panel.catalogue.variables;
-      if (panel === this.lead || wanted.every(has)) return wanted;
+      const lead = this.lead, wanted = lead.pick.names, has = (one) => one in panel.catalogue.variables;
+      if (panel === lead) return wanted;
+      if (!panel.catalogue) return null;
+      if (!this.same) return panel.pick.names.length ? panel.pick.names : null;
+      if (panel.isStore) {
+        const [own] = Object.keys(panel.catalogue.variables);
+        return (lead.isStore && wanted[0] === own) || this.told(lead, own) === wanted.join("+") ? [own] : null;
+      }
+      if (wanted.every(has)) return wanted;
       const one = wanted.length === 1 ? this.told(panel, wanted[0]) : undefined;
       return one !== undefined && has(one) ? [one] : null;
     }
@@ -6722,7 +7143,7 @@
           rows.push(el("label", {}, el("span", { class: "g-label", text }), list));
         };
         for (const panel of this.shown()) {
-          if (panel === this.lead) continue;
+          if (panel === this.lead || panel.isStore || !this.same) continue;
           const found = this.asks(panel), wanted = this.lead.pick.names[0];
           if (found.variable) {
             row(panel, `Which variable of ${this.title(panel)} is ${wanted}?`,
@@ -6780,9 +7201,10 @@
 
     // the heading of a panel says what its map is of (null: it has none), as each can have its own name for the variable
     head(panel, map) {
-      const at = map ? this.atText(panel, map) : "";
+      const at = map ? this.atText(panel, map) : "", units = !this.same && panel.unitsSaid && panel.unitsSaid.said.units;
       panel.$("at").textContent = at;
-      panel.$("of").textContent = map ? map.vars.join(" + ") + (at ? " · " : "") : "";
+      // (with its units, where those are not every map's)
+      panel.$("of").textContent = map ? map.vars.join(" + ") + (units ? ` (${units})` : "") + (at ? " · " : "") : "";
     }
 
     // a map's time and depth, in words
@@ -6804,7 +7226,7 @@
     // why the two have no difference at a step, or null
     unlike(maps) {
       const [one, two] = this.pair.map((number) => maps.get(panels.get(number)));
-      if (!one || !two) return "Two simulations are needed.";
+      if (!one || !two) return "Two maps are needed.";
       if (one.problem || two.problem) return one.problem || two.problem;
       if (one.exact && two.exact) return null;
       const [first, second] = this.pair.map((number) => { const panel = panels.get(number); return `${this.title(panel)} is ${panel.streamOf(maps.get(panel).stream).resolution}`; });
@@ -6813,14 +7235,21 @@
 
     asked(maps) {
       return JSON.stringify([...maps].filter(([, map]) => !map.problem).map(([panel, map]) => ({
-        viewer: panel.number, label: this.title(panel), stream: map.stream, vars: map.vars, step: map.step, level: map.level,
+        viewer: panel.number, label: this.label(panel), stream: map.stream, vars: map.vars, step: map.step, level: map.level,
+        ...(this.same ? {} : this.coloursOf(panel)),
       })));
+    }
+
+    // the colours of a map that has its own
+    coloursOf({ pick, limit }) {
+      const at = (name) => (pick.fixed ? pick[name] : "");
+      return { cmap: pick.cmap, vmin: at("vmin"), vmax: at("vmax"), log: pick.log ? "1" : "" };
     }
 
     paramsFor(step) {
       const maps = this.maps(step), limit = this.limit;
       return {
-        ...this.lead.plotParams(), step: String(step), maps: this.asked(maps),
+        ...this.lead.plotParams(), step: String(step), maps: this.asked(maps), ...this.together(),
         difference: this.view === "difference" && !this.unlike(maps) ? JSON.stringify(this.pair) : "",
         dmin: limit ? String(-limit) : "", dmax: limit,
         // (the server has no use for it: a map read with another missing value, or before its times were in, is not this one)
@@ -6837,9 +7266,9 @@
         const first = reach(panel, span.lo, 1, span.hi), last = first && reach(panel, span.hi, -1, span.lo);
         // (one that goes by the month has any of its steps between them)
         if (first && this.byMonth(panel)) { first.step = 0; last.step = panel.streamOf(first.stream).steps - 1; }
-        if (first) maps.push({ viewer: panel.number, label: this.title(panel), stream: first.stream, vars: first.vars, level: first.level, first: Math.min(first.step, last.step), last: Math.max(first.step, last.step), centre: this.centres[panel.number] ?? null });
+        if (first) maps.push({ viewer: panel.number, label: this.label(panel), log: panel.pick.log ? "1" : "", stream: first.stream, vars: first.vars, level: first.level, first: Math.min(first.step, last.step), last: Math.max(first.step, last.step), centre: this.centres[panel.number] ?? null });
       }
-      return { maps: JSON.stringify(maps) };
+      return { maps: JSON.stringify(maps), ...this.together() };
     }
 
     // ---- a click on any of the maps: the plots of every simulation shown (see oceanval.viewer_linked_point) ----
@@ -6893,7 +7322,7 @@
     get pick() { return this.lead.pick; }
     streamOf(id) { return this.lead.streamOf(id); }
     windowOf(stream) { return this.lead.windowOf(stream); }
-    stillReading() { return this.shown().some((panel) => panel.catalogue.streams.some((stream) => stream.pending > 0)); }
+    stillReading() { return this.shown().some((panel) => panel.catalogue && panel.catalogue.streams.some((stream) => stream.pending > 0)); }
 
     // What the pop-out asks of each simulation at a step of the lead's, for the server, and what stops one of them being
     // there, in words. every: for a plot of every time, which has one with no output at that step too, at a step of its own
@@ -6909,20 +7338,35 @@
         if (problem) { if (shown.includes(panel)) problems.push(problem); continue; }
         const at = map.problem ? (own ? own.lo : 0) : map.step;
         asked.push({
-          viewer: panel.number, label: this.title(panel), stream: goes.stream, vars: goes.vars, level: goes.level, step: at,
+          viewer: panel.number, label: this.label(panel), stream: goes.stream, vars: goes.vars, level: goes.level, step: at,
           when: stream.times[at] || "", first: own ? own.lo : "", last: own ? own.hi : "", absent: Boolean(map.problem),
           drawn: map.problem ? null : drawn[panel.number], centre: centres[panel.number] ?? Object.values(centres)[0] ?? null,
           colour: all.indexOf(panel), aside: !shown.includes(panel), by_month: byMonth ? this.byMonth(panel, !every) : "",
+          ...(this.same ? {} : this.coloursOf(panel)),
         });
       }
-      const pair = shown.length === 2 ? JSON.stringify(shown.map((panel) => panel.number)) : "";
-      return { params: { maps: JSON.stringify(asked), difference: pair }, problems };
+      const pair = shown.length === 2 && this.same ? JSON.stringify(shown.map((panel) => panel.number)) : "";
+      return { params: { maps: JSON.stringify(asked), difference: pair, ...this.together() }, problems };
+    }
+
+    // the values are in other units (see ViewerPanel.unitsChanged)
+    unitsChanged() {
+      this.limit = $("vw-diff-limit").value = "";
+      $("vw-diff-limit").classList.remove("is-invalid");
+      this.keptLimit = null;
+      this.lead.scale = null;
+      this.lead.forgetFrames();
     }
 
     // whether there is anything to ask for: the lead has a variable, in a file type
     ready() {
       // (the one that took over has asked)
       if (this.handOver()) return false;
+      // (a map with a variable of its own does not wait for the lead to have one)
+      const other = this.same || this.lead.inStream() ? null : this.shown().find((panel) => panel.inStream());
+      if (other) { this.passTo(other); return false; }
+      if (this.toPair && this.lead.inStream()) this.pairUp();
+      this.renderSame();
       this.renderAsks();
       this.renderListed();
       if (this.lead.inStream()) return true;
@@ -6931,8 +7375,7 @@
     }
 
     busy(on) {
-      for (const panel of this.shown()) panel.$("plot-busy").hidden = !on;
-      this.lead.$("plot-busy").hidden = !on;
+      for (const panel of new Set([...this.shown(), this.lead])) panel.$("plot-busy").hidden = !on && !panel.reading;
       this.diff.$("plot-busy").hidden = !on || this.view !== "difference";
     }
 
@@ -6945,7 +7388,8 @@
       this.renderListed();
       for (const panel of this.loaded()) {
         this.head(panel, null);
-        if (panel !== this.lead) this.say(panel, this.lead.pick.names.length ? "Choose the file type on the left." : "Choose a variable on the left.");
+        if (!panel.catalogue) panel.renderStage();
+        else if (panel !== this.lead) this.say(panel, this.lead.pick.names.length ? "Choose the file type on the left." : "Choose a variable on the left.");
       }
       this.say(this.diff, "");
       this.busy(false);
@@ -6970,17 +7414,21 @@
         const map = maps.get(panel), got = reply.maps[panel.number];
         if (map.problem || !got || !got.ok) {
           this.head(panel, null);
-          this.say(panel, map.problem || (got && got.error) || "There is no map.");
+          if (panel.catalogue) this.say(panel, map.problem || (got && got.error) || "There is no map.");
+          else { panel.disposeFigures(); panel.renderStage(); }
           continue;
         }
         if (panel !== this.lead) this.lend(panel, map);
+        panel.unitsSaid = got.units_said ? { key: panel.mapKey(), said: got.units_said } : null;
         this.head(panel, map);
+        panel.ownPalettes = got.palettes || null;
         got.params = { stream: String(map.stream), vars: JSON.stringify(map.vars), step: String(map.step), level: String(map.level) };
         drawn[panel.number] = got.drawn;
         centres[panel.number] = got.centre;
         jobs.push([panel, got]);
       }
       this.centres = centres;
+      for (const panel of this.same ? [lead] : Object.keys(drawn).map((number) => panels.get(Number(number)))) panel.renderUnits();
       if (this.view === "difference") {
         const why = this.unlike(maps), got = reply.difference;
         if (why || !got || !got.ok) this.say(this.diff, why || (got ? got.error : ""));
@@ -7025,6 +7473,7 @@
     // The figures of boxes (a Map) coloured by what they show: the simulations' on one scale, and the difference about 0.
     // again: the largest difference is worked out again, not the one an animation keeps
     paint(models, again) {
+      if (!this.same) { for (const [panel, model] of models) if (model) this.paintOwn(panel, model); return; }
       const maps = [...models].filter(([box, model]) => model && box !== this.diff).map(([, model]) => model);
       if (maps.length) this.lead.paint(maps);
       const model = models.get(this.diff);
@@ -7039,6 +7488,16 @@
       const { top } = this.keptLimit || { top: made };
       paintMap(model, { low: -top, high: top }, null);
       $("vw-diff-limit").placeholder = `Largest (${+top.toPrecision(3)})`;
+    }
+
+    // a map on a scale of its own: of what it shows, or the one an animation keeps
+    paintOwn(panel, model) {
+      const { scale } = this.lead, { log, vmin, vmax } = this.coloursOf(panel), key = panel.mapKey();
+      const kept = scale && scale.key === this.lead.scaleKey() ? scale.each[panel.number] : null;
+      const shown = scaleShown([model], { log: Boolean(log), vmin, vmax, kept, last: panel.painted && panel.painted.key === key ? panel.painted.scale : null });
+      if (!shown) return;
+      panel.painted = { key, scale: shown };
+      paintMap(model, shown, panel.ownPalettes);
     }
 
     moved() {
@@ -7059,6 +7518,7 @@
     // a follower is on what its map is of: what a click on it is of, and what it goes on with once unlinked
     lend(panel, map) {
       const lead = this.lead.pick;
+      if (!this.same) { Object.assign(panel.pick, { step: map.step, level: map.level, first: lead.first, last: lead.last }); return; }
       Object.assign(panel.pick, { names: [...map.vars], stream: map.stream, step: map.step, level: map.level, cmap: lead.cmap, log: lead.log, coast: lead.coast, first: lead.first, last: lead.last });
     }
 
@@ -7072,8 +7532,9 @@
     }
 
     named(values) {
-      const names = (key) => (key === "difference" ? "difference" : panels.has(Number(key)) ? this.title(panels.get(Number(key))) : "");
-      return [...this.shown().map((panel) => String(panel.number)), "difference"].filter((key) => key in values).map((key) => [names(key), values[key]]);
+      const of = (key) => panels.get(Number(key)), names = (key) => (key === "difference" ? "difference" : panels.has(Number(key)) ? this.label(of(key)) : "");
+      const units = (key) => (!this.same && of(key) && of(key).unitsSaid ? of(key).unitsSaid.said.units : "");
+      return [...this.shown().map((panel) => String(panel.number)), "difference"].filter((key) => key in values).map((key) => [names(key), values[key], units(key)]);
     }
 
     // ---- the bar of a swipe ----
@@ -7135,6 +7596,8 @@
     // the time of a plot of one, and the depth of a plot of one: they start as the click's, and never move the map. The
     // depths there are to move to, the depth of the figure shown, and the wait for quick presses to end
     step: 0, when: "", level: 0, levels: [], drawnLevel: null, stepTimer: null, stepped: 0,
+    // whether the lines of several maps are in a small plot for each, not all in one: as it was last, whichever plot that was of
+    panels: false,
   };
   // the plot shown, as the server has it (viewer_point.Plot)
   const spotPlot = () => spot.found.plots.find((plot) => plot.kind === spot.kind);
@@ -7230,6 +7693,7 @@
     spot.found = reply;
     if (spot.kind !== null) {
       renderSpotPlace();
+      renderSpotPanels();
       // (one of the linked maps can have had no times of its own until now)
       if (spot.maps !== spotMaps(spotPlot().times).params.maps) followSpot();
     } else if (reply.plots.length === 1) showSpotPlot(reply.plots[0].kind);
@@ -7323,6 +7787,13 @@
     box.value = String(spot.level);
   }
 
+  // whether the lines of several maps are on one plot, or in a small one for each. Those of variables that are not the same always
+  // are, as a heatmap is, and neither has the choice
+  function renderSpotPanels() {
+    $("spot-panels").hidden = spot.panel !== linked || !linked.same || spotPlot().coloured || Object.keys(spot.found.cell).length < 2;
+    for (const button of $("spot-panels").children) button.setAttribute("aria-pressed", String((button.dataset.panels === "yes") === spot.panels));
+  }
+
   function showSpotPlot(kind) {
     clearSpot();
     spot.kind = kind;
@@ -7334,7 +7805,9 @@
     renderSpotLevel();
     $("spot-depths").hidden = plot.depths !== "some";
     $("spot-levels").replaceChildren();
-    $("spot-scale").hidden = !plot.coloured;
+    // (variables that are not the same have a scale each)
+    $("spot-scale").hidden = !plot.coloured || (spot.panel === linked && !linked.same);
+    renderSpotPanels();
     renderSpotScale();
     $("spot-card").dataset.view = "plot";
     renderSpotPlace();
@@ -7356,7 +7829,7 @@
     let seen = "";
     while (run === spot.run) {
       const reply = await askServer(`${spot.panel.pointPath}/plot`, {
-        ...asked, page: pageId, cell: JSON.stringify(spot.found.cell), kind: spot.kind, seen, ...spotLimits(),
+        ...asked, page: pageId, cell: JSON.stringify(spot.found.cell), kind: spot.kind, seen, ...spotLimits(), panels: spot.panels && !$("spot-panels").hidden ? "1" : "",
         depths: spot.depths ? spot.depths.join(",") : "", colours: JSON.stringify(spot.colours),
       });
       if (run !== spot.run) return;
@@ -7541,6 +8014,12 @@
   for (const id of ["spot-vmin", "spot-vmax"]) {
     $(id).addEventListener("input", () => setSpotScale({ vmin: $("spot-vmin").value.trim(), vmax: $("spot-vmax").value.trim() }, 500));
   }
+  for (const button of $("spot-panels").children) button.addEventListener("click", () => {
+    if (spot.panels === (button.dataset.panels === "yes")) return;
+    spot.panels = !spot.panels;
+    renderSpotPanels();
+    followSpot();
+  });
   $("spot-prev").addEventListener("click", () => nextSpotPlot(-1));
   $("spot-next").addEventListener("click", () => nextSpotPlot(1));
   $("spot-earlier").addEventListener("click", () => moveSpotTime(-1));
@@ -7563,13 +8042,114 @@
     closeSpot();
   });
 
-  // the panels, from the state: one for each simulation, in order, the add button after them
+  // ---- the units of the maps (see oceanval.viewer_units) ----
+  // The Change units pop-out of a panel, or of every map if they move together: the units the first is shown in, which the
+  // others are put in, and what each is converted by, as OceanVal works it out until the user says otherwise. maps: what it is
+  // of, as the server is asked of them; rows: what the server makes of them in the units typed
+  const unitsOf = { opener: null, maps: [], rows: [], asked: 0, timer: null, waiting: null };
+  const VIEWER_UNITS = {
+    // the numbers the user gave, as they were left
+    boxes: () => Object.fromEntries(unitsOf.rows.filter((row) => row.multiplier !== null).map((row) => [row.key, { multiplier: String(row.multiplier), adder: String(row.adder) }])),
+    of: (row) => row.label,
+    unconfirm: () => { $("vw-units-msg").textContent = ""; },
+    cells: (row) => [
+      el("td", {}, el("strong", { text: row.label }), el("small", { text: row.name })),
+      el("td", {}, unitsText(row.own, "not in the files")),
+      el("td", {}, unitsText(row.units, "not known")),
+    ],
+  };
+
+  function openUnits(opener, panel) {
+    panel.stopPlay();
+    const all = linked.lead === panel && linked.same ? linked.maps(panel.pick.step) : new Map([[panel, { stream: panel.pick.stream, vars: panel.pick.names }]]);
+    // (the one whose units they are all in is the first)
+    const from = all.size > 1 ? linked.unitsFrom() : panel, maps = new Map([[from, all.get(from)], ...all]);
+    clearTimeout(unitsOf.timer);
+    Object.assign(unitsOf, {
+      opener, rows: [], timer: null,
+      maps: [...maps].filter(([, map]) => !map.problem).map(([one, map]) => ({ viewer: one.number, label: linked.on ? linked.title(one) : panelTitle(one.slot), stream: map.stream, vars: map.vars })),
+    });
+    $("vw-units-show").value = "";
+    $("vw-units-msg").textContent = "";
+    $("vw-units-body").replaceChildren();
+    $("vw-units-undo").hidden = true;
+    $("vw-units-dialog").hidden = false;
+    BEHIND.forEach((node) => { node.inert = true; });
+    $("vw-units-show").focus();
+    askUnits(null);
+  }
+
+  function closeUnits() {
+    clearTimeout(unitsOf.timer);
+    unitsOf.asked += 1;
+    $("vw-units-dialog").hidden = true;
+    BEHIND.forEach((node) => { node.inert = false; });
+    if (unitsOf.opener && document.contains(unitsOf.opener)) unitsOf.opener.focus();
+  }
+
+  // what the server makes of the units typed (null: those the maps are in), in the table
+  function askUnits(units) {
+    const number = ++unitsOf.asked;
+    clearTimeout(unitsOf.timer);
+    unitsOf.waiting = (async () => {
+      const reply = await askServer("api/viewer/units", { maps: JSON.stringify(unitsOf.maps), ...(units === null ? {} : { units }) });
+      if (number !== unitsOf.asked) return;
+      if (!reply.ok) { $("vw-units-msg").textContent = reply.error; return; }
+      // (unitsRow's words for what it is given)
+      unitsOf.rows = reply.rows.map((row) => ({ ...row, key: String(row.viewer) }));
+      const [lead] = unitsOf.rows;
+      if (units === null) {
+        $("vw-units-show").value = lead.units;
+        $("vw-units-undo").hidden = lead.units === lead.own && unitsOf.rows.every((row) => row.multiplier === null);
+      }
+      $("vw-units-body").replaceChildren(...unitsOf.rows.flatMap((row) => unitsRow(row, VIEWER_UNITS)));
+    })();
+  }
+
+  async function applyUnits(reset = false) {
+    const button = $("vw-units-apply");
+    button.disabled = true;
+    // (the units can have been typed a moment ago)
+    if (!reset && unitsOf.timer !== null) askUnits($("vw-units-show").value);
+    unitsOf.timer = null;
+    await unitsOf.waiting;
+    const reply = await post("api/viewer/units", { maps: unitsOf.maps, units: $("vw-units-show").value, conversions: unitsBoxes("#vw-units-body input"), reset });
+    button.disabled = false;
+    if (reply.ok) { closeUnits(); return; }
+    for (const [key, message] of Object.entries(reply.errors || {})) {
+      document.querySelectorAll(`#vw-units-body input[data-units-key="${CSS.escape(key)}"]`).forEach((box) => box.classList.add("is-invalid"));
+      const slot = document.querySelector(`#vw-units-body [data-units-error="${CSS.escape(key)}"]`);
+      if (slot) slot.textContent = message;
+    }
+    $("vw-units-msg").textContent = reply.error || "";
+    const first = document.querySelector("#vw-units-body .is-invalid");
+    if (first) first.focus();
+  }
+
+  $("vw-units-show").addEventListener("input", () => {
+    clearTimeout(unitsOf.timer);
+    $("vw-units-msg").textContent = "";
+    unitsOf.timer = setTimeout(() => { unitsOf.timer = null; askUnits($("vw-units-show").value); }, 300);
+  });
+  $("vw-units-apply").addEventListener("click", () => applyUnits());
+  $("vw-units-undo").addEventListener("click", () => applyUnits(true));
+  $("vw-units-close").addEventListener("click", closeUnits);
+  $("vw-units-dialog").addEventListener("click", (event) => { if (event.target === $("vw-units-dialog")) closeUnits(); });
+  $("vw-units-dialog").addEventListener("keydown", (event) => {
+    if (event.key === "Escape") { event.preventDefault(); closeUnits(); }
+    else if (event.key === "Enter" && event.target.matches("input")) { event.preventDefault(); applyUnits(); }
+  });
+
+  // the panels, from the state: one for each simulation or dataset, in order, the add button after them
   function renderViewers() {
     // a tab opened by a panel has that panel alone
     const slots = MIRROR ? state.viewer.panels.filter((slot) => slot.id === MIRROR) : state.viewer.panels;
     const numbers = new Set(slots.map((slot) => slot.id));
     // a panel that goes, or whose simulation does, gives back what it shares before it is let go of
-    linked.leaving(slots.filter((slot) => slot.view === "viewer").map((slot) => slot.id));
+    linked.leaving(slots.filter((slot) => slot.view === "viewer" || slot.source === "store").map((slot) => slot.id));
+    // the box of one that is to show something else
+    const boxed = slots.find((slot) => slot.id === setupPanel);
+    if (boxed && boxed.source !== "netcdf") closeSetup();
     for (const [number, panel] of [...panels]) {
       if (numbers.has(number)) continue;
       if (setupPanel === number) closeSetup({ keep: false });
@@ -7593,11 +8173,11 @@
       if (panel.root.parentNode !== grid || grid.children[at] !== panel.root) grid.insertBefore(panel.root, $("vw-add"));
       panel.update(slot);
     }
-    // one form serves every empty panel, so the + waits until the empty panel has its simulation or is removed
-    $("vw-add").hidden = MIRROR || slots.length >= state.viewer.most || slots.some((slot) => slot.view === "setup");
+    // one form serves every empty panel, so the + waits until the empty panel has something to show or is removed
+    $("vw-add").hidden = MIRROR || slots.length >= state.viewer.most || slots.some((slot) => slot.view === "setup" && slot.source !== "store");
     // an empty panel's box opens by itself: a new one, one emptied, or one whose simulation could not be read
     if (!MIRROR && setupPanel === null) {
-      const next = slots.find((slot) => slot.view === "setup" && panels.get(slot.id).wantsBox);
+      const next = slots.find((slot) => slot.view === "setup" && slot.source === "netcdf" && panels.get(slot.id).wantsBox);
       if (next) openSetup(next.id);
     }
     if (activePanel !== null && !panels.has(activePanel)) activePanel = null;
@@ -7700,10 +8280,11 @@
     if (!reply.ok) existing.look(0);
   }));
 
-  // a list of the side column: options, [[value, text]], with the one chosen
-  function fillChoice(id, options, chosen) {
-    $(id).replaceChildren(...options.map(([value, text]) => el("option", { value, text })));
-    $(id).value = chosen;
+  // a list of the side column (it, or its id): options, [[value, text]], with the one chosen
+  const placed = (one) => (typeof one === "string" ? $(one) : one);
+  function fillChoice(list, options, chosen) {
+    placed(list).replaceChildren(...options.map(([value, text]) => el("option", { value, text })));
+    placed(list).value = chosen;
   }
 
   // The lists of variables, and of the sources of the one picked, among matchups. pick ({variable, source}) is changed if
@@ -7721,16 +8302,17 @@
   // ---- a dataset of the data store (see oceanval.store_viewer) ----
   // a list of the side column in two parts: what the data store has, first, and what has not been downloaded.
   // options: [{value, text, held}]
-  function fillHeldFirst(id, options, chosen) {
-    $(id).replaceChildren(...[["In the data store", true], ["Not downloaded", false]].map(([label, held]) => [label, options.filter((one) => one.held === held)])
+  function fillHeldFirst(list, options, chosen) {
+    placed(list).replaceChildren(...[["In the data store", true], ["Not downloaded", false]].map(([label, held]) => [label, options.filter((one) => one.held === held)])
       .filter(([, some]) => some.length)
       .map(([label, some]) => el("optgroup", { label }, ...some.map(({ value, text }) => el("option", { value, text })))));
-    $(id).value = chosen;
+    placed(list).value = chosen;
   }
 
   // The lists of variables, and of the datasets of the one picked, of a kind ("gridded" or "point"), as matchupLists has
-  // them. Returns the row of the dataset picked (api/data_store_view)
-  function storeLists(prefix, kind, pick) {
+  // them (lists: the two, or what their ids start with). Returns the row of the dataset picked (api/data_store_view)
+  function storeLists(lists, kind, pick) {
+    const [variableList, sourceList] = typeof lists === "string" ? [`${lists}-variable`, `${lists}-source`] : lists;
     const rows = storeView.reply.rows.filter((row) => row.point === (kind === "point")), variables = new Map();
     for (const row of rows) {
       const one = variables.get(row.name) || { value: row.name, text: row.variable, held: false };
@@ -7741,8 +8323,8 @@
     if (!variables.has(pick.variable)) pick.variable = first(options);
     const sources = rows.filter((row) => row.name === pick.variable).map((row) => ({ value: row.recipe, text: row.source, held: row.downloaded, row }));
     if (!sources.some((one) => one.value === pick.source)) pick.source = first(sources);
-    fillHeldFirst(`${prefix}-variable`, options, pick.variable);
-    fillHeldFirst(`${prefix}-source`, sources, pick.source);
+    fillHeldFirst(variableList, options, pick.variable);
+    fillHeldFirst(sourceList, sources, pick.source);
     return sources.find((one) => one.value === pick.source).row;
   }
 
@@ -7783,8 +8365,8 @@
     return [held, reading, ...missing, each];
   }
 
-  // how much of the dataset picked is in the data store, what is not, and the button that adds to it
-  function showHeld(id, row) {
+  // how much of the dataset picked is in the data store, what is not, and the button that adds to it (place: where, or its id)
+  function showHeld(place, row) {
     const note = (text) => el("span", { class: "group__line is-state" }, icon("info"), el("span", { text }));
     const lines = row.state === "empty" ? [note("Not downloaded"), row.covers && el("p", { text: `Covers ${row.covers}.` })]
       : [row.state === "complete" ? line("Complete", "ok") : note("Partial"), ...heldLines(row)];
@@ -7792,7 +8374,7 @@
       lines.push(el("button", { type: "button", class: "btn btn--primary", text: "Expand", "aria-haspopup": "dialog", onclick: (event) => openStoreExpand(event.currentTarget, row) }));
     }
     lines.push(el("div", { class: "store__jobs", "data-own-job": `${row.name}/${row.recipe}`, hidden: true }));
-    $(id).replaceChildren(...lines.filter(Boolean), el("span", { class: "group__line is-finding", "data-adding": "", hidden: true }, el("span", { class: "identify__spinner", "aria-hidden": "true" }), el("span", {})));
+    placed(place).replaceChildren(...lines.filter(Boolean), el("span", { class: "group__line is-finding", "data-adding": "", hidden: true }, el("span", { class: "identify__spinner", "aria-hidden": "true" }), el("span", {})));
     showAdding();
   }
 
@@ -8461,6 +9043,10 @@
     if (panel) panel.arrowKey(event);
   });
   $("vw-apply").addEventListener("click", () => submitSetup());
+  $("vw-setup-back").addEventListener("click", async () => {
+    const reply = await post("api/viewer/source", { viewer: setupPanel, source: null });
+    if (!reply.ok) toast(reply.error || "That cannot be done now.");
+  });
   $("vw-add").addEventListener("click", async () => {
     const reply = await post("api/viewer/add");
     if (!reply.ok) toast(reply.error || "That cannot be done now.");
@@ -8707,7 +9293,7 @@
   function render() {
     if (MIRROR) {
       const slot = state.view === "viewer" ? state.viewer.panels.find((one) => one.id === MIRROR) : null;
-      $("mirror-closed").hidden = Boolean(slot && slot.view !== "setup");
+      $("mirror-closed").hidden = Boolean(slot && (slot.view !== "setup" || slot.source === "store"));
     }
     if (state.view !== shownView) enterView(state.view);
     // light or dark, as chosen in this tab or another
@@ -17209,13 +17795,14 @@
   // What the data store holds of each built-in dataset, asked for as one of its three pages is entered (the server only
   // looks) and as something has been added to it. The token guards a page that was left before the answer came.
   const STORE_VIEWS = ["datastore", "store_maps", "store_points"];
+  const storeOnShow = () => STORE_VIEWS.includes(state.view) || (state.view === "viewer" && [...panels.values()].some((panel) => panel.isStore));
   const storeView = { token: 0, reply: null, areas: new Map() };
   // quiet: what is shown stays until the answer comes (a job has ended, and the page is not left)
   async function fillDataStoreView(quiet = false) {
     const token = ++storeView.token;
     if (!quiet) { storeView.reply = null; renderStoreMenu(); }
     const reply = await post("api/data_store_view", {});
-    if (token !== storeView.token || !STORE_VIEWS.includes(state.view)) return;
+    if (token !== storeView.token || !storeOnShow()) return;
     const error = reply.ok ? "" : reply.error || "The data store could not be read.";
     if (reply.ok) {
       storeView.reply = reply;
@@ -17232,6 +17819,7 @@
     renderStoreMenu(error);
     matchupMaps.stored(error);
     matchupPoints.stored(error);
+    for (const panel of panels.values()) panel.stored(error);
   }
 
   // the page with the two tiles
@@ -17689,7 +18277,7 @@
     const ended = jobs.some((job) => storeJobs.status[job.id] && ["queued", "working"].includes(storeJobs.status[job.id])
       && !["queued", "working"].includes(job.status));
     storeJobs.status = Object.fromEntries(jobs.map((job) => [job.id, job.status]));
-    if (ended && STORE_VIEWS.includes(state.view)) fillDataStoreView(true);
+    if (ended && storeOnShow()) fillDataStoreView(true);
   }
 
   function fillAbout() {

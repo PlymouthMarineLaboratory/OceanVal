@@ -25,8 +25,9 @@ from typing import NamedTuple
 import numpy as np
 import xarray as xr
 
-from oceanval import extent, grid_align, netcdf_lock, sim_unify, surface, unit_conversion, viewer_catalogue
+from oceanval import extent, grid_align, netcdf_lock, sim_unify, surface, viewer_catalogue
 from oceanval.quiet_nc import nc
+from oceanval.viewer_units import Conversion, conversion
 
 NAME = "difference"
 # how many differences are kept
@@ -35,7 +36,8 @@ KEPT = 6
 
 class Side(NamedTuple):
     """One simulation's map: its Catalogue, the file type, the variables (summed, if several), the time step and
-    level, the (low, high) ranges that are missing, and what the simulation is called."""
+    level, the (low, high) ranges that are missing, what the simulation is called, and how its values are put in the units
+    they are shown in (viewer_units.Conversion; None: as the files have them)."""
 
     catalogue: object
     stream: int
@@ -44,10 +46,16 @@ class Side(NamedTuple):
     level: int
     missing: tuple = ()
     label: str = ""
+    convert: Conversion = None
 
     @property
     def about(self):
         return self.catalogue.combined(self.stream, self.names)
+
+    @property
+    def shown(self):
+        """Its about, in the units it is shown in."""
+        return self.about if self.convert is None else self.convert.shown(self.about)
 
     @property
     def mesh(self):
@@ -66,38 +74,6 @@ class Side(NamedTuple):
         except OSError:
             written = None
         return path, written, at, tuple(self.names), self.level, tuple(map(tuple, self.missing))
-
-
-class Conversion(NamedTuple):
-    """How a simulation's values are put in the other's units: x multiplier + adder, and a note for the user ("" where
-    there is nothing to say). possible is whether they can be: note then says why not."""
-
-    multiplier: float = 1
-    adder: float = 0
-    note: str = ""
-    possible: bool = True
-
-    @property
-    def changes(self):
-        return (self.multiplier, self.adder) != (1, 0)
-
-
-def conversion(units, about, label):
-    """The Conversion of a map (about: see Catalogue.combined), of the simulation label, to units."""
-    own = about["units"]
-    if str(own).strip() == str(units).strip():
-        return Conversion()
-    if not str(own).strip() or not str(units).strip():
-        return Conversion(note=f"{label} is compared as it is, as the units are not given for both simulations.")
-    words = f"{about['name']} {about['long_name']}".lower()
-    # (a unit of salinity can be a bare 1, 0.001 or psu)
-    variable = "salinity" if "salinity" in words else about["name"]
-    found = unit_conversion.suggest(variable, own, units, model_description=about["long_name"], obs_description=about["long_name"])
-    if found["multiplier"] is None:
-        return Conversion(note=f"{label} is in {own}, which cannot be converted to {units}.", possible=False)
-    if (found["multiplier"], found["adder"]) == (1, 0):
-        return Conversion()
-    return Conversion(found["multiplier"], found["adder"], f"{label} is converted from {own} to {units}.")
 
 
 # ---- the two maps, as nctoolkit's ----
@@ -227,15 +203,28 @@ def _regridded(moved, onto, method, coarser=False):
     return f"{moved.label} is regridded to {onto.label}'s grid{which} by {method}."
 
 
-def _subtract(one, two, convert):
-    """The _Difference of two sides (see difference)."""
+def in_one_unit(one, two):
+    """How two sides are put in the same units: ([the Conversion of each], the units). Those they are both shown in, if they
+    are, else the first's. Raises ValueError, in words for the user, if they cannot be."""
+    shown = [side.convert for side in (one, two)]
+    if None not in shown and all(each.possible for each in shown) and shown[0].units == shown[1].units:
+        return shown, shown[0].units
+    about = one.shown
+    convert = conversion(about, two.about, two.label)
+    if not convert.possible:
+        raise ValueError(convert.note)
+    return [one.convert or Conversion(), convert], about["units"]
+
+
+def _subtract(one, two, converts):
+    """The _Difference of two sides (see difference), each put in the same units by its Conversion."""
     fields = [field(one), field(two)]
-    if convert.changes:
+    for ds, convert in zip(fields, converts):
         if convert.multiplier != 1:
-            fields[1].multiply(convert.multiplier)
+            ds.multiply(convert.multiplier)
         if convert.adder != 0:
-            fields[1].add(convert.adder)
-        fields[1].run()
+            ds.add(convert.adder)
+        ds.run()
     meshes = [one.mesh, two.mesh]
     sides = [one, two]
     mesh, note = None, ""
@@ -277,7 +266,7 @@ def _subtract(one, two, convert):
                 coarser=sizes[1 - moved] > sizes[moved] and not np.isclose(*sizes, rtol=1e-3),
             )
     if note:
-        note += f" The difference is then {one.label} minus {two.label}. The maps of each simulation are on their own grids."
+        note += f" The difference is then {one.label} minus {two.label}. Each map is on its own grid."
     out = fields[0]
     out.run()
     fields[1].run()
@@ -321,14 +310,12 @@ class Differences:
         self._kept = OrderedDict()
 
     def get(self, one, two):
-        """The Difference one - two (two Sides), in one's units. Raises ValueError, in words for the user, if there can
-        be none."""
+        """The Difference one - two (two Sides), in the units of in_one_unit. Raises ValueError, in words for the user, if
+        there can be none."""
         for side in (one, two):
             _placed(side)
-        convert = conversion(one.about["units"], two.about, two.label)
-        if not convert.possible:
-            raise ValueError(convert.note)
-        key = (one.key(), two.key(), convert.multiplier, convert.adder)
+        converts, _ = in_one_unit(one, two)
+        key = (one.key(), two.key(), *((convert.multiplier, convert.adder) for convert in converts))
         with _working:
             with self._lock:
                 if key in self._kept:
@@ -341,7 +328,7 @@ class Differences:
             netcdf_lock.silence_hdf5()
             try:
                 with warnings.catch_warnings(record=True):
-                    found = _subtract(one, two, convert)
+                    found = _subtract(one, two, converts)
                     found.ds.to_nc(path, zip=False, overwrite=True)
             except ValueError:
                 raise

@@ -53,8 +53,9 @@ Why OceanVal?
   runs with :func:`oceanval.compare`.
 * **View simulation output**: map any variable of a simulation's netCDF
   files, at the time, depth and years you choose, and click a location for its
-  time series, seasonal cycle and depth profiles, in the ``oceanval`` app. Move
-  the maps of several simulations together, and map the difference between two.
+  time series, seasonal cycle and depth profiles, in the ``oceanval`` app. Put
+  observations from your data store beside it, move the maps of several
+  simulations and datasets together, and map the difference between two.
   Or look at an existing validation: the model beside its observations.
 
 How it works

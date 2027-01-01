@@ -772,6 +772,143 @@ def test_runs_far_apart_have_their_own_time_axes(app, tmp_path, later, own):
             assert ranges == years
 
 
+# ---- a small plot for each ----
+
+def _plots(item):
+    """The panels of a figure, in order: {its name: {"title", "x" and "y" (the ids of its axes' ranges), "log" (of its axis of
+    values), "lines" (the names of the data in it)}}."""
+    found, nodes = {}, {}
+
+    def index(node):
+        if isinstance(node, dict):
+            if "id" in node and "attributes" in node:
+                nodes[node["id"]] = node
+            for value in node.values():
+                index(value)
+        elif isinstance(node, list):
+            for value in node:
+                index(value)
+
+    def whole(node):
+        return nodes.get(node["id"], node) if isinstance(node, dict) and "id" in node else node
+
+    index(item)
+    for node in nodes.values():
+        if node["name"] != "Figure":
+            continue
+        parts = node["attributes"]
+        titles = [whole(one)["attributes"].get("text") for one in parts.get("above", []) if whole(one)["name"] == "Title"]
+        legends = [
+            [whole(each)["attributes"]["label"]["value"] for each in whole(one)["attributes"]["items"]]
+            for one in parts.get("above", []) if whole(one)["name"] == "Legend"
+        ]
+        found[parts.get("name")] = {
+            "title": titles[0] if titles else None, "legend": legends[0] if legends else None,
+            "x": parts["x_range"]["id"], "y": parts["y_range"]["id"],
+            "log": [whole(parts[f"{axis}_scale"])["name"] == "LogScale" for axis in "xy"],
+            "data": sorted({
+                name for one in parts["renderers"]
+                if (name := whole(whole(one)["attributes"]["data_source"])["attributes"].get("name")) and name.startswith("pt-drawn")
+            }),
+            "labels": [whole(one)["attributes"].get("axis_label") for side in ("below", "left") for one in parts[side]],
+        }
+    return found
+
+
+@pytest.mark.parametrize("kind", ["series", "seasonal", "profile", "meanprofile"])
+def test_a_small_plot_for_each_simulation(app, two, kind):
+    now = {1: {"step": 20}, 2: {"step": 8}}
+    found = click(app, now)
+    together, _ = plot(app, kind, found, now)
+    drawn, reply = plot(app, kind, found, now, panels="1")
+    panels = _plots(reply["item"])
+    assert list(panels) == ["panel 1", "panel 2"] and [one["title"] for one in panels.values()] == ["a", "b"]
+    # one line in each, which is that of the plot of both
+    for (key, other), panel in zip((("1", "2"), ("2", "1")), panels.values()):
+        [name] = panel["data"]
+        assert name.startswith(f"pt-drawn-{key}") and f"-{other}" not in name
+        for axis in "xy":
+            np.testing.assert_allclose(drawn[name][axis], together[f"pt-drawn-{key}"][axis])
+        # its tooltip has its own alone
+        assert {"1", "2", "v1", "v2"} & set(drawn[f"pt-line-{key}"]) == {f"v{key}" if kind == "series" else key}
+    # on the same axes, so that they can be compared
+    assert len({one["x"] for one in panels.values()}) == len({one["y"] for one in panels.values()}) == 1
+
+
+def test_a_panel_for_each_simulation_of_several_depths(app, two):
+    a, b = two
+    now = {1: {"step": 12}, 2: {"step": 0}}
+    drawn, reply = plot(app, "depths", click(app, now), now, depths="0,2,3", panels="1")
+    panels = _plots(reply["item"])
+    # each has a line for each depth, called by its own
+    assert {name: one["legend"] for name, one in panels.items()} == {"panel 1": ["1 m", "40 m", "100 m"], "panel 2": ["2 m", "25 m", "90 m"]}
+    assert len({one["y"] for one in panels.values()}) == 1 and reply["chosen"] == [0, 2, 3]
+    for key, values, levels in (("1", cell(a), (0, 2, 3)), ("2", cell(b, kelvin=True), (0, 1, 2))):
+        for level in levels:
+            np.testing.assert_allclose(drawn[f"pt-drawn-{key}-{level}-{key}"]["y"], values[:, level].values, rtol=1e-4)
+
+
+def test_one_simulation_there_is_one_plot(app, tmp_path):
+    _open(app, run(tmp_path / "a"), run(tmp_path / "b", land=[(LON, LAT)]))
+    _, reply = plot(app, "series", click(app, 2), 2, panels="1")
+    assert list(_plots(reply["item"])) == [None] and "b has no data there." in reply["notes"]
+
+
+@pytest.fixture
+def unlike(app, tmp_path):
+    """Two simulations of variables that are not the same: temperature, and another, in kelvin, of the same place."""
+    a, b = run(tmp_path / "a"), run(tmp_path / "b", name="other", units="K", offset=1.5)
+    _open(app, a, b)
+    return a, b, {1: {"label": "a: thetao"}, 2: {"label": "b: other", "vars": ["other"], "log": "1", "cmap": "magma"}}
+
+
+@pytest.mark.parametrize("kind", ["series", "seasonal", "profile", "meanprofile"])
+def test_variables_that_are_not_the_same_have_a_plot_and_units_each(app, unlike, kind):
+    a, b, now = unlike
+    found = click(app, now, same="0")
+    # each value is in its own units, and the heading has neither's
+    assert [one["text"].split(" ")[1] for one in found["value"]] == ["degC", "K"] and found["units"] == ""
+    # (whatever the page asks for)
+    drawn, reply = plot(app, kind, found, now, difference=None, same="0")
+    panels, values = _plots(reply["item"]), "x" if "profile" in kind else "y"
+    assert list(panels) == ["panel 1", "panel 2"] and len({one[values] for one in panels.values()}) == 2
+    assert len({one["y" if values == "x" else "x"] for one in panels.values()}) == 1
+    # each with its own scale, and its units beside its name or along its axis
+    assert [one["log"]["xy".index(values)] for one in panels.values()] == [False, True]
+    if values == "y":
+        assert [one["title"] for one in panels.values()] == ["a: thetao (degC)", "b: other (K)"]
+    else:
+        assert [one["title"] for one in panels.values()] == ["a: thetao", "b: other"]
+        assert [one["labels"][0].split("(")[1] for one in panels.values()] == ["degC)", "K)"]
+    if kind == "series":
+        np.testing.assert_allclose(drawn["pt-drawn-1-1"]["y"], cell(a)[:, 0].values, rtol=1e-5)
+        np.testing.assert_allclose(drawn["pt-drawn-2-2"]["y"], cell(b, name="other")[:, 0].values, rtol=1e-5)
+    assert not any("converted" in note for note in reply["notes"])
+
+
+def test_heatmaps_of_variables_that_are_not_the_same(app, unlike):
+    a, b, now = unlike
+    found = click(app, now, same="0")
+    for kind in ("monthyear", "section"):
+        # (limits are of one variable, so none is used)
+        drawn, reply = plot(app, kind, found, now, difference=None, same="0", vmin="0", vmax="1")
+        panels = _plots(reply["item"])
+        assert list(panels) == ["panel 1", "panel 2"] and reply["clim"] is None
+        assert [one["title"] for one in panels.values()] == ["a: thetao (degC)", "b: other (K)"]
+        text = json.dumps(reply["item"])
+        assert text.count('"name": "pt-colours-1"') == text.count('"name": "pt-colours-2"') == 1
+        assert "LogColorMapper" in text and "LinearColorMapper" in text and "difference" not in text
+    np.testing.assert_allclose(np.sort(drawn["pt-cells-2"]["value"]), np.sort(cell(b, name="other").values.ravel()), rtol=1e-5)
+
+
+def test_several_depths_of_variables_that_are_not_the_same(app, unlike):
+    _, _, now = unlike
+    _, reply = plot(app, "depths", click(app, now, same="0"), now, difference=None, same="0", depths="0,2")
+    panels = _plots(reply["item"])
+    assert [one["title"] for one in panels.values()] == ["a: thetao (degC)", "b: other (K)"]
+    assert [one["legend"] for one in panels.values()] == [["1 m", "40 m"]] * 2 and len({one["y"] for one in panels.values()}) == 2
+
+
 def _ranges(item):
     found = {}
 

@@ -89,7 +89,7 @@ def test_the_finer_goes_on_the_coarser_whichever_is_first(tmp_path, side, differ
         found = differences.get(first, second)
         assert found.note == (
             "Fine is regridded to Coarse's grid, the coarser of the two, by bilinear interpolation. "
-            f"The difference is then {first.label} minus {second.label}. The maps of each simulation are on their own grids."
+            f"The difference is then {first.label} minus {second.label}. Each map is on its own grid."
         )
         assert found.data.shape == (10, 15)
         x, y = np.meshgrid(found.data.lon - 360, found.data.lat)
@@ -124,9 +124,10 @@ def test_units_are_converted_to_the_firsts(tmp_path, side, differences):
     one = side(grid_file(tmp_path / "a", values=lambda x, y: 0 * x + 10), label="A")
     two = side(grid_file(tmp_path / "b", values=lambda x, y: 0 * x + 280.15, units="K", name="temp"), names=("temp",), label="B")
     np.testing.assert_allclose(np.nanmean(differences.get(one, two).data), 3, atol=1e-3)
-    assert conversion("degC", two.about, "B").note == "B is converted from K to degC."
+    assert conversion(one.about, two.about, "B").note == "B is converted from K to degC."
     # units that say nothing are left alone, and those that cannot be converted are refused
-    assert conversion("", two.about, "B").possible and "not given" in conversion("", two.about, "B").note
+    blank = conversion(dict(one.about, units=""), two.about, "B")
+    assert blank.possible and not blank.changes and "are not known" in blank.note
     salt = side(grid_file(tmp_path / "c", units="mmol m-3", name="no3"), names=("no3",), label="C")
     with pytest.raises(ValueError, match="C is in mmol m-3, which cannot be converted to degC"):
         differences.get(one, salt)

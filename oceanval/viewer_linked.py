@@ -46,7 +46,10 @@ def _said(reply):
 
 
 def _title(slot):
-    """What a panel is called, as the page's panelTitle: its name in the bank, else its folder or file."""
+    """What a panel is called, as the page's panelTitle: its name in the bank, else its folder or file, or the dataset of the
+    store that it shows."""
+    if slot.title:
+        return slot.title
     name = str(slot.form.get("name") or "").strip()
     parts = [part for part in str(slot.form.get("simdir") or "").replace("\\", "/").split("/") if part]
     return name or (parts[-1] if parts else f"Simulation {slot.number}")
@@ -81,17 +84,33 @@ class LinkedSteps:
         threading.Thread(target=old.close, daemon=True).start()
 
     def _linked_sides(self, query):
-        """The maps a request is of, in order, the one that leads first: [(slot, viewer_compare.Side)]."""
-        sides = []
+        """The maps a request is of, in order, the one that leads first: [(slot, viewer_compare.Side)]. They are all in the
+        units of "units_of" (a map, as those of "maps"; blank: the one that leads), or, if their variables are not the same
+        ("same" is 0), each in those its own panel shows it in."""
+        sides, apart, units = [], query.get("same") == "0", None
+        leading = json.loads(query.get("units_of") or "null")
+        if leading is not None and not apart:
+            slot = self._viewer_slot_of(leading["viewer"])
+            if slot is None or slot.catalogue is None:
+                raise ValueError("One of the maps is no longer there.")
+            about = slot.catalogue.combined(int(leading["stream"]), tuple(leading["vars"]))
+            units = (slot, slot.units.alone(about, str(leading.get("label") or _title(slot))).shown(about))
         for asked in json.loads(query.get("maps") or "[]"):
             slot = self._viewer_slot_of(asked["viewer"])
             catalogue = slot.catalogue if slot is not None else None
             if catalogue is None:
-                raise ValueError("One of the simulations is no longer there.")
-            sides.append((slot, viewer_compare.Side(
+                raise ValueError("One of the maps is no longer there.")
+            side = viewer_compare.Side(
                 catalogue, int(asked["stream"]), tuple(asked["vars"]), int(asked.get("step") or 0),
                 int(asked.get("level") or 0), tuple(slot.missing), str(asked.get("label") or _title(slot)),
-            )))
+            )
+            about = side.about
+            # the one whose units they are in, in those its panel shows it in, and the others in those
+            own = apart or units is None or slot is units[0]
+            side = side._replace(convert=slot.units.alone(about, side.label) if own else slot.units.to(units[1], about, side.label))
+            if units is None:
+                units = (slot, side.shown)
+            sides.append((slot, side))
         if not sides:
             raise ValueError("There is nothing to map.")
         return sides
@@ -109,10 +128,14 @@ class LinkedSteps:
     def viewer_linked(self, query):
         """The maps of the panels asked for, on one colour scale: {"ok", "maps" ({panel number: what viewer_plot gives, or
         {"ok": False, "error"}}), "clim", "units" (the first's, and "units_text" as they are written), "notes" (what was converted), and, if two are to be
-        subtracted, "difference" (as a map, with "note", how it was worked out)}."""
+        subtracted, "difference" (as a map, with "note", how it was worked out)}. Maps whose variables are not the same ("same"
+        is 0) have units and a colour scale each: each of "maps" then says its own "cmap", "vmin", "vmax" and "log", and has its own
+        "palettes"."""
         sides = self._linked_sides(query)
         from oceanval import viewer_plots
 
+        if query.get("same") == "0":
+            return self._linked_apart(sides, query)
         reply, centre = self._linked_maps(sides, query)
         if not query.get("cmap"):
             reply["palettes"] = viewer_plots.palettes()
@@ -124,26 +147,23 @@ class LinkedSteps:
             reply["difference"] = {"ok": False, "error": str(error.args[0])}
         return reply
 
-    def _linked_maps(self, sides, query, limits_of=None):
+    def _linked_maps(self, sides, query, limits_of=None, centre=None):
         """The maps of sides ([(slot, viewer_compare.Side)], the one that leads first), as viewer_linked gives them, and the
-        longitude they are about. limits_of(ends, log), if given, makes the limits of a scale that has none asked for (None:
+        longitude they are about (centre, if it is known already). limits_of(ends, log), if given, makes the limits of a scale that has none asked for (None:
         there is nothing to make them from); else they are viewer_plots.colour_limits'."""
         from oceanval import viewer_plots
 
         lead = sides[0][1]
-        units = lead.about["units"]
+        units = lead.shown["units"]
         read, notes, maps = {}, [], {}
         for slot, side in sides:
             try:
                 data, when = side.catalogue.field(side.stream, side.names, side.step, side.level, side.missing)
-                attrs = data.attrs
-                if side is not lead:
-                    convert = viewer_compare.conversion(units, side.about, side.label)
-                    if convert.note:
-                        notes.append(convert.note)
-                    if convert.changes:
-                        data = data * convert.multiplier + convert.adder
-                        data.attrs = attrs
+                if side.convert is not None:
+                    if side.convert.note:
+                        notes.append(side.convert.note)
+                    data = side.convert.apply(data)
+                notes += [f"{side.label}: {note}" for note in side.catalogue.notes(side.step, side.level)]
                 read[slot.number] = (slot, side, data, when)
             except ValueError as error:
                 maps[slot.number] = {"ok": False, "error": str(error)}
@@ -158,21 +178,40 @@ class LinkedSteps:
             "cmap": query.get("cmap") or ("RdBu_r" if symmetric else "viridis"), "vmin": limits[0], "vmax": limits[1],
             "log": query.get("log"), "coast": query.get("coast"),
         }
-        centre = None
+        known = centre is not None
         for number, (slot, side, data, when) in read.items():
             about = side.about
             maps[number] = self._viewer_map(
                 slot, side.catalogue, side.stream, side.step, about, data, when, style,
-                centre=None if side is lead else centre, keep=True,
+                centre=None if side is lead and not known else centre, keep=True,
             )
-            if side is lead:
+            if side is lead and not known:
                 centre = viewer_plots.middle_longitude(
                     data, about, about["name"], side.catalogue.mesh_under(side.stream, about),
                 )
             # sent back with a click on the map
-            maps[number]["centre"] = None if side is lead else centre
+            maps[number]["centre"] = None if side is lead and not known else centre
+            if side.convert is not None:
+                maps[number]["units_said"] = side.convert.reply(about)
         reply = {"ok": True, "maps": maps, "clim": list(limits), "units": units, "units_text": unit_display.plain(units), "notes": notes}
         return reply, centre
+
+    def _linked_apart(self, sides, query):
+        """viewer_linked, of maps whose variables are not the same."""
+        from oceanval import viewer_plots
+
+        maps, notes, limits, centre = {}, [], None, None
+        for (slot, side), asked in zip(sides, json.loads(query["maps"])):
+            own = {key: asked.get(key) or "" for key in ("cmap", "vmin", "vmax", "log")}
+            found, about = self._linked_maps([(slot, side)], dict(query, **own), centre=centre)
+            if centre is None:
+                centre = about
+            maps.update(found["maps"])
+            notes += found["notes"]
+            limits = limits or found["clim"]
+            if not own["cmap"] and maps[slot.number]["ok"]:
+                maps[slot.number]["palettes"] = viewer_plots.palettes()
+        return {"ok": True, "maps": maps, "clim": limits, "units": None, "units_text": "", "notes": notes}
 
     def _linked_difference(self, pair, centre, query, differences=None, points=None):
         """The map of a difference, symmetric about 0 unless its limits are given. differences and points: what keeps the
@@ -193,24 +232,26 @@ class LinkedSteps:
             )
         return {
             "ok": True, "item": item, "clim": clim, "note": found.note,
-            "drawn": (points or self._difference_points).drew(cells, found.data), "units": pair[0].about["units"],
+            "drawn": (points or self._difference_points).drew(cells, found.data), "units": viewer_compare.in_one_unit(*pair)[1],
         }
 
     @_said
     def viewer_linked_limits(self, query):
         """The range of every map asked for over its steps "first" to "last" (each map's own), in the first's units:
         what viewer_app's limits_reply gives, for an animation to keep. "box": the area shown, and the "centre" of each map
-        the longitude it is about."""
+        the longitude it is about. Of maps with a scale each ("same" is 0) "each" has that of every one, by panel number."""
         box = json.loads(query.get("box") or "null")
         sides = self._linked_sides(query)
-        units = sides[0][1].about["units"]
-        ends = []
-        for (_, side), asked in zip(sides, json.loads(query["maps"])):
-            convert = viewer_compare.conversion(units, side.about, side.label)
-            ends += side.catalogue.ends(
+        ends, each, apart = [], {}, query.get("same") == "0"
+        for (slot, side), asked in zip(sides, json.loads(query["maps"])):
+            own = side.catalogue.ends(
                 side.stream, side.names, side.level, side.missing, first=asked.get("first") or 0, last=asked.get("last"),
-                box=box, centre=asked.get("centre"), convert=lambda values, by=convert: values * by.multiplier + by.adder,
+                box=box, centre=asked.get("centre"), convert=side.convert.apply,
             )
+            ends += own
+            each[slot.number] = limits_reply(own, asked.get("log") == "1", box)
+        if apart:
+            return {"ok": True, "each": each}
         return limits_reply(ends, query.get("log") == "1", box)
 
     @_said

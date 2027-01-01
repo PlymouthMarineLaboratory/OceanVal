@@ -73,7 +73,7 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
 ### The data store page and Expand (`oceanval/store_view.py`, `store_expand.py`)
 
 - **View the observational datastore** (the landing page's fourth tile, bottom left, `#home-datastore`, view `datastore`, 2026-12-27; it replaced "View the data store", two tables in Tools & info): two tiles,
-  **Gridded data** and **Point data**, with how many datasets are complete, partial and not downloaded, and the size of the files downloaded for each (the reply's `bytes`), then the maps (`store_viewer.py`, see [tools-and-viewer.md](tools-and-viewer.md)).
+  **Gridded data** and **Point data**, with how many datasets are complete, partial and not downloaded, and the size of the files downloaded for each (the reply's `bytes`), then the maps (`store_viewer.py`, see [tools-and-viewer.md](tools-and-viewer.md)). A panel of the simulation viewer shows a gridded dataset with the same lists and Expand (`viewer_store.py`, same page).
   `POST /api/data_store_view` (`App.view_data_store`, `store_view.view`) has a row for every built-in dataset the store keeps, but not stratification
   (`WORKED_OUT`: it is worked out from temperature and salinity, though Expand still offers it). `view` only looks (`data_store.pieces`: read-only, nothing written or locked).
   A row's `state` is `empty`, `partial` or `complete`; `missing` is what is lacking in sentences, `periods` and `missing_periods` the years, decades or months held and not (`store_view.periods` says what a

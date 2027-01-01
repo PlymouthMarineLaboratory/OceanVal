@@ -25,6 +25,7 @@ def set_words(page, store, text):
 from oceanval import viewer_app
 from oceanval.app import App
 from test_app import leftover_dir  # noqa: F401 (autouse)
+from viewer_pages import add_files, ask_for_files
 
 
 @pytest.fixture
@@ -43,7 +44,7 @@ def page(browser, tmp_path):
     tab.goto(url)
     tab.click("#home-viewer")
     tab.click("#menu-viewer")
-    tab.wait_for_selector("#vw-setup-pop:not([hidden])")
+    ask_for_files(tab)
     yield tab, app
     assert errors == []
     tab.close()
@@ -952,8 +953,7 @@ def test_panels_are_added_and_removed(page, simulation, tmp_path):
     _apply(tab, 1, simulation)
     # one panel: the + is beside it; an added panel is empty, so its box opens in it straight away and the + waits
     assert tab.get_attribute("#vw-panels", "data-count") == "1"
-    tab.click("#vw-add")
-    tab.wait_for_selector("[data-panel='2'] #vw-setup-pop:not([hidden])")
+    add_files(tab, 2)
     assert tab.get_attribute("#vw-panels", "data-count") == "2"
     assert tab.is_hidden("#vw-add") and tab.locator("[data-vw=idle-btn]").count() == 0
     _apply(tab, 2, other)
@@ -968,9 +968,9 @@ def test_panels_are_added_and_removed(page, simulation, tmp_path):
     # up to four: each new panel is given its simulation before the + comes back, and the + goes at four
     third = nemo_simulation(str(tmp_path / "third"), years=(2000,))
     fourth = nemo_simulation(str(tmp_path / "fourth"), years=(2000,))
-    tab.click("#vw-add")
+    add_files(tab, 3)
     _apply(tab, 3, third)
-    tab.click("#vw-add")
+    add_files(tab, 4)
     _apply(tab, 4, fourth)
     assert tab.is_hidden("#vw-add")
     # the x closes a panel and lets go of its files
@@ -984,8 +984,7 @@ def test_panels_are_added_and_removed(page, simulation, tmp_path):
 def test_the_depth_list_does_not_close_a_box(page, simulation):
     tab, app = page
     _apply(tab, 1, simulation)
-    tab.click("#vw-add")
-    tab.wait_for_selector("[data-panel='2'] #vw-setup-pop:not([hidden])")
+    add_files(tab, 2)
     tab.fill("#f-simdir", simulation)
     tab.wait_for_function("() => document.querySelector('#f-ndown').value === '2'")
     box = tab.locator("#f-ndown").bounding_box()
@@ -1030,7 +1029,7 @@ def test_two_panels_fill_the_window_side_by_side(page, simulation, tmp_path):
 
     tab, app = page
     _apply(tab, 1, simulation)
-    tab.click("#vw-add")
+    add_files(tab, 2)
     _apply(tab, 2, nemo_simulation(str(tmp_path / "other"), years=(2000,)))
     one, two = (tab.locator(f"[data-panel='{n}']").bounding_box() for n in (1, 2))
     assert abs(one["y"] - two["y"]) < 2 and one["x"] + one["width"] <= two["x"] + 1

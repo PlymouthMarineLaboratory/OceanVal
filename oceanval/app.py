@@ -3494,9 +3494,13 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
                 settings = dict(self.settings)
                 # (a download that was stopped can still be ending)
                 busy = self._busy() or any(job["running"] for job in self._store_jobs)
+                viewed = []
                 if not busy:
                     # no map keeps a file open that is going
                     self._store_drop()
+                    viewed = self._viewer_store_drop()
+            for catalogue in viewed:
+                catalogue.close()
             if busy:
                 return 200, {"ok": False, "error": "Nothing was removed, as a run or a download for the data store is going. "
                                                    "Wait for it to finish, or stop it first."}
@@ -6731,6 +6735,7 @@ class _Handler(recipes_gui._Handler):
             "/api/viewer/linked/point",
             "/api/viewer/linked/point/plot",
             "/api/viewer/missing",
+            "/api/viewer/units",
             "/api/viewer/point",
             "/api/viewer/point/plot",
             *PLOT_REPLIES,
@@ -6824,6 +6829,8 @@ class _Handler(recipes_gui._Handler):
             self._reply_json(200, self.app.viewer_linked_point_plot(query))
         elif url.path == "/api/viewer/missing":
             self._reply_json(200, self.app.viewer_missing_guess(query))
+        elif url.path == "/api/viewer/units":
+            self._reply_json(200, self.app.viewer_units(query))
         elif url.path == "/api/viewer/point":
             self._reply_json(200, self.app.viewer_point(query))
         elif url.path == "/api/viewer/point/plot":
@@ -6917,6 +6924,12 @@ class _Handler(recipes_gui._Handler):
             return
         if path == "/api/data_store_check":
             self._reply_json(*app.check_data_store())
+            return
+        if path == "/api/viewer/units":
+            reply = app.viewer_set_units(
+                payload.get("maps"), payload.get("units"), payload.get("conversions"), bool(payload.get("reset")),
+            )
+            self._reply_json(200 if reply["ok"] else 400, reply)
             return
         if path == "/api/data_store_view":
             self._reply_json(*app.view_data_store())
@@ -7106,6 +7119,8 @@ class _Handler(recipes_gui._Handler):
             "/api/back": lambda: app.back(payload),
             "/api/viewer/add": app.viewer_add,
             "/api/viewer/remove": lambda: app.viewer_remove(payload.get("viewer")),
+            "/api/viewer/source": lambda: app.viewer_source(payload.get("viewer"), payload.get("source")),
+            "/api/viewer/store_open": lambda: app.viewer_store_open(payload.get("viewer"), payload.get("key")),
             "/api/viewer/set_missing": lambda: app.viewer_set_missing(payload.get("viewer"), payload.get("missing")),
             "/api/viewer/point/close": lambda: app.viewer_point_close(payload.get("viewer"), payload.get("page")),
             "/api/viewer/linked/point/close": lambda: app.viewer_linked_point_close(payload.get("page")),

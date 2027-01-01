@@ -601,7 +601,7 @@ def test_the_simulation_directory_boxes_have_one_drop_down_each(browser, tmp_pat
         # the model type step comes before Analyze's menu and after Validate's matchup tile
         for tile, choices in (("#home-analyze", ("#model-bgc", "#menu-analyze")),
                               ("#home-validate", ('button.choice[data-action="matchup_validate"]', "#model-bgc")),
-                              ("#home-viewer", ("#menu-viewer",))):
+                              ("#home-viewer", ("#menu-viewer", "[data-panel='1'] [data-source=netcdf]"))):
             for _ in range(4):
                 if page.is_visible("#view-home"):
                     break

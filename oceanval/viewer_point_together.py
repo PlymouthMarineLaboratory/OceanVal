@@ -18,7 +18,7 @@ from typing import NamedTuple
 import numpy as np
 
 from oceanval import viewer_point_plots as plots
-from oceanval.viewer_point import in_metres
+from oceanval.viewer_point import depth_text, in_metres
 from oceanval.viewer_point_plots import Made
 
 # up to this many panels are one above the other; more are in two columns
@@ -209,6 +209,56 @@ def _tooltip(plot, models, places, values, log, units, along, prefix="", suffix=
     plots._hover(plot, plots._source(f"pt-line{suffix}", columns), units, tooltips, along=along)
 
 
+# ---- one plot, or a small one for each ----
+
+def _groups(models, style, across=1):
+    """The figures of a plot of lines, [(the Models in it, the end of the names of its parts)]: one of all of them, or one for
+    each (style's "apart"), so many across. Their names fit a legend, or over those."""
+    if not style.get("apart"):
+        return [(_fitted(models, "legend"), "")]
+    return [([model], f"-{model.key}") for model in _fitted(models, across)]
+
+
+def _look(style, key):
+    """The style of one of them: its own "log" and "cmap", and no limits, if their variables are not the same (style's "own", by
+    key), so that they have units and a scale each."""
+    return dict(style, vmin=None, vmax=None, **style["own"][key]) if style.get("own") else style
+
+
+def _logs(style, values):
+    """Whether the axis of the values of each ({key: them}) is logarithmic: of all alike, unless their variables are not the
+    same."""
+    if style.get("own"):
+        return {key: plots._logarithmic(_look(style, key)["log"], found) for key, found in values.items()}
+    return dict.fromkeys(values, plots._logarithmic(style["log"], np.concatenate(list(values.values()))))
+
+
+def _panels(figures, groups, style, dimension, across=None):
+    """The figure of a plot of lines: the one there is, or a grid of those of each, with its name over each (and the units its
+    values are in, if that is not along an axis: "y"). The axis of the values ("x" or "y") is one that all share, of all that is
+    drawn in any, unless their variables are not the same."""
+    from bokeh.models import DataRange1d
+
+    if not style.get("apart"):
+        return figures[0]
+    called = []
+    for plot, ([model], _) in zip(figures, groups):
+        units = plots._named(model.about)[1]
+        name = f"{model.name} ({units[1:]})" if units and dimension == "y" and style.get("own") else model.name
+        called.append(_called(plot, name, f"panel {model.key}"))
+    if not style.get("own"):
+        ranges = [getattr(plot, f"{dimension}_range") for plot in figures]
+        drawn = [one for one in ranges if isinstance(one, DataRange1d) and one.renderers != "auto" and one.renderers]
+        # (one that is of a span is already of all of them)
+        shared = ranges[0]
+        if drawn:
+            shared = DataRange1d(renderers=[each for one in drawn for each in one.renderers], range_padding=0.06)
+            shared.default_span = max((one.default_span for one in drawn if one.default_span is not None), default=None)
+        for plot in figures:
+            setattr(plot, f"{dimension}_range", shared)
+    return _grid(called, across)
+
+
 # ---- lines ----
 
 def _legend(plot, models, lines):
@@ -301,21 +351,28 @@ def _over_time(plot, models, columns, log, suffix=""):
 
 def _series(models, style):
     """The values at one depth over time."""
-    models = _fitted(models, "legend")
     columns = {model.key: model.values[:, 0] for model in models}
-    log = plots._logarithmic(style["log"], np.concatenate(list(columns.values())))
-    first = models[0]
-    plot = plots._figure(
-        None, plots._titled(first.about), x_range=_time_range(models), when=first.times.dated, log="y" if log else None,
-    )
-    plots._mark_steps(plot.xaxis[0], first.times)
-    _legend(plot, models, _over_time(plot, models, columns, log))
-    return Made(plot, [], log)
+    logs, x_range, first, figures = _logs(style, columns), _time_range(models), models[0], []
+    groups, apart = _groups(models, style), bool(style.get("apart"))
+    for group, suffix in groups:
+        log = logs[group[0].key]
+        plot = plots._figure(
+            None, None if apart else plots._titled(first.about), x_range=x_range, when=first.times.dated, log="y" if log else None,
+        )
+        plots._mark_steps(plot.xaxis[0], first.times)
+        lines = _over_time(plot, group, columns, log, suffix)
+        if not apart:
+            _legend(plot, group, lines)
+        figures.append(plot)
+    return Made(_panels(figures, groups, style, "y"), [list(logs.values())], any(logs.values()))
 
 
 def _several(models, style):
     """The values at several depths over time: a panel for each, style's "panels" ([(what it is called, {key: the
-    simulation's own level, None: it has none there})]), with a line for each simulation."""
+    simulation's own level, None: it has none there})]), with a line for each simulation; or a panel for each simulation, with a
+    line for each depth."""
+    if style.get("apart"):
+        return _several_apart(models, style)
     models = _fitted(models, "legend")
     x_range, figures, logs = _time_range(models), [], []
     for number, (called, levels) in enumerate(style["panels"]):
@@ -333,11 +390,35 @@ def _several(models, style):
     return Made(_grid(figures), [[called for called, _ in style["panels"]], logs], any(logs))
 
 
+def _several_apart(models, style):
+    """_several, with a panel for each simulation: its lines are called by its own depths."""
+    groups, x_range, figures, columns = _groups(models, style), _time_range(models), [], {}
+    for (model,), _ in groups:
+        levels = list(dict.fromkeys(at[model.key] for _, at in style["panels"] if at.get(model.key) in model.state.levels))
+        columns[model.key] = {level: model.values[:, model.state.levels.index(level)] for level in levels}
+    logs = _logs(style, {key: np.concatenate([*of.values(), np.empty(0)]) for key, of in columns.items()})
+    for (model,), suffix in groups:
+        # (each depth keeps its colour from one panel to the next)
+        places = {at.get(model.key): place for place, (_, at) in reversed(list(enumerate(style["panels"])))}
+        depths = [
+            model._replace(key=f"{model.key}-{level}", name=depth_text(model.about, level),
+                           colour=plots.DEPTH_COLOURS[places[level] % len(plots.DEPTH_COLOURS)]) for level in columns[model.key]
+        ]
+        log = logs[model.key]
+        plot = plots._figure(None, None, x_range=x_range, when=models[0].times.dated, log="y" if log else None)
+        plots._mark_steps(plot.xaxis[0], models[0].times)
+        if depths:
+            lines = _over_time(plot, depths, {each.key: column for each, column in zip(depths, columns[model.key].values())}, log, suffix)
+            _legend(plot, depths, lines)
+        figures.append(plot)
+    called = [[each.name for each in models], [list(of) for of in columns.values()], list(logs.values())]
+    return Made(_panels(figures, groups, style, "y"), called, any(logs.values()))
+
+
 # ---- months, and depths ----
 
 def _seasonal(models, style):
     """The mean of each month of the year over the years, and the range of the years' means if there are several."""
-    models = _fitted(models, "legend")
     made = {model.key: plots.monthly(model.times, model.values[:, 0]) for model in models}
     found = np.unique(np.concatenate([months for _, months, _ in made.values()]))
     several = any(len(np.unique(months)) < len(months) for _, months, _ in made.values())
@@ -349,17 +430,28 @@ def _seasonal(models, style):
         )
         each[key] = mean, (low, high) if several else None
     values = {key: mean for key, (mean, _) in each.items()}
-    log = plots._logarithmic(style["log"], np.concatenate(list(values.values())))
-    about = models[0].about
-    plot = plots._figure(None, plots._titled(about), x_range=plots._range("pt-x", 0.6, 12.4), log="y" if log else None)
-    shown, lines = _lines(plot, models, dict.fromkeys(values, (found, found)), each, log, "x")
-    plots._fit(plot, "y", np.concatenate(list(values.values())), log, *shown)
-    plots._month_axis(plot.xaxis[0])
     at, words = found.astype("float64"), [plots.MONTHS[month - 1] for month in found]
-    places = dict.fromkeys(values, (at, at - 0.5, at + 0.5, words))
-    _tooltip(plot, models, places, values, log, plots._named(about)[1], "x")
-    _legend(plot, models, lines)
-    return Made(plot, [], log)
+    places, x_range = dict.fromkeys(values, (at, at - 0.5, at + 0.5, words)), plots._range("pt-x", 0.6, 12.4)
+    across, apart = _beside(models), bool(style.get("apart"))
+    logs, groups, figures = _logs(style, values), _groups(models, style, across), []
+    for group, suffix in groups:
+        about, log, these = group[0].about, logs[group[0].key], {model.key: values[model.key] for model in group}
+        plot = plots._figure(None, None if apart else plots._titled(about), x_range=x_range, log="y" if log else None)
+        shown, lines = _lines(plot, group, dict.fromkeys(values, (found, found)), each, log, "x")
+        plots._month_axis(plot.xaxis[0])
+        every = np.concatenate(list(these.values()))
+        if np.isfinite(every).any():
+            plots._fit(plot, "y", every, log, *shown)
+            _tooltip(plot, group, places, these, log, plots._named(about)[1], "x", suffix=suffix)
+        if not apart:
+            _legend(plot, group, lines)
+        figures.append(plot)
+    return Made(_panels(figures, groups, style, "y", across), [list(logs.values())], any(logs.values()))
+
+
+def _beside(models):
+    """How many small plots there are across, of those that are as well beside each other as not."""
+    return 2 if len(models) > 3 else len(models)
 
 
 def _depth_range(axes, room=0.0):
@@ -373,7 +465,6 @@ def _depth_range(axes, room=0.0):
 
 def _down(models, style):
     """The values at each depth, at one time, or their mean over time with their range."""
-    models = _fitted(models, "legend")
     axes = {model.key: plots._Depths(model.about, model.state.levels) for model in models}
     each = {}
     for model in models:
@@ -383,24 +474,33 @@ def _down(models, style):
         ends = np.where(has, model.values, np.inf).min(axis=0), np.where(has, model.values, -np.inf).max(axis=0)
         each[model.key] = mean, ends if len(model.values) > 1 else None
     values = {key: mean for key, (mean, _) in each.items()}
-    every = np.concatenate(list(values.values()))
-    log = plots._logarithmic(style["log"], every)
-    first, axis = models[0], axes[models[0].key]
-    plot = plots._figure(plots._titled(first.about), axis.label, y_range=_depth_range(list(axes.values()), 0.02), log="x" if log else None)
-    shown, lines = _lines(
-        plot, models, {key: (one.at, one.levels) for key, one in axes.items()}, each, log, "y",
-        small=max(len(one.levels) for one in axes.values()) > plots.DEPTH_DOTS_MOST,
-    )
-    plots._fit(plot, "x", every, log, *shown)
-    spans = [model.span for model in models if model.span is not None]
-    if first.state.want.plot.times == "one" and spans:
-        above = [span[2] for span in spans if span[2] is not None]
-        plots._keep_axis(plot, [min(span[0] for span in spans), max(span[1] for span in spans), min(above) if above else None], log)
-    axis.mark(plot.yaxis[0])
     places = {key: (one.at, one.low, one.high, one.text()) for key, one in axes.items()}
-    _tooltip(plot, models, places, values, log, plots._named(first.about)[1], "y")
-    _legend(plot, models, lines)
-    return Made(plot, [axis.label], log)
+    y_range, across, apart = _depth_range(list(axes.values()), 0.02), _beside(models), bool(style.get("apart"))
+    logs, groups, figures = _logs(style, values), _groups(models, style, across), []
+    for group, suffix in groups:
+        first, axis, log = group[0], axes[group[0].key], logs[group[0].key]
+        plot = plots._figure(plots._titled(first.about), axis.label, y_range=y_range, log="x" if log else None)
+        shown, lines = _lines(
+            plot, group, {key: (one.at, one.levels) for key, one in axes.items()}, each, log, "y",
+            small=max(len(one.levels) for one in axes.values()) > plots.DEPTH_DOTS_MOST,
+        )
+        these = {model.key: values[model.key] for model in group}
+        every = np.concatenate(list(these.values()))
+        if np.isfinite(every).any():
+            plots._fit(plot, "x", every, log, *shown)
+            _tooltip(plot, group, places, these, log, plots._named(first.about)[1], "y", suffix=suffix)
+        # (of those whose axis it is)
+        spans = [model.span for model in (group if style.get("own") else models) if model.span is not None]
+        if first.state.want.plot.times == "one" and spans:
+            above = [span[2] for span in spans if span[2] is not None]
+            ends = [min(span[0] for span in spans), max(span[1] for span in spans), min(above) if above else None]
+            plots._keep_axis(plot, ends, log, "pt-values" + (suffix if style.get("own") else ""))
+        axis.mark(plot.yaxis[0])
+        if not apart:
+            _legend(plot, group, lines)
+        figures.append(plot)
+    labels = [axes[group[0].key].label for group, _ in groups]
+    return Made(_panels(figures, groups, style, "x", across), [labels, list(logs.values())], any(logs.values()))
 
 
 # ---- heatmaps ----
@@ -455,6 +555,25 @@ def _difference_mapper(values):
     return plots._mapper(values, {"log": False, "vmin": -top, "vmax": top, "cmap": "RdBu_r"}, "pt-colours-difference")[0]
 
 
+def _mappers(values, style):
+    """The colours of the values of each ({key: them}): ({key: (its mapper, whether that is logarithmic)}, the limits, what has to be the
+    same for later ones to fit): one for all of them, or if their variables are not the same one each, with no limits to tell."""
+    if not style.get("own"):
+        mapper, clim, log, fits = plots._mapper(np.concatenate(list(values.values())), style)
+        return dict.fromkeys(values, (mapper, log)), clim, fits
+    made = {
+        key: plots._mapper(found if np.isfinite(found).any() else np.zeros(1), _look(style, key), f"pt-colours-{key}")
+        for key, found in values.items()
+    }
+    return {key: (mapper, log) for key, (mapper, _, log, _) in made.items()}, None, [[log, *fits] for _, _, log, fits in made.values()]
+
+
+def _with_units(model, style):
+    """What the panel of a heatmap is called: with the units of its colours, if each has its own."""
+    units = plots._named(model.about)[1] if style.get("own") else ""
+    return f"{model.name} ({units[1:]})" if units else model.name
+
+
 def _minus(style, models):
     """The two Models of the difference, or None if there is none to show."""
     asked = [next((model for model in models if model.key == key), None) for key in style.get("difference") or ()]
@@ -466,8 +585,8 @@ def _month_by_year(models, style):
     made = {model.key: plots.monthly(model.times, model.values[:, 0]) for model in models}
     ranges = _panel_ranges({model.key: (model.times.years[0] - 0.5, model.times.years[-1] + 0.5) for model in models})
     y_range = plots._range("pt-y", 12.5, 0.5)
-    mapper, clim, log, fits = plots._mapper(np.concatenate([means for _, _, means in made.values()]), style)
-    units, figures, notes = plots._named(models[0].about)[1], [], []
+    colours, clim, fits = _mappers({key: means for key, (_, _, means) in made.items()}, style)
+    figures, notes = [], []
     pair = _minus(style, models)
     months = [made[model.key][0] * 12 + made[model.key][1] for model in pair or ()]
     shared = np.intersect1d(*months, return_indices=True)[1:] if pair else None
@@ -478,21 +597,21 @@ def _month_by_year(models, style):
     across = 2 if count > 3 else count
     models = _fitted(models, across)
 
-    def panel(called, key, found, colours, log=False, written="value"):
+    def panel(called, key, found, about, colours, log=False, written="value"):
         # (where there is a difference there are times that both have, so one axis)
         plot = plots._figure(None, None, x_range=ranges.get(key) or ranges[models[0].key], y_range=y_range)
-        plots._month_cells(plot, f"pt-cells-{key}", *found, colours, units, called, written)
+        plots._month_cells(plot, f"pt-cells-{key}", *found, colours, plots._named(about)[1], called, written)
         plots._colour_bar(plot, colours, log)
         figures.append(_called(plot, called, f"panel {key}"))
 
     for model in models:
-        panel(model.name, model.key, made[model.key], mapper, log)
+        panel(_with_units(model, style), model.key, made[model.key], model.about, *colours[model.key])
     if pair is not None:
         (one, two), (first, second) = _minus(style, models), shared
         less = made[one.key][2][first] - made[two.key][2][second]
-        panel(_minus_called(one, two, across), "difference", (made[one.key][0][first], made[one.key][1][first], less),
+        panel(_minus_called(one, two, across), "difference", (made[one.key][0][first], made[one.key][1][first], less), one.about,
               _difference_mapper(less), written="signed")
-    return Made(_grid(figures, across), fits, log, clim, notes)
+    return Made(_grid(figures, across), fits, any(log for _, log in colours.values()), clim, notes)
 
 
 def _monthly(model):
@@ -619,13 +738,14 @@ def _section(models, style):
     reach = {model.key: plots._reach(model.times) for model in models}
     ranges = _panel_ranges({key: (left[0], right[-1]) for key, (left, right) in reach.items()})
     y_range = _depth_range(list(axes.values()))
-    mapper, clim, log, fits = plots._mapper(np.concatenate([model.values.ravel() for model in models]), style)
-    units, figures, ways, notes = plots._named(models[0].about)[1], [], [], []
+    scales, clim, fits = _mappers({model.key: model.values.ravel() for model in models}, style)
+    figures, ways, notes = [], [], []
 
-    def panel(called, key, times, axis, values, colours, log=False, complete=True, each=1.0, written="value"):
+    def panel(called, key, times, axis, values, about, colours, log=False, complete=True, each=1.0, written="value"):
         plot = plots._figure(None, axis.label, x_range=ranges.get(key) or ranges[models[0].key], y_range=y_range, when=times.dated)
         plots._mark_steps(plot.xaxis[0], times)
-        way, said = plots._section_cells(plot, f"pt-cells-{key}", times, axis, values, colours, (called, units), complete, each, written)
+        named = called, plots._named(about)[1]
+        way, said = plots._section_cells(plot, f"pt-cells-{key}", times, axis, values, colours, named, complete, each, written)
         plots._colour_bar(plot, colours, log)
         axis.mark(plot.yaxis[0])
         ways.append(way)
@@ -635,7 +755,7 @@ def _section(models, style):
     for model in models:
         state = model.state
         each = state.files / max(1, state.files - len(state.waiting))
-        panel(model.name, model.key, model.times, axes[model.key], model.values, mapper, log, state.complete(), each)
+        panel(_with_units(model, style), model.key, model.times, axes[model.key], model.values, model.about, *scales[model.key], state.complete(), each)
     pair = _minus(style, models)
     if pair is not None:
         less, complete = _less(*pair, axes), all(model.state.complete() for model in pair)
@@ -644,9 +764,9 @@ def _section(models, style):
                 notes.append(less if isinstance(less, str) else "There is no place where both have a value, so there is no difference to show.")
         else:
             times, axis, values, said = less
-            panel(_minus_called(*pair, across), "difference", times, axis, values, _difference_mapper(values), complete=complete, written="signed")
+            panel(_minus_called(*pair, across), "difference", times, axis, values, pair[0].about, _difference_mapper(values), complete=complete, written="signed")
             notes.extend(said)
-    return Made(_grid(figures, across), [ways, axes[models[0].key].label, *fits], log, clim, notes)
+    return Made(_grid(figures, across), [ways, axes[models[0].key].label, *fits], any(log for _, log in scales.values()), clim, notes)
 
 
 BUILDERS = {
@@ -658,8 +778,9 @@ BUILDERS = {
 def draw(models, style):
     """The figure of a plot of several Models from what has been read of them, as viewer_point_plots.draw gives one, or None
     while there is nothing to draw. style: "log", the "cmap", "vmin" and "vmax" of a heatmap (as there), the keys of the two of
-    its "difference", if it is to have one, the "panels" of several depths (_several), and the "months" of the year that a mean
-    is over (none: all of them)."""
+    its "difference", if it is to have one, the "panels" of several depths (_several), the "months" of the year that a mean
+    is over (none: all of them), whether lines are "apart", in a small plot for each, and, if their variables are not the same,
+    the "log" and "cmap" of each, "own" ({key: them}): they are then apart, with units and a scale each."""
     if any(model.state.levels is None or not len(model.state.steps.files) for model in models):
         return None
     models = [model._replace(values=model.state.drawn()) for model in models]

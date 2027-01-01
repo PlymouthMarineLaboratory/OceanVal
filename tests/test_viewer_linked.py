@@ -10,6 +10,7 @@ import pytest
 import xarray as xr
 from test_app import leftover_dir  # noqa: F401 (autouse)
 from test_viewer_browser import page  # noqa: F401 (a fixture)
+from viewer_pages import add_files
 
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 DAYS = np.array([15.5, 45.0, 74.5, 105.0])
@@ -45,7 +46,7 @@ def part(number, name):
 def _open(tab, app, *folders):
     for number, folder in enumerate(folders, 1):
         if number > 1:
-            tab.click("#vw-add")
+            add_files(tab, number)
         tab.wait_for_selector(f"[data-panel='{number}'] #vw-setup-pop:not([hidden])")
         tab.fill("#f-simdir", folder)
         tab.wait_for_function("() => !document.getElementById('vw-apply').disabled", timeout=30000)
@@ -70,9 +71,11 @@ def _choose(tab, name="thetao", inside="[data-panel='1']"):
     _settled(tab)
 
 
-def _link(tab, view=None):
+def _link(tab, view=None, same=True):
+    """Has the maps move together, as the question that is then asked is answered."""
     if not tab.is_checked("#vw-linked"):
         tab.check("#vw-linked")
+        tab.click(f"#vw-same [data-same={'yes' if same else 'no'}]")
         _settled(tab)
     if view:
         tab.click(f"#vw-link-views [data-view={view}]")
@@ -216,7 +219,7 @@ def test_the_difference_and_its_values(page, tmp_path):
     assert "RMSD" not in tab.inner_text("#vw-read") and "mean" not in tab.inner_text("#vw-read")
     assert tab.inner_text("#vw-read-how") == (
         "two is regridded to one's grid, the coarser of the two, by bilinear interpolation. "
-        "The difference is then one minus two. The maps of each simulation are on their own grids."
+        "The difference is then one minus two. Each map is on its own grid."
     )
     assert "regridded" not in tab.inner_text("#vw-read-notes")
     assert tab.inner_text("#vw-diff [data-diff=title]") == "one minus two"
@@ -306,7 +309,7 @@ def test_swipe(page, tmp_path):
     assert tab.evaluate("() => document.querySelector(\"[data-panel='2'] [data-vw=plot-wrap]\").style.clipPath") == ""
 
 
-OWN_GRIDS = "Each map is on its simulation's own grid. Nothing is regridded."
+OWN_GRIDS = "Each map is on its own grid. Nothing is regridded."
 
 
 def test_how_the_maps_are_made_is_said(page, tmp_path):
@@ -319,7 +322,7 @@ def test_how_the_maps_are_made_is_said(page, tmp_path):
     _choose(tab, inside="#vw-shared-side")
     assert how() == OWN_GRIDS
     _link(tab, "difference")
-    assert how() == "Both simulations are on the same grid, so nothing is regridded."
+    assert how() == "Both maps are on the same grid, so nothing is regridded."
     # of another pair, nothing is said until its difference is there
     assert tab.evaluate("""() => {
         const box = document.getElementById("vw-link-two");
@@ -434,14 +437,14 @@ def test_whose_variables_are_listed(page, tmp_path):
     _open(tab, app, one, two)
     _choose(tab)
     # by itself a panel's list has its own heading
-    assert tab.locator(f"{part(1, 'picker')} > .vw-head").is_visible() and tab.is_hidden("#vw-link-list")
+    assert tab.locator(f"{part(1, 'finder')} > .vw-head").is_visible() and tab.is_hidden("#vw-link-list")
     tab.locator("[data-panel='1']").dispatch_event("pointerdown")
     _link(tab)
-    assert tab.inner_text("#vw-link-whose .vw-head").lower() == "variables of" and tab.is_hidden(f"{SHARED} [data-vw=picker] > .vw-head")
+    assert tab.inner_text("#vw-link-whose .vw-head").lower() == "variables of" and tab.is_hidden(f"{SHARED} [data-vw=finder] > .vw-head")
     # with the tip of the list's own
     tab.hover("#vw-link-whose .vw-tip")
     assert tab.evaluate("() => getComputedStyle(document.querySelector('#vw-link-whose .vw-tip'), '::after').display") == "block"
-    assert tab.get_attribute("#vw-link-whose .vw-tip", "data-tip") == tab.get_attribute(f"{part(2, 'picker')} > .vw-tip", "data-tip")
+    assert tab.get_attribute("#vw-link-whose .vw-tip", "data-tip") == tab.get_attribute(f"{part(2, 'finder')} > .vw-tip", "data-tip")
     assert tab.locator("#vw-link-list option").all_text_contents() == ["one", "two"]
     assert _listed(tab) == ("one", ["so", "thetao", "uo"], ["thetao"])
     # what must be answered is in bold red, under the list, until it is
@@ -483,7 +486,7 @@ def test_whose_variables_are_listed(page, tmp_path):
     for number, names in ((1, ["so", "thetao", "uo"]), (2, ["so", "votemper"])):
         inside = tab.locator(f"{part(number, 'side-body')} > :first-child [data-vw=list] li")
         assert inside.evaluate_all("(all) => all.map((one) => one.dataset.name)") == names
-        assert tab.locator(f"{part(number, 'picker')} > .vw-head").is_visible()
+        assert tab.locator(f"{part(number, 'finder')} > .vw-head").is_visible()
         assert tab.locator(f"{part(number, 'list')} li.is-chosen").get_attribute("data-name") == "so"
     assert tab.is_hidden("#vw-link-list") and tab.locator(".vw-panel__at:visible").count() == 0
 
@@ -589,7 +592,7 @@ def test_the_simulation_listed_is_one_on_show(page, tmp_path):
     tab.wait_for_selector("#vw-link", state="hidden")
     _settled(tab)
     names = tab.locator(f"{part(1, 'list')} li").evaluate_all("(all) => all.map((one) => one.dataset.name)")
-    assert names == ["only_a", "thetao"] and tab.locator(f"{part(1, 'picker')} > .vw-head").is_visible()
+    assert names == ["only_a", "thetao"] and tab.locator(f"{part(1, 'finder')} > .vw-head").is_visible()
 
 
 def test_a_single_year_is_listed_while_the_other_steers(page, tmp_path):
@@ -726,6 +729,47 @@ def test_a_click_on_any_map_plots_every_simulation(page, tmp_path):
     tab.click("#spot-choices [data-kind=series]")
     _read(tab)
     assert not [name for name in _plotted(tab) if name.startswith("pt-drawn-")]
+
+
+def test_a_plot_of_lines_can_be_a_panel_for_each(page, tmp_path):
+    tab, app = page
+    _open(tab, app, model(tmp_path / "one"), model(tmp_path / "two", offset=5))
+    _choose(tab)
+    _at(tab, 1)
+    tab.click("#spot-choices [data-kind=series]")
+    _read(tab)
+    # (there is one map)
+    assert tab.is_hidden("#spot-panels")
+    tab.keyboard.press("Escape")
+    _link(tab)
+    _at(tab, 1)
+    assert tab.is_hidden("#spot-panels")
+    pressed = lambda: tab.locator("#spot-panels [aria-pressed=true]").all_text_contents()
+    tab.click("#spot-choices [data-kind=series]")
+    _read(tab)
+    one = _plotted(tab)
+    assert pressed() == ["One plot"] and one["axes"] == {}
+    tab.click("#spot-panels [data-panels=yes]")
+    _read(tab)
+    tab.wait_for_timeout(300)
+    each = _plotted(tab)
+    assert pressed() == ["Panels"] and list(each["axes"]) == ["panel 1", "panel 2"]
+    assert [each[f"pt-drawn-{key}-{key}"]["y"] for key in "12"] == [one[f"pt-drawn-{key}"]["y"] for key in "12"]
+    # it is so for the next plot, has no part in a heatmap, and is as it was after that, and in the next pop-out
+    for kind, axes in (("profile", 2), ("section", 2), ("meanprofile", 2)):
+        tab.click("#spot-close")
+        tab.click(f"#spot-choices [data-kind={kind}]")
+        _read(tab)
+        assert tab.is_visible("#spot-panels") == (kind != "section") and len(_plotted(tab)["axes"]) == (3 if kind == "section" else axes)
+    tab.keyboard.press("Escape")
+    _at(tab, 2)
+    tab.click("#spot-choices [data-kind=series]")
+    _read(tab)
+    assert pressed() == ["Panels"] and len(_plotted(tab)["axes"]) == 2
+    tab.click("#spot-panels [data-panels=no]")
+    _read(tab)
+    tab.wait_for_timeout(300)
+    assert _plotted(tab)["axes"] == {} and pressed() == ["One plot"]
 
 
 def test_the_panels_of_a_plot_zoom_together_and_stay(page, tmp_path):
@@ -971,8 +1015,7 @@ def test_a_single_year_whose_times_are_still_being_read(page, tmp_path, monkeypa
     _choose(tab)
     monkeypatch.setattr(viewer_catalogue, "_read_times", slowly)
     try:
-        tab.click("#vw-add")
-        tab.wait_for_selector("[data-panel='2'] #vw-setup-pop:not([hidden])")
+        add_files(tab, 2)
         tab.fill("#f-simdir", one)
         tab.wait_for_function("() => !document.getElementById('vw-apply').disabled", timeout=30000)
         tab.click("#vw-apply")
