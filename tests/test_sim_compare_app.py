@@ -13,7 +13,7 @@ import pytest
 from oceanval import analysis, sim_compare, sim_compare_forms, sim_unify
 from oceanval.app import App
 from simulations import write_analysis_simulation, write_folders
-from test_app import get, get_json, leftover_dir, post, wait_for  # noqa: F401 (leftover_dir is autouse)
+from test_app import get, get_json, leftover_dir, past_model_page, post, wait_for  # noqa: F401 (leftover_dir is autouse)
 
 B_LATS = list(np.arange(49.5, 53.6, 0.5))
 B_LONS = list(np.arange(-4.5, 0.6, 0.5))
@@ -1148,6 +1148,7 @@ def test_phenology_is_ticked_in_a_browser(browser, tmp_path):
         page.check("#scg-need-no")
         page.click("#scg-continue")
         page.wait_for_selector("#view-analyze-options:not([hidden])")
+        past_model_page(page)
         page.click("#ao-phenology")
         page.wait_for_selector("#phen-dialog:not([hidden])")
         tick = page.locator("#phen-body input.tick").first
@@ -1452,6 +1453,7 @@ def test_comparing_simulations_in_a_browser(browser, tmp_path):
         assert page.locator("#scg-method-box").count() == 0
         page.click("#scg-continue")
         page.wait_for_selector("#view-analyze-options:not([hidden])")
+        past_model_page(page)
         assert page.is_visible("#ao-compare-note")
         # the tiles are the first page; the run buttons are on the second, once something is chosen
         assert page.is_hidden("#title")
@@ -1533,6 +1535,7 @@ def test_the_missing_values_are_set_for_each_simulation_in_a_browser(browser, ap
     try:
         page.goto(app.url)
         page.wait_for_selector("#view-analyze-options:not([hidden])")
+        past_model_page(page)
         page.wait_for_function("() => !document.querySelector('#ao-continue').disabled")
         page.click("#ao-continue")
         page.wait_for_selector("#ao-page-2:not([hidden])")
@@ -1627,6 +1630,7 @@ def test_the_grids_step_shows_each_simulation_and_a_preview_in_a_browser(browser
         assert page.is_enabled("#scg-continue")
         page.click("#scg-continue")
         page.wait_for_selector("#view-analyze-options:not([hidden])")
+        past_model_page(page)
         assert app.sc_unify == {"baseline": "Fine run"}
         assert errors == []
     finally:
@@ -1664,6 +1668,7 @@ def test_the_domain_mask_is_asked_in_a_browser(browser, tmp_path):
         page.wait_for_function("() => !document.querySelector('#scg-continue').disabled", timeout=60000)
         page.click("#scg-continue")
         page.wait_for_selector("#view-analyze-options:not([hidden])")
+        past_model_page(page)
         assert app.sc_domain_mask == mask
         assert not errors, errors
     finally:
@@ -1750,6 +1755,7 @@ class TestFVCOM:
             page.wait_for_function("() => !document.querySelector('#scg-continue').disabled")
             page.click("#scg-continue")
             page.wait_for_selector("#view-analyze-options:not([hidden])")
+            past_model_page(page)
             assert app.sc_unify is None
             assert errors == []
         finally:

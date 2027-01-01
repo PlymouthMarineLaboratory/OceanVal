@@ -316,7 +316,7 @@ class SimCompareSteps:
             for number, row in enumerate(sim_rows):
                 row["community"] = number >= len(sim_rows) - len(added)
         nemos = {name: look_for_nemo(placed[name], simdirs[name], streams[name]) for name in names}
-        depths = depth_map.sources(placed, nemos)
+        depths = depth_map.sources(placed, nemos, streams)
         with self._lock:
             if self.view != "simcompare_variables":
                 return 409, {"ok": False, "error": "This step is over."}

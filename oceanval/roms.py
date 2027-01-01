@@ -18,7 +18,7 @@ from typing import NamedTuple
 
 import xarray as xr
 
-from oceanval import netcdf_lock, viewer_times
+from oceanval import nemo, netcdf_lock, viewer_times
 
 THINKS = "OceanVal thinks this is ROMS output"
 
@@ -270,25 +270,13 @@ def look(paths):
 THICKNESS = "cell_thickness"
 
 
-def _on_levels(values, of):
-    """An expression of CDO's: on each s level, that level's one of values. The levels are told by their s, as CDO's clevidx
-    gives that too, and not their number."""
-    middles = of.levels
-    gaps = [abs(upper - lower) / 2 for lower, upper in zip(middles, middles[1:])]
-    within = min(gaps)
-    return "+".join(
-        f"(clev({of.variable})>{middle - within!r})*(clev({of.variable})<{middle + within!r})*({value!r})"
-        for middle, value in zip(middles, values)
-    )
-
-
 def expression(of):
     """The thickness of the cells, as CDO's expr works it out from Layers of. The depths of the tops and bottoms of the cells
     are ROMS's own equations (myroms.org/wiki/Vertical_S-coordinate); what is between two of them is a part in s_w and a
     part in Cs_w, each with a factor that is the same on every level."""
     total = "(h+zeta)" if of.zeta else "h"
-    per_across = _on_levels([top - bottom for bottom, top in zip(of.s_w, of.s_w[1:])], of)
-    per_stretched = _on_levels([top - bottom for bottom, top in zip(of.stretch, of.stretch[1:])], of)
+    per_across = nemo.on_levels([top - bottom for bottom, top in zip(of.s_w, of.s_w[1:])], of.levels, of.variable)
+    per_stretched = nemo.on_levels([top - bottom for bottom, top in zip(of.stretch, of.stretch[1:])], of.levels, of.variable)
     # in every cell first (a level's number times a field of one level is of one level), missing on land as the variable is
     across, stretched = (f"({of.variable}-{of.variable}+{part})" for part in ("_across", "_stretched"))
     if of.transform == 2:

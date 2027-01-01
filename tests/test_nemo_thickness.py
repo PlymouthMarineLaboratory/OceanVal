@@ -97,6 +97,65 @@ class TestTheThicknessFile:
         with xr.open_dataset(path) as ds:
             assert np.allclose(ds[name].values, thickness_used("mesh"), equal_nan=True)
 
+    @pytest.mark.parametrize("levels", ["depths", "shallow depths", "numbers", "from 0", "zeros"])
+    @pytest.mark.parametrize("cavity", [False, True])
+    @pytest.mark.parametrize("last", ["bottom_level", "mbathy"])
+    def test_by_the_number_of_levels_whatever_the_file_calls_each(self, tmp_path, last, cavity, levels):
+        """A level is told by its place, not by what is written for it: with depths there the cells were kept or lost by
+        comparing metres with a number of levels, which left some water columns too short and others with nothing."""
+        path, wet = self.domain_file(tmp_path, last, cavity, levels)
+        made, name = matchall.thickness_in(path)
+        with xr.open_dataset(made) as ds:
+            assert np.allclose(ds[name].values, wet, equal_nan=True)
+        assert matchall.is_z_up(made, name) is False
+
+    @pytest.mark.parametrize("levels", ["depths", "numbers"])
+    def test_by_the_number_of_levels_in_a_file_turned_over(self, tmp_path, levels):
+        path, wet = self.domain_file(tmp_path, "bottom_level", True, levels, turned=True)
+        made, name = matchall.thickness_in(path)
+        with xr.open_dataset(made) as ds:
+            assert np.allclose(ds[name].values, wet[::-1], equal_nan=True)
+        assert matchall.is_z_up(made, name) is True
+
+    @pytest.mark.parametrize("levels", ["depths", "numbers"])
+    def test_by_the_number_of_levels_in_a_file_with_no_places(self, tmp_path, levels):
+        """Its levels are not in the copy either, so CDO numbers them itself."""
+        path, wet = self.domain_file(tmp_path, "mbathy", False, levels, placed=False)
+        made, name = matchall.thickness_in(path)
+        with xr.open_dataset(made) as ds:
+            assert np.allclose(ds[name].values, wet, equal_nan=True)
+
+    @staticmethod
+    def domain_file(folder, last, cavity, levels, turned=False, placed=True):
+        """(a domain_cfg.nc with no tmask, whose dimension of levels has a variable of its own, the thickness of its cells of
+        water, surface first). cavity: an ice shelf has the first two levels of one column. placed: whether it has longitudes
+        and latitudes."""
+        write_mesh(folder / "mesh_mask.nc")
+        wet = thickness_used("mesh").copy()
+        nz = wet.shape[0]
+        deepest = np.isfinite(wet).sum(axis=0)
+        written = {
+            "depths": 5.0 * np.arange(nz) ** 2 + 0.5, "shallow depths": 0.3 * np.arange(nz) + 0.2,
+            "numbers": np.arange(nz) + 1.0, "from 0": np.arange(nz) * 1.0, "zeros": np.zeros(nz),
+        }[levels]
+        with xr.open_dataset(folder / "mesh_mask.nc") as ds:
+            ds = ds.load()
+        ds = ds.drop_vars(["tmask", "nav_lev"]).rename({"z": "nav_lev"})
+        ds["nav_lev"] = ("nav_lev", written.astype("float32"))
+        ds[last] = (("t", "y", "x"), deepest[None].astype("int32"))
+        if cavity:
+            row, column = np.argwhere(deepest > 3)[0]
+            first = np.where(deepest > 0, 1, 0)
+            first[row, column] = 3
+            wet[:2, row, column] = np.nan
+            ds["top_level"] = (("t", "y", "x"), first[None].astype("int32"))
+        if turned:
+            ds = ds.isel(nav_lev=slice(None, None, -1))
+        if not placed:
+            ds = ds.drop_vars(["nav_lon", "nav_lat"])
+        ds.to_netcdf(folder / "domain_cfg.nc")
+        return str(folder / "domain_cfg.nc"), wet
+
     def test_output_with_other_variables_is_used_as_it_is(self, tmp_path):
         path = str(tmp_path / "run_1m_20000101_grid_T.nc")
         nemo_cells(path, {"votemper": "tzyx"}, [15], thickness="moves")
@@ -225,7 +284,7 @@ class TestTheAnalyzeWindow:
     def test_it_is_filled_in_and_said(self, app, tmp_path):
         write_run(tmp_path / "run", "grid_T")
         state = analyze_options(app, "votemper")
-        assert state["nemo_note"] == "OceanVal thinks this is NEMO output, with its cell thickness in e3t."
+        assert state["nemo_note"] == "OceanVal thinks this is NEMO output, and works out its depths from the cell thickness in e3t."
         assert state["nemo_thickness"] == "e3t"
         chosen = {"rows": {"X": {"use": True, "start": "2000", "end": "2000", "mean": True}}, "thickness": "e3t"}
         assert post(app, "/api/analyze_option", {"kind": "climatology", "form": chosen})[0] == 200
@@ -235,7 +294,7 @@ class TestTheAnalyzeWindow:
         state = variables_to_options(app, "N3_n")
         path = str(tmp_path / "run" / "01" / "run_1m_20000101_grid_T.nc")
         assert state["nemo_thickness"] == path
-        assert state["nemo_note"].endswith("with its cell thickness in run_1m_20000101_grid_T.nc (e3t).")
+        assert state["nemo_note"].endswith("and works out its depths from the cell thickness in run_1m_20000101_grid_T.nc (e3t).")
         if app.analyze_chosen["climatology"]:
             assert app.analyze_chosen["climatology"]["thickness"] == path
         assert app.analyze_forms["climatology"] is None or app.analyze_forms["climatology"]["thickness"] == path
@@ -258,9 +317,10 @@ def test_the_thickness_box_in_a_browser(browser, tmp_path):
         problems = []
         page.on("pageerror", lambda error: problems.append(str(error)))
         page.goto(url)
-        note = "OceanVal thinks this is NEMO output, with its cell thickness in e3t."
-        page.wait_for_selector("#ao-nemo-note:visible")
-        assert page.inner_text("#ao-nemo-note").strip() == note
+        note = "OceanVal thinks this is NEMO output, and works out its depths from the cell thickness in e3t."
+        page.wait_for_selector("#ao-model-note:visible")
+        assert page.inner_text("#ao-model-note").strip() == note
+        page.click("#ao-model-continue")
         page.click("#ao-climatology")
         assert page.is_hidden("#clim-thickness-row")
         page.click("#clim-body input[type=checkbox] >> nth=0")

@@ -196,14 +196,20 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   `App.sample_files(exclude=, require=)` lists only the files the filters let through (`filtered_out` when none do). The viewer's
   THREDDS tick (`#row-f-thredds`, `refreshThredds`) is shown only while the simulation box holds a web address. Every Browse… button
   (`[data-browse]`) is a grey pill like any secondary button (`gui.css`).
-- **The map of the total depth** (the user's request, 2026-12-31; `oceanval/depth_map.py`): where the window says it works out the cell
-  thickness itself (ROMS and CROCO, raw FVCOM), a **Show total depth** button opens a pop-out with a map of the depth that gives, to be
-  checked. ROMS's is `roms.total_depth`, the layers matchups use added up (so a wrong layer shows); FVCOM's is `fvcom.total_depth`, `h` + `zeta`
-  on its mesh. Both are at the file's first time, and say so if there is no `zeta`. There is none for NEMO or for a thickness of the user's own.
+- **The map of the total depth** (the user's request, 2026-12-31; `oceanval/depth_map.py`): how OceanVal has the cell
+  thickness (NEMO's, found; ROMS and CROCO's and raw FVCOM's, worked out) is said on **a page of its own** (the user's choice, 2026-12-31: not at the top of
+  another page), with a map of the depth that gives drawn on it, to be checked. It is the first page of Analyze's and Compare's options step (`#ao-page-0`,
+  `analyzePage.number` 0, `modelNote()`), before the analyses, and the first of the recipes window (`page-model`), before the gridded datasets. Other output
+  has no such page, and output whose thickness was not found has the page with no map. Continue does not wait for the map, and coming back from the run or the
+  units is to the page left, not to it. A pop-out's thickness box still has the sentence under it, with no map. ROMS's is `roms.total_depth`, the layers matchups use added up (so a wrong layer shows); FVCOM's is `fvcom.total_depth`, `h` + `zeta`
+  on its mesh. Both are at the file's first time, and say so if there is no `zeta`.
+  NEMO's (2026-12-31) is `nemo.total_depth`, the thickness found added up over the cells of water alone, as `e3t` can have values on land and below the
+  sea bed (AMM7's does): a mesh file's own mask, else `nemo.water_in`, the output's salinity or temperature (missing or exactly 0, as `matchall._wet_cells`
+  has it), else another variable (missing only: a nitrate of 0 is water). There is none for a thickness of the user's own.
   `depth_map.sources` gives the file of each simulation (kept in `analyze_depths`, the recipes window's `context["depth_map"]`), so **the
   page never sends a path**: `POST /api/analyze_depth_map` sends a simulation's name, `recipes/depth_map` nothing. The map is made in a
-  process of its own, as nctoolkit reads netCDF there without the window's lock, and is kept until its file changes. `OceanValGUI.depthMapButton`
-  (`gui.js`) makes the button and the pop-out for both pages; the recipes window loads Bokeh from `/bokeh.min.js` only when it is pressed.
+  process of its own, as nctoolkit reads netCDF there without the window's lock, and is kept until its file changes. `OceanValGUI.depthMapPanel`
+  (`gui.js`) draws it for both, and is closed when the page is left; the recipes window loads Bokeh from `/bokeh.min.js` only for it.
   `tests/test_depth_map.py`.
 - **The "directories down" boxes** (`#f-ndown`, shared by Matchup, Validate and Analyze, and `#sc-ndown_1`..`5` of Compare
   simulations) are `depthBox`es: `withChoices` boxes whose arrow lists 0 to 5 ("0 in the directory itself", "1 directory

@@ -154,6 +154,14 @@ def output_continue(app, **output):
     assert status == 200, reply
 
 
+def past_model_page(page):
+    """On from the page that says OceanVal takes the output for NEMO's, ROMS's or FVCOM's (see tests/test_depth_map.py), the
+    first of the recipes window and of the analyses, to the one after it, if it is shown."""
+    for shown, onwards in (("#page-model", "#write"), ("#ao-page-0", "#ao-model-continue")):
+        if page.is_visible(shown):
+            page.click(onwards)
+
+
 def fill_gridded_years(page):
     """Give each gridded dataset ticked in the recipes window its years, which
     the app has no default for: the climatologies are filled in from the years
@@ -4573,7 +4581,7 @@ class TestRecipesRestore:
             "retick": False,
         }
         # a window made afresh starts on its first page
-        assert app_module.recipes_restore(choices, self.ROWS, self.AVAILABLE, "global")["page"] == "gridded"
+        assert app_module.recipes_restore(choices, self.ROWS, self.AVAILABLE, "global")["page"] == "first"
 
     def test_a_window_made_afresh_keeps_what_still_applies(self):
         choices = self.left(
@@ -5472,6 +5480,7 @@ def test_the_window_in_a_browser(browser, tmp_path, monkeypatch):
         # no data of our own
         page.click("#own-no")
         page.wait_for_url("**/recipes/**", timeout=90000)
+        past_model_page(page)
         # the units and where the matchups are saved come next
         assert page.text_content("#page-title") == "Gridded data selection"
         assert page.text_content("#write") == "Continue"
@@ -7990,6 +7999,7 @@ def test_the_recipes_page_has_no_cog_or_info_in_its_header(browser, oceanvalrc, 
         page.click("#continue")
         page.click("#own-no")
         page.wait_for_url("**/recipes/**", timeout=90000)
+        past_model_page(page)
         assert page.text_content("#page-title") == "Gridded data selection"
         # Preferences and About are pages of Tools & checks now
         assert page.locator(".masthead .brand #settings-open").count() == 0
@@ -8085,6 +8095,7 @@ def test_output_step_checks_page_has_continue_only_when_every_check_passes(brows
         page.click("#continue")
         page.click("#own-no")
         page.wait_for_url("**/recipes/**", timeout=90000)
+        past_model_page(page)
         fill_required_recipe_settings(page)
         page.click("#write")
         page.wait_for_selector("#units-body-gridded tr[data-units-row]")
@@ -8176,6 +8187,7 @@ def test_what_is_done_with_existing_matchups_must_be_said(browser, tmp_path, mon
         page.click("#continue")
         page.click("#own-no")
         page.wait_for_url("**/recipes/**", timeout=90000)
+        past_model_page(page)
         fill_required_recipe_settings(page)
         page.click("#write")
         page.wait_for_selector("#units-body-gridded tr[data-units-row]")
@@ -8307,6 +8319,7 @@ def test_the_recipes_window_keeps_the_app_open(browser, tmp_path, monkeypatch):
         page.click("#continue")
         page.click("#own-no")
         page.wait_for_url("**/recipes/**", timeout=90000)
+        past_model_page(page)
         wait_for(lambda: beats, timeout=15)
         time.sleep(6)
         assert not app.closed.is_set()
@@ -8345,6 +8358,7 @@ def test_the_units_step_in_a_browser(browser, tmp_path, monkeypatch):
         page.click("#continue")
         page.click("#own-no")
         page.wait_for_url("**/recipes/**", timeout=90000)
+        past_model_page(page)
         fill_required_recipe_settings(page)
         page.click("#write")
 
@@ -8471,6 +8485,7 @@ def test_units_that_cannot_be_checked_are_outlined_in_red_in_a_browser(browser, 
         page.click("#continue")
         page.click("#own-no")
         page.wait_for_url("**/recipes/**", timeout=90000)
+        past_model_page(page)
         fill_required_recipe_settings(page)
         page.click("#write")
         page.wait_for_selector("#units-body-gridded tr[data-units-row]")
@@ -8575,6 +8590,7 @@ def test_going_back_keeps_what_was_entered_in_a_browser(browser, tmp_path, monke
         page.click("#continue")
         page.click("#own-no")
         page.wait_for_url("**/recipes/**", timeout=90000)
+        past_model_page(page)
         fill_required_recipe_settings(page)
         # carrying on from the point datasets' page, and a model variable box that is text only
         assert page.text_content("#write") == "Continue"
@@ -8618,6 +8634,7 @@ def test_going_back_keeps_what_was_entered_in_a_browser(browser, tmp_path, monke
         # the recipes window, as it was left: on the point datasets' page
         page.locator("#back-open").click()
         page.wait_for_url("**/recipes/**", timeout=90000)
+        past_model_page(page)
         assert page.text_content("#page-title") == "Point data selection"
         assert (page.input_value("#s-point_start"), page.input_value("#s-point_end")) == ("2011", "2012")
         page.click("#back-open")
@@ -8688,8 +8705,12 @@ def test_going_back_keeps_what_was_entered_in_a_browser(browser, tmp_path, monke
         to_units()
         page.locator("#back-open").click()
         page.wait_for_url("**/recipes/**", timeout=90000)
+        past_model_page(page)
         # Back to the gridded datasets' page, and Back from it
         page.click("#back-open")
+        page.click("#back-open")
+        # the page of what OceanVal thinks of the output comes before the gridded datasets
+        page.wait_for_selector("#page-model:visible")
         page.click("#back-open")
         page.wait_for_selector("#view-own:not([hidden])", timeout=60000)
         # the answer given before
@@ -8736,6 +8757,7 @@ def test_the_recipes_window_after_the_simulation_changes_in_a_browser(browser, t
         page = browser.new_page()
         page.goto(url)
         page.wait_for_url("**/recipes/**", timeout=90000)
+        past_model_page(page)
         lede = page.locator("#lede-gridded .oceanval-change")
         assert lede.text_content() == "As the domain has changed, OceanVal has ticked the datasets afresh for it."
         assert look(lede) == ink_bold
@@ -8772,6 +8794,7 @@ def test_clearing_every_selection_in_a_browser(browser, tmp_path):
         page.click("#continue")
         page.click("#own-no")
         page.wait_for_url("**/recipes/**", timeout=90000)
+        past_model_page(page)
 
         ticked = "#rows-gridded .chip input:checked"
         assert page.locator(ticked).count() > 0

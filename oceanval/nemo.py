@@ -326,7 +326,7 @@ class Found(NamedTuple):
         """What the user is told."""
         if not self.thickness:
             return f"{THINKS}, but found no cell thickness (e3t) in it."
-        return f"{THINKS}, with its cell thickness in {self.where()}."
+        return f"{THINKS}, and works out its depths from the cell thickness in {self.where()}."
 
     def using(self):
         """What a script is told, that did not give the thickness."""
@@ -349,7 +349,8 @@ def sentence_of(found):
     if where == {""}:
         return f"{start}, but found no cell thickness (e3t) in {'them' if len(names) > 1 else 'it'}."
     if len(where) == 1:
-        return f"{start}, with {'their' if len(names) > 1 else 'its'} cell thickness in {where.pop()}."
+        depths = "work out their depths" if len(names) > 1 else "works out its depths"
+        return f"{start}, and {depths} from the cell thickness in {where.pop()}."
     each = "; ".join(f"{name}: {found[name].where() if found[name].thickness else 'none found'}" for name in names)
     return f"{start}, with their cell thickness in different places ({each})."
 
@@ -434,11 +435,149 @@ def whereabouts(path, name):
             for last in ("bottom_level", "mbathy"):
                 if last in ds.variables and _variable(ds, last).dims[-2:] == held.dims[-2:]:
                     first = ["top_level"] if "top_level" in ds.variables else []
-                    # (the number of each level, in every cell: CDO's own is one value for the level)
-                    level = f"({name}*0+clevidx({name}))"
+                    values = _levels_apart(ds, held.dims[-3]) if held.dims[-3] in places else None
+                    if values is None:
+                        # (levels CDO could not tell apart are left out)
+                        places = places[:2]
+                    numbers = _level_numbers(name, held.sizes[-3], values, bottom_first(path, name))
+                    level = f"({name}*0+{numbers})"
                     water = f"({level}<={last})" + "".join(f"*({level}>={one})*({one}>0)" for one in first), [last, *first]
                     break
         return placed, places, time, water
+
+
+def _levels_apart(ds, dim):
+    """The values of the levels of an open file, if they tell the levels apart, or None."""
+    import numpy as np
+
+    held = _variable(ds, dim)
+    if held.dims != (dim,):
+        return None
+    values = np.ma.filled(np.ma.asarray(ds.variables[dim][:], dtype="float64"), np.nan)
+    steps = np.diff(values)
+    return values.tolist() if (steps > 0).all() or (steps < 0).all() else None
+
+
+def _level_numbers(name, size, values, turned):
+    """An expression of CDO's: the number of each level of a variable, 1 for the one at the surface, which is the last if
+    turned. CDO knows a level by its value alone (its clevidx gives that too, not a number), which in a mesh file can be the
+    level's number or its depth. values: those of the levels in the file CDO is given, or None if it has none, whose levels
+    CDO numbers itself from 1."""
+    if values is None:
+        return f"{size + 1}-clev({name})" if turned else f"clev({name})"
+    return f"({on_levels(range(size, 0, -1) if turned else range(1, size + 1), values, name)})"
+
+
+def on_levels(values, levels, name):
+    """An expression of CDO's: on each level of the variable called name, that level's one of values. The levels are told by
+    their own value in the file (levels), which is all CDO has of them."""
+    within = min((abs(after - before) / 2 for before, after in zip(levels, levels[1:])), default=0.5)
+    return "+".join(
+        f"(clev({name})>{level - within!r})*(clev({name})<{level + within!r})*({value!r})"
+        for level, value in zip(levels, values)
+    )
+
+
+# ---- the total depth, for the user to check ----
+
+# salinity and temperature, which are 0 in no cell of water (or as good as none), so 0 is land where a file has no missing value
+_SALINITY = {"vosaline", "so", "soce", "salinity"}
+_TEMPERATURE = {"votemper", "thetao", "toce", "temperature"}
+_TRACER = re.compile(r"^sea_water_(\w+_)?(?P<of>salinity|temperature)$")
+
+
+class Water(NamedTuple):
+    """A variable of a file that has no value in the cells that are not water, and whether 0 is no value either."""
+
+    path: str
+    name: str
+    zero: bool
+
+
+def water_in(paths, sizes):
+    """The Water that says which cells of some sizes (levels, y, x) are water, from files of the output on them: salinity, else
+    temperature, else the first other variable in the middle of the cells that can be missing; None if there is none. NEMO
+    can write a thickness for the cells on land and below the sea bed too, which are no part of the depth. Reads headers only."""
+    import netCDF4
+
+    best = None
+    for path in dict.fromkeys(str(path) for path in paths):
+        try:
+            with netCDF4.Dataset(path) as ds:
+                mesh = _is_mesh(ds)
+                for name in map(str, ds.variables):
+                    held = _variable(ds, name)
+                    space = [(dim, size) for dim, size in zip(held.dims, held.sizes) if not _is_time(ds, dim)]
+                    if tuple(size for _, size in space) != tuple(sizes) or point_of(ds, name, space[0][0], path) != "t":
+                        continue
+                    if _SCALE_FACTOR.match(name) or _candidate(ds, name, "t"):
+                        continue
+                    told = _TRACER.match(_text(held.attrs, "standard_name").lower())
+                    of = told.group("of") if told else ""
+                    sure = 2 if of == "salinity" or name.lower() in _SALINITY else 1 if of or name.lower() in _TEMPERATURE else 0
+                    # (what a mesh file has, and the depths of the cells, can be on land too)
+                    can_miss = {"_FillValue", "missing_value"} & set(held.attrs)
+                    if not sure and (mesh or name.lower().startswith("gdep") or not can_miss):
+                        continue
+                    if best is None or sure > best[0]:
+                        best = sure, Water(path, name, sure > 0)
+        except Exception:  # noqa: BLE001 - one that cannot be read says nothing
+            continue
+    return best and best[1]
+
+
+def total_depth_from(found, paths):
+    """(the path of the file with the cell thickness of a simulation of NEMO's, the Water of its cells or None), for
+    total_depth, or None: found is what look found in it, and paths are files of it."""
+    import netCDF4
+
+    if not found.thickness:
+        return None
+    for path in [found.thickness] if os.path.isfile(found.thickness) else dict.fromkeys(str(path) for path in paths):
+        try:
+            with netCDF4.Dataset(path) as ds:
+                each = thickness(ds)
+        except Exception:  # noqa: BLE001
+            continue
+        if each is not None and each.name == found.name:
+            return path, water_in([path, *paths], each.sizes)
+    return None
+
+
+def total_depth(path, water=None):
+    """The depth of the water in each cell of NEMO output, at the first time of the file at path, as a dataset of nctoolkit's
+    with the one variable roms.TOTAL_DEPTH: the thickness of its cells, as matchups and analyses have it, added up, of the
+    cells of water (see water_in; a mesh file says itself which they are). And whether it is that of the water at rest."""
+    import netCDF4
+
+    from oceanval import analysis, model_expr, surface
+    from oceanval.quiet_nc import nc
+    from oceanval.roms import TOTAL_DEPTH
+
+    with netCDF4.Dataset(path) as handle:
+        held = thickness(handle)
+    ds = analysis.thickness_data(path, [])
+    surface.finite_missing(ds)
+    # (a cell with no thickness is no cell)
+    ds.cdo_command("setrtomiss,-1e19,0")
+    ds.run()
+    if water is not None and whereabouts(path, held.name)[3] is None:
+        water = Water(*water)
+        cells = nc.open_data(water.path, checks=False)
+        if len(cells.times) > 0:
+            cells.subset(variables=water.name, time=0)
+        else:
+            cells.subset(variables=water.name)
+        # (not surface.finite_missing first: in one chain with it, isMissval sees no cell as missing)
+        name = model_expr.sum_of([water.name])
+        cells.cdo_command(model_expr.cdo_operator("water", f"isMissval({name})?0:{f'({name}!=0)' if water.zero else 1}"))
+        cells.run()
+        ds.cdo_command(f"ifthen {cells[0]}")
+        ds.run()
+    ds.vertical_sum()
+    ds.rename({ds.variables[0]: TOTAL_DEPTH})
+    ds.run()
+    return ds, held.rest
 
 
 def bottom_first(path, name):

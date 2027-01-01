@@ -292,6 +292,12 @@
 </header>
 
 <main class="wrap">
+  <!-- first, for NEMO, ROMS and FVCOM output only: how OceanVal has its cell thickness, and the map of the total depth that gives -->
+  <section class="page" id="page-model" aria-labelledby="page-title" hidden>
+    <p class="model-note group__line" id="nemo-note" role="note"></p>
+    <div id="depth-map-host"></div>
+  </section>
+
   <!-- page 1 of 2: the gridded datasets -->
   <section class="page" id="page-gridded" aria-labelledby="page-title">
     <div class="section-head">
@@ -324,7 +330,6 @@
             <legend>Model data info</legend>
             <div id="row-thickness">
             <label class="g-row"><span class="g-label">Is the simulation z-level or is thickness supplied?</span><input class="s-input is-mono" id="s-thickness" spellcheck="false" autocomplete="oceanval-none" autocapitalize="off"></label>
-            <p class="group__line" id="nemo-note" hidden></p>
             <p class="group__msg" id="g-thickness"></p>
             </div>
           </fieldset>
@@ -584,10 +589,13 @@
   }
 
   // ---- the two pages: the gridded datasets, then the point datasets ----
-  const PAGE_TITLES = { gridded: "Gridded data selection", point: "Point data selection" };
+  const PAGE_TITLES = { model: "Model output", gridded: "Gridded data selection", point: "Point data selection" };
   const KINDS = ["gridded", "point"];
-  // the page shown: as it was left, for Back from the step after the window
-  let page = restore && restore.page === "point" ? "point" : "gridded";
+  // before them, a page of what OceanVal thinks of NEMO, ROMS and FVCOM output (see oceanval.nemo), and the map of its total depth
+  const hasModelPage = Boolean(context.nemo_note);
+  const firstPage = hasModelPage ? "model" : "gridded";
+  // the page shown: as it was left, for Back from the step after the window, else the first
+  let page = restore && KINDS.includes(restore.page) ? restore.page : firstPage;
   if (app) {
     // chosen in the steps after the matchups are confirmed: the spatial
     // subset, the missing values, the cores, where the output goes and the
@@ -645,15 +653,18 @@
   // the cell thickness found in NEMO output (see oceanval.nemo), until it is changed
   const nemoThickness = context.nemo_thickness || "";
   if (nemoThickness && !String(form.thickness || "").trim()) form.thickness = nemoThickness;
-  if (context.nemo_note) {
-    $("nemo-note").append(icon("info"), el("span", { text: context.nemo_note }));
-    $("nemo-note").hidden = false;
-  }
-  // and the map of the total depth, if OceanVal works that thickness out (ROMS and FVCOM output, see oceanval.depth_map)
-  if (context.depth_map) {
-    const bokeh = `${app ? "../" : ""}bokeh.min.js?token=${encodeURIComponent(state.token)}`;
-    $("nemo-note").after(OceanValGUI.depthMapButton({
-      names: [""], ask: () => post("depth_map", {}), bokeh: () => OceanValGUI.loadBokeh(bokeh) }));
+  if (hasModelPage) $("nemo-note").append(icon("info"), el("span", { text: context.nemo_note }));
+  // the map on that page, drawn while it is shown (see oceanval.depth_map)
+  let depthMap = null;
+  function showDepthMap(shown) {
+    if (!shown) {
+      if (depthMap) depthMap.close();
+      depthMap = null;
+    } else if (!depthMap && context.depth_map) {
+      const bokeh = `${app ? "../" : ""}bokeh.min.js?token=${encodeURIComponent(state.token)}`;
+      depthMap = OceanValGUI.depthMapPanel($("depth-map-host"), {
+        names: [""], ask: () => post("depth_map", {}), bokeh: () => OceanValGUI.loadBokeh(bokeh) });
+    }
   }
   // FVCOM's thickness is not asked for
   $("s-thickness").closest(".g-row").hidden = Boolean(context.fvcom);
@@ -1872,6 +1883,14 @@
     }
     const summary = $("summary");
     summary.replaceChildren();
+    if (page === "model") {
+      // nothing is chosen on it, and it does not wait for the map
+      writeButton.disabled = busy;
+      writeButton.title = "";
+      $("fix-settings").hidden = true;
+      resetButton.hidden = true;
+      return;
+    }
     parts.forEach((part, index) => {
       if (index) summary.append(el("span", { class: "summary__dot", "aria-hidden": "true", text: "•" }));
       summary.append(part);
@@ -1889,15 +1908,15 @@
 
   // the labels of the buttons, for the page shown
   function labelButtons() {
-    if (page === "gridded") {
+    if (page !== "point") {
       writeButton.textContent = busy ? (app ? "Starting…" : "Writing…") : "Continue";
-      cancelButton.textContent = app ? "Back" : "Cancel";
+      cancelButton.textContent = app || page !== firstPage ? "Back" : "Cancel";
     } else {
       writeButton.textContent = busy ? (app ? "Starting…" : "Writing…") : writeLabel;
       cancelButton.textContent = "Back";
     }
     // in the app, Back is the arrow at the top of the page (beside Restart), not a button of the bar: it does what Back did
-    // here (the second page goes to the first, the first leaves for the app's simulation step), and waits while busy
+    // here (a page goes to the one before, the first leaves for the app's simulation step), and waits while busy
     if (app) {
       cancelButton.hidden = true;
       OceanValGUI.setBack(busy ? null : { handler: () => cancelButton.click() });
@@ -1908,6 +1927,8 @@
     page = kind;
     // a row filled in on the other page takes this page's default ticks now
     rows.forEach((row) => { applyDefaults(row); if (row.dom) update(row); });
+    $("page-model").hidden = kind !== "model";
+    showDepthMap(kind === "model");
     $("page-gridded").hidden = kind !== "gridded";
     $("page-point").hidden = kind !== "point";
     $("page-title").textContent = PAGE_TITLES[kind];
@@ -2173,8 +2194,8 @@
 
   writeButton.addEventListener("click", async () => {
     if (busy || writeButton.disabled) return;
-    if (page === "gridded") {
-      showPage("point");
+    if (page !== "point") {
+      showPage(page === "model" ? "gridded" : "point");
       return;
     }
     if (!tickedDatasets().length) {
@@ -2251,8 +2272,8 @@
 
   cancelButton.addEventListener("click", async () => {
     if (busy) return;
-    if (page === "point") {
-      showPage("gridded");
+    if (page !== firstPage) {
+      showPage(page === "point" ? "gridded" : "model");
       return;
     }
     setBusy(true);

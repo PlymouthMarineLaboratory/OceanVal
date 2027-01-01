@@ -1532,15 +1532,6 @@ const OceanValGUI = (() => {
     return host;
   }
   // ---- the map of the total depth (see oceanval.depth_map) ----
-  // The button beside the line that says OceanVal works out the cell thickness (of ROMS and FVCOM output), and the pop-out it
-  // opens. names: the simulations there is a map of (one, unless simulations are compared); ask(name): what the server says
-  // of it, {ok, item, notes, words}; bokeh(): whether Bokeh, which draws it, is loaded.
-  function depthMapButton({ names, ask, bokeh }) {
-    const button = el("button", { type: "button", class: "btn btn--ghost depth-map__open", "aria-haspopup": "dialog", text: "Show total depth" });
-    button.addEventListener("click", () => openDepthMap({ names, ask, bokeh, opener: button }));
-    return button;
-  }
-
   // BokehJS, loaded once by a page that has no other use for it
   let bokehLoading = null;
   function loadBokeh(src) {
@@ -1576,21 +1567,18 @@ const OceanValGUI = (() => {
     return true;
   }
 
-  function openDepthMap({ names, ask, bokeh, opener }) {
-    document.getElementById("depth-map")?.remove();
+  // The map drawn in host, on the page that says how OceanVal has the cell thickness (of NEMO, ROMS and FVCOM output). names: the
+  // simulations there is a map of (one, unless simulations are compared); ask(name): what the server says of it, {ok, item,
+  // notes, words}; bokeh(): whether Bokeh, which draws it, is loaded. Returns {close}, for when the page is left.
+  function depthMapPanel(host, { names, ask, bokeh }) {
     const box = el("div", { class: "depth-map__box", id: "depth-map-box" });
     const words = el("p", { class: "depth-map__words", id: "depth-map-words", role: "status" });
     const pick = names.length > 1
       ? el("select", { class: "s-select", id: "depth-map-sim", "aria-label": "Simulation" }, ...names.map((name) => el("option", { value: name, text: name })))
       : null;
-    const done = el("button", { type: "button", class: "btn", id: "depth-map-close", text: "Close" });
-    const overlay = el("div", { class: "picker", id: "depth-map" },
-      el("div", { class: "picker__card depth-map__card", role: "dialog", "aria-modal": "true", "aria-labelledby": "depth-map-title" },
-        el("div", { class: "depth-map__body" },
-          el("div", { class: "depth-map__head" }, el("h2", { id: "depth-map-title", text: "Total depth (m)" }), pick || ""),
-          box, words),
-        el("div", { class: "picker__foot" }, done)));
-    // the figure shown, and which ask it is: a later one, or closing, ends those before it
+    host.replaceChildren(el("section", { class: "depth-map", id: "depth-map", "aria-labelledby": "depth-map-title" },
+      el("div", { class: "depth-map__head" }, el("h2", { id: "depth-map-title", text: "Total depth (m)" }), pick || ""), box, words));
+    // the figure shown, and which ask it is: a later one, or leaving, ends those before it
     let figure = null, aspect = null, asked = 0;
     const clear = () => { try { if (figure) figure.remove(); } catch (error) { /* already gone */ } figure = null; };
     const fit = async () => {
@@ -1630,22 +1618,17 @@ const OceanValGUI = (() => {
       await fit();
     }
     const resized = () => { if (figure) fit(); };
-    const close = () => {
-      asked += 1;
-      clear();
-      window.removeEventListener("resize", resized);
-      overlay.remove();
-      if (opener) opener.focus();
-    };
     window.addEventListener("resize", resized);
-    done.addEventListener("click", close);
-    overlay.addEventListener("click", (event) => { if (event.target === overlay) close(); });
-    // (not the pop-out's under it, which Escape closes too)
-    overlay.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } });
     if (pick) pick.addEventListener("change", show);
-    document.body.append(overlay);
-    done.focus();
     show();
+    return {
+      close: () => {
+        asked += 1;
+        clear();
+        window.removeEventListener("resize", resized);
+        host.replaceChildren();
+      },
+    };
   }
 
   // every filter box in the page, built once
@@ -1655,6 +1638,6 @@ const OceanValGUI = (() => {
     ICONS, COG, PML_LOGO, $, el, icon, shorten, plural, toast, pageId, heartbeat, tellVisibility, mountChrome, setAppearance, setBack, variableBox, nameBox, searchMatcher,
     expression, writtenName, nameAt,
     withChoices, choicesOpen, closeChoices, syncRequired, wordList, wordFilters, buildWordFilters,
-    depthMapButton, loadBokeh, fitFigure,
+    depthMapPanel, loadBokeh, fitFigure,
   };
 })();

@@ -397,7 +397,7 @@ input.tick { cursor: pointer; }
 .s-select.is-default { color: var(--muted); }
 /* a box OceanVal has filled in, while what it holds is what it was given */
 .s-input.is-assumed { color: var(--amber); font-weight: 600; }
-#nemo-note, .analyze-thickness .group__line { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.analyze-thickness .group__line { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
 .group__msg { display: grid; gap: 4px; margin: 10px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
 .group__line { display: flex; gap: 6px; align-items: flex-start; }
 .group__line.is-ok .icon { box-sizing: border-box; padding: 2px; width: 17px; height: 17px; margin-top: 0; }
@@ -585,15 +585,15 @@ html[data-theme="dark"] .appearance-toggle::before { -webkit-mask-image: var(--i
   box-shadow: var(--shadow-lg);
 }
 .picker__foot { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 22px 20px; }
-/* ---- the map of the total depth, beside the line that says how the cell thickness is worked out ---- */
-.depth-map__open { flex: none; margin: 8px 0 0; }
-#ao-nemo-note + .depth-map__open, #ao-fvcom-note + .depth-map__open { margin: -10px 0 24px; }
-.depth-map__card { max-width: 860px; max-height: calc(100vh - 48px); }
-.depth-map__body { padding: 20px 22px 0; }
+/* ---- the page that says how the cell thickness is had, and the map of the total depth on it ---- */
+.model-note { max-width: 980px; margin: 0 0 26px; color: var(--ink); font-size: 16px; line-height: 1.5; }
+.model-note .icon { margin-top: 3px; }
+.depth-map { max-width: 980px; }
 .depth-map__head { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 0 0 12px; }
 .depth-map__head h2 { margin: 0; font: 400 18px/1.3 var(--font-head); letter-spacing: -0.2px; }
 .depth-map__head .s-select { width: auto; max-width: 50%; }
-.depth-map__box { display: grid; place-items: center; height: min(560px, calc(100vh - 230px)); min-height: 240px; }
+.depth-map__box { display: grid; place-items: center; height: min(620px, calc(100vh - 330px)); min-height: 280px; }
+.depth-map__box.is-drawn { place-items: start; }
 .depth-map__box.is-stretch { display: block; }
 .depth-map__box.is-stretch > div { width: 100%; height: 100%; }
 .depth-map__empty { display: flex; align-items: center; gap: 10px; margin: 0; padding: 0 20px; color: var(--muted); font-size: 13.5px; }

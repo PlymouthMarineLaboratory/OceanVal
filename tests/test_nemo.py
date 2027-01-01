@@ -193,17 +193,17 @@ def test_the_files_beside_the_output(tmp_path):
 
 def test_what_the_user_is_told():
     named, beside, none = nemo.Found("e3t", "e3t"), nemo.Found("/data/mesh_mask.nc", "e3t_0"), nemo.Found("")
-    assert named.sentence() == "OceanVal thinks this is NEMO output, with its cell thickness in e3t."
-    assert beside.sentence() == "OceanVal thinks this is NEMO output, with its cell thickness in mesh_mask.nc (e3t_0)."
+    assert named.sentence() == "OceanVal thinks this is NEMO output, and works out its depths from the cell thickness in e3t."
+    assert beside.sentence() == "OceanVal thinks this is NEMO output, and works out its depths from the cell thickness in mesh_mask.nc (e3t_0)."
     assert none.sentence() == "OceanVal thinks this is NEMO output, but found no cell thickness (e3t) in it."
     assert named.using() == "OceanVal thinks this is NEMO output: using e3t as the cell thickness"
     # of simulations compared
     assert nemo.sentence_of({"A": None}) == "" == nemo.sentence_of({})
     assert nemo.sentence_of({"": named}) == named.sentence()
     assert nemo.sentence_of({"A": named, "B": named}) == (
-        "OceanVal thinks A and B are NEMO output, with their cell thickness in e3t."
+        "OceanVal thinks A and B are NEMO output, and work out their depths from the cell thickness in e3t."
     )
-    assert nemo.sentence_of({"A": named, "B": None}) == "OceanVal thinks A is NEMO output, with its cell thickness in e3t."
+    assert nemo.sentence_of({"A": named, "B": None}) == "OceanVal thinks A is NEMO output, and works out its depths from the cell thickness in e3t."
     assert nemo.sentence_of({"A": none, "B": none, "C": none}) == (
         "OceanVal thinks A, B and C are NEMO output, but found no cell thickness (e3t) in them."
     )

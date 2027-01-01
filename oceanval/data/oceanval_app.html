@@ -2970,10 +2970,13 @@
   </section>
 
   <section id="view-analyze-options" hidden>
+    <!-- NEMO, ROMS and FVCOM output only: how OceanVal has its cell thickness, and the map of the total depth that gives -->
+    <div id="ao-page-0" hidden>
+      <p class="model-note group__line" id="ao-model-note" role="note"></p>
+      <div id="ao-depth-map"></div>
+    </div>
     <div id="ao-page-1">
     <p class="sc-analyze-note" id="ao-compare-note" hidden>Everything you choose is worked out for <strong>every</strong> simulation, over the same years, which must be years all of them have, and the cell thickness (a variable in each simulation's output, or a file) is the same in all of them.</p>
-    <p class="sc-analyze-note" id="ao-fvcom-note" role="note" hidden></p>
-    <p class="sc-analyze-note group__line" id="ao-nemo-note" role="note" hidden></p>
     <p class="lede" id="ao-select">Select one or more of the analyses</p>
     <div class="choices is-two analyze-options">
       <button type="button" class="choice" id="ao-climatology" aria-haspopup="dialog">
@@ -4370,9 +4373,16 @@
       } else if (analyzePage.number === 2) {
         actions.push(backTo(() => { analyzePage.number = 1; render(); $("ao-climatology").focus(); }),
           button("Continue", "primary", () => { analyzePage.number = 3; render(); fillOutput(); $("ao-out_dir").focus(); }, { id: "ao-next", disabled: true }));
+      } else if (analyzePage.number === 1) {
+        actions.push(backTo(() => {
+          if (!modelNote()) return post("api/back");
+          analyzePage.number = 0;
+          return render();
+        }), button("Continue", "primary", () => { analyzePage.number = 2; render(); $("ao-cores").focus(); }, { id: "ao-continue", disabled: true }));
       } else {
+        // (it does not wait for the map)
         actions.push(backTo(() => post("api/back")),
-          button("Continue", "primary", () => { analyzePage.number = 2; render(); $("ao-cores").focus(); }, { id: "ao-continue", disabled: true }));
+          button("Continue", "primary", () => { analyzePage.number = 1; render(); $("ao-climatology").focus(); }, { id: "ao-model-continue" }));
       }
     } else if (view === "monitor_variables") {
       // with the rows, which are shown again as they are
@@ -8544,6 +8554,7 @@
     for (const id of new Set(Object.values(VIEWS))) $(id).hidden = id !== VIEWS[view];
     for (const question of domainMasks) if (view !== question.view) question.release();
     if (view !== "simcompare_grids") releaseScMaps();
+    if (view !== "analyze_options") closeDepthMap();
     if (view === "setup") {
       fillSetup();
       $("f-simdir").focus();
@@ -8592,9 +8603,10 @@
       analyzeFiles.key = null;
       analyzeFiles.shift = null;
     } else if (view === "analyze_options") {
-      analyzePage.number = 1;
+      // what is said of NEMO, ROMS and FVCOM output comes first, but not on the way back from the run
+      analyzePage.number = modelNote() && !["running", "finished", "script_saved"].includes(shownView) ? 0 : 1;
       analyzeOutput.filled = false;
-      $("ao-climatology").focus();
+      if (analyzePage.number) $("ao-climatology").focus();
     } else if (view === "monitor_variables") {
       // built afresh from what the server kept, once the simulation is read
       monitorVariables.built = false;
@@ -10775,16 +10787,31 @@
     return `For ${names.join("; ")}.`;
   }
 
+  // the page of its own that says what OceanVal thinks of NEMO, ROMS and raw FVCOM output, and how it has the cell thickness,
+  // with the map of the total depth that gives (see oceanval.depth_map); "" for other output, which has no such page
+  const modelNote = () => (state.analyze.fvcom ? state.analyze.fvcom_note : state.analyze.nemo_note) || "";
+  let depthMap = null;
+  function closeDepthMap() {
+    if (depthMap) depthMap.close();
+    depthMap = null;
+  }
+  function renderModelPage() {
+    $("ao-page-0").hidden = analyzePage.number !== 0;
+    if (analyzePage.number !== 0) { closeDepthMap(); return; }
+    const text = modelNote(), names = state.analyze.depth_maps || [];
+    if ($("ao-model-note").textContent !== text) $("ao-model-note").replaceChildren(icon("info"), el("span", { text }));
+    // drawn once, however often the page is rendered
+    if (!depthMap && names.length) {
+      depthMap = OceanValGUI.depthMapPanel($("ao-depth-map"), { names, ask: (name) => post("api/analyze_depth_map", { name }), bokeh: ensureBokeh });
+    }
+  }
+
   function renderAnalyzeOptions() {
     $("ao-page-1").hidden = analyzePage.number !== 1;
     $("ao-page-2").hidden = analyzePage.number !== 2;
     $("ao-page-3").hidden = analyzePage.number !== 3;
     $("ao-compare-note").hidden = state.action !== "simcompare";
-    // raw FVCOM output, worked out on its own mesh
-    $("ao-fvcom-note").hidden = !state.analyze.fvcom;
-    $("ao-fvcom-note").textContent = state.analyze.fvcom ? state.analyze.fvcom_note : "";
-    showDepthMap($("ao-fvcom-note"));
-    showNemo($("ao-nemo-note"));
+    renderModelPage();
     for (const kind of ANALYSES) {
       // phenology and community composition are not offered for a physics-only model (see oceanval.model_types)
       const physicsOnly = state.model_type === "physics" && (kind === "phenology" || kind === "community");
@@ -11607,22 +11634,7 @@
     const text = state.analyze.nemo_note;
     note.hidden = !text;
     note.replaceChildren(...(text ? [icon("info"), el("span", { text })] : []));
-    showDepthMap(note);
   }
-  // the button for the map of the total depth, after a line that says how OceanVal works out the cell thickness (ROMS's and
-  // FVCOM's, see oceanval.depth_map): there while the line is
-  function showDepthMap(note) {
-    const names = state.analyze.depth_maps || [];
-    const there = note.nextElementSibling && note.nextElementSibling.classList.contains("depth-map__open") ? note.nextElementSibling : null;
-    const key = JSON.stringify(names);
-    if (there && there.dataset.names === key && !note.hidden) return;
-    if (there) there.remove();
-    if (note.hidden || !names.length) return;
-    const button = OceanValGUI.depthMapButton({ names, ask: (name) => post("api/analyze_depth_map", { name }), bokeh: ensureBokeh });
-    button.dataset.names = key;
-    note.after(button);
-  }
-
   // the thickness question of a pop-out (prefix clim, chg or trans), when it is active and a simulation needs one
   function showThickness(prefix, active) {
     // null outside a comparison; in one, the simulations that need a thickness and the FVCOM ones (see oceanval.analysis_app)
@@ -11636,10 +11648,7 @@
     row.querySelector("[data-thickness-q]").textContent = thicknessQuestion(sims);
     showNemo(row.querySelector("[data-nemo]"));
     const note = $(`${prefix}-fvcom-thickness`);
-    if (note) {
-      note.hidden = !active || !fvcom;
-      showDepthMap(note);
-    }
+    if (note) note.hidden = !active || !fvcom;
     // a comparison with FVCOM output beside output on a grid: that output is regridded, so it says why it is not asked about
     const scNote = $(`${prefix}-sc-thickness`);
     scNote.hidden = !active || !sims || fvcom || !fvcomSims.length;

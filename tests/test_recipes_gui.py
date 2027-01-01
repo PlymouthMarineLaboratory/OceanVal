@@ -202,7 +202,7 @@ class TestErsemDetection:
         assert recipes_gui.is_likely_nemo_ersem(variables[:21])
 
     @pytest.mark.parametrize("thickness, note", [
-        ("e3t", "OceanVal thinks this is NEMO output, with its cell thickness in e3t."),
+        ("e3t", "OceanVal thinks this is NEMO output, and works out its depths from the cell thickness in e3t."),
         ("", "OceanVal thinks this is NEMO output, but found no cell thickness (e3t) in it."),
         ("", ""),
     ])
@@ -219,11 +219,17 @@ class TestErsemDetection:
             browser_page = browser.new_page()
             browser_page.goto(url)
 
+            # said on a page of its own, before the datasets, if there is anything to say
+            assert browser_page.locator("#nemo-note").is_visible() is bool(note)
+            assert browser_page.locator("#nemo-note").inner_text().strip() == note
+            assert browser_page.locator("#depth-map").count() == 0
+            if note:
+                assert browser_page.locator("#page-gridded").is_hidden()
+                browser_page.click("#write")
+            assert browser_page.locator("#page-gridded").is_visible() and browser_page.locator("#page-model").is_hidden()
             box = browser_page.locator("#s-thickness")
             assert box.input_value() == thickness
             assert ("is-assumed" in box.get_attribute("class")) is bool(thickness)
-            assert browser_page.locator("#nemo-note").is_visible() is bool(note)
-            assert browser_page.locator("#nemo-note").inner_text().strip() == note
             # the user's own is not marked as OceanVal's
             box.fill("z_level")
             assert "is-assumed" not in box.get_attribute("class")
@@ -1641,6 +1647,9 @@ def _open_window(browser, tmp_path, monkeypatch, own_data=None):
 
     page = browser.new_page()
     page.goto(links.get(timeout=120))
+    # its names are NEMO's, which a page of its own says first
+    assert "found no cell thickness" in page.inner_text("#nemo-note")
+    page.click("#write")
 
     def finished():
         thread.join(timeout=60)
@@ -1697,7 +1706,11 @@ def test_the_two_pages_in_the_browser(browser, tmp_path, monkeypatch):
     assert page.locator("#page-point").is_hidden()
     # no simulation path, or anything else, above the pages
     assert page.locator("#meta").count() == 0
-    assert page.text_content("#cancel") == "Cancel"
+    # the page before it, of what OceanVal thinks of the output, is the first
+    assert page.text_content("#cancel") == "Back"
+    page.click("#cancel")
+    assert page.text_content("#page-title") == "Model output" and page.text_content("#cancel") == "Cancel"
+    page.click("#write")
     assert page.text_content("#write") == "Continue"
     gridded = page.locator("#rows-gridded")
     assert page.locator("#page-gridded thead th").all_text_contents() == [

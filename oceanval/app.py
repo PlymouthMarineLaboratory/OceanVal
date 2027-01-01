@@ -1396,7 +1396,7 @@ def recipes_restore(choices, rows, available, domain, same=False):
     "retick"}: "dropped" holds the model variables chosen before that are
     not in the output, and "retick" whether edited rows were ticked afresh,
     for the window to say so, and "page", the page of it shown: as it was
-    left, in the window shown again, else the first."""
+    left, in the window shown again, else "first"."""
     if not choices:
         return None
     variables = {row["variable"] for row in rows}
@@ -1422,7 +1422,7 @@ def recipes_restore(choices, rows, available, domain, same=False):
         "rows": kept,
         "dropped": dropped,
         "retick": not ticks and any(row["edited"] for row in choices["rows"].values()),
-        "page": choices.get("page", "gridded") if same else "gridded",
+        "page": choices.get("page", "gridded") if same else "first",
     }
 
 

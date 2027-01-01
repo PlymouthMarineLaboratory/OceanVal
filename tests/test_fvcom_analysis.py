@@ -756,7 +756,8 @@ def test_the_thickness_is_not_asked_for_in_a_browser(browser, tmp_path):
         to_options(app)
         page.reload()
         page.wait_for_selector("#view-analyze-options:not([hidden])")
-        assert page.is_visible("#ao-fvcom-note") and "FVCOM" in page.inner_text("#ao-fvcom-note")
+        assert page.is_visible("#ao-model-note") and "FVCOM" in page.inner_text("#ao-model-note")
+        page.click("#ao-model-continue")
         for kind in ("climatology", "phenology", "long_term", "seasonal", "map_changes", "transects"):
             assert page.is_enabled(f"#ao-{kind}")
         assert "Not yet available" not in page.inner_text("#view-analyze-options")

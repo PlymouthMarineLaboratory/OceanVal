@@ -1135,7 +1135,7 @@ class RecipePage:
         return render_page("create_recipes_gui.html", state)
 
     def depth_map(self):
-        """The map of the simulation's total depth, if OceanVal works out its cell thickness (see oceanval.depth_map). Returns
+        """The map of the simulation's total depth, if OceanVal finds or works out its cell thickness (see oceanval.depth_map). Returns
         the HTTP status and the reply for the page."""
         from oceanval import depth_map
 

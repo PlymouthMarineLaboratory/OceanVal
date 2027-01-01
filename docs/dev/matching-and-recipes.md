@@ -143,12 +143,12 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   model it still stops. The recipes window is told the same by `create_recipes._look_for_nemo` (`context["nemo_note"]`, `["nemo_thickness"]`), which fills in `#s-thickness`.
   `thickness_in(path)` reads a thickness file: NEMO's can have other variables in it, and a mesh file's (`mesh_mask.nc`, `domain_cfg.nc`) is a copy made with nco of the
   thickness alone, at its first time, with its longitudes and latitudes, and **without the cells below the sea bed** (`tmask`, else `bottom_level`/`mbathy`), which would
-  otherwise count as water. `is_z_up` takes NEMO's first level as the surface when the file does not say (no `positive`, or no vertical coordinate), unless its depths run the
+  otherwise count as water. A level's number is its place, not the value the file has for it, which can be a depth (`nemo._level_numbers`). `is_z_up` takes NEMO's first level as the surface when the file does not say (no `positive`, or no vertical coordinate), unless its depths run the
   other way (`nemo.bottom_first`). `tests/test_nemo_thickness.py`.
 - **ROMS's thickness is worked out if it is left out** (the user's choice, 2026-12-31; `oceanval/roms.py`), asked for wherever NEMO's is (`nemo.look(...) or
   roms.look(...)`). `roms.look` gives `roms.Found`: the path of the file, or what it lacks. `thickness_in` of a ROMS file is `roms.thickness_dataset`: ROMS's
   Hz from `s_w`, `Cs_w`, `hc`, `Vtransform` (variables or CROCO's header), `h` (in the file or a grid file beside it) and `zeta` at the first time, by CDO's `expr`.
-  In that `expr`: `clev` and `clevidx` both give a level's **value**; missing * 0 is 0, so land is kept missing by `T-T`; a number for each level times a 2D
+  In that `expr` (`nemo.on_levels`): `clev` and `clevidx` both give a level's **value**; missing * 0 is 0, so land is kept missing by `T-T`; a number for each level times a 2D
   field gives one level only. The bottom is always first (`roms.bottom_first`), whatever the file says or leaves out. `tests/test_roms_levels.py`.
   The window shows a map of what the layers add up to (`depth_map.py`, [app-windows.md](app-windows.md)).
 - **Found by matching 40 real ROMS files with themselves** (2026-12-31; `roms/roms_checks.pdf`). nctoolkit 1.4.0's own faults, each worked round and each so for any model:
@@ -334,7 +334,8 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
 - **The recipes window is two pages** (`create_recipes_gui.html`, client-side, `showPage`; `page` is sent and kept for Back by
   `app.recipes_choices`/`recipes_restore`, the first page in a window made afresh): **Gridded data selection** (`#page-gridded`, the
   rows with gridded datasets, recipes or own) and **Point data selection** (`#page-point`, the rows with point ones, and a
-  last column "Gridded data selected", `chosenCell`). A row on both has a simulation variable box on each (`row.dom.views`).
+  last column "Gridded data selected", `chosenCell`). NEMO, ROMS and FVCOM output has a page before them (`#page-model`: see "The map of the
+  total depth" in [app-windows.md](app-windows.md)). A row on both has a simulation variable box on each (`row.dom.views`).
   No meta strip (the simulation path is not shown). A row with a dataset ticked on the page (or the user's own data) is tinted `--teal-50` with a teal left edge (`tr.is-selected`, set in `update(row)`). **The Environmental variable column (both pages) and the Info panel's
   Built-in datasets tables show `user_recipes.DISPLAY_NAMES`** ("Nitrate concentration in sea water", row `display`,
   `user_recipes.display_name`; user recipes keep their title); everything else, the report included, keeps `title`/`VARIABLE_LABELS`. The standalone `create_recipes()` window keeps its other settings

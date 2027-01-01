@@ -189,8 +189,8 @@ if it is a file containing the thicknesses. If the thickness variable is stored 
 
 OceanVal will then search for the variable and extract the thicknesses for you.
 
-For NEMO output you can leave `thickness` out: OceanVal finds it (`e3t`) and says which it uses.
-For ROMS and CROCO output you can too: OceanVal works it out from the s levels, and the app shows a map of the total depth it gives.
+For NEMO output you can leave `thickness` out: OceanVal finds it (`e3t`) and says which it uses, and the app shows a map of the total depth it gives.
+For ROMS and CROCO output you can too: OceanVal works it out from the s levels, and the app shows the same map.
 
 
 

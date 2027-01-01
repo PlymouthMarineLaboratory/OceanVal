@@ -188,7 +188,7 @@ class AnalyzeSteps:
         self.analyze_thickness = None
         # what there is of NEMO in each simulation, {name: nemo.Found or None}, with the thickness of the variables chosen
         self.analyze_nemo = {}
-        # {name: the depth_map.Source} of the simulations whose cell thickness OceanVal works out, for the map of their depth
+        # {name: the depth_map.Source} of the simulations whose cell thickness OceanVal has itself, for the map of their depth
         self.analyze_depths = {}
         # the regions, lon/lat box and stations of the time series, as the
         # boxes last left, and what they were checked to
@@ -250,7 +250,7 @@ class AnalyzeSteps:
         self.analyze_community = None
         self.analyze_thickness = None
         self.analyze_nemo = {}
-        # {name: the depth_map.Source} of the simulations whose cell thickness OceanVal works out, for the map of their depth
+        # {name: the depth_map.Source} of the simulations whose cell thickness OceanVal has itself, for the map of their depth
         self.analyze_depths = {}
         self.analyze_area = analysis_forms.default_area()
         self.analyze_times_dir = None
@@ -411,7 +411,7 @@ class AnalyzeSteps:
             # they are the community composition's only, not a variable of the other analyses
             row["community"] = row["index"] >= len(rows)
         nemos = {"": look_for_nemo(placed, simdir, streams)}
-        depths = depth_map.sources({"": placed}, nemos)
+        depths = depth_map.sources({"": placed}, nemos, {"": streams})
         with self._lock:
             if self.view != "analyze_variables":
                 return 409, {"ok": False, "error": "This step is over."}
@@ -1210,6 +1210,6 @@ class AnalyzeSteps:
             # NEMO output: what the user is told of it, and its cell thickness, which its box starts with (see oceanval.nemo)
             "nemo_note": nemo.sentence_of(self.analyze_nemo),
             "nemo_thickness": self._nemo_thickness(),
-            # the simulations with a map of the total depth, as OceanVal works out their cell thickness
+            # the simulations with a map of the total depth, as OceanVal finds or works out their cell thickness
             "depth_maps": list(self.analyze_depths),
         }

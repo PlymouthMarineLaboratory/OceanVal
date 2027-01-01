@@ -14,7 +14,7 @@ import xarray as xr
 from oceanval import analysis, analysis_examples, analysis_forms, model_check, transects
 from oceanval.app import App
 from simulations import write_analysis_simulation
-from test_app import get, get_json, leftover_dir, post, wait_for, write_mixed_matchups  # noqa: F401 (leftover_dir is autouse)
+from test_app import get, get_json, leftover_dir, past_model_page, post, wait_for, write_mixed_matchups  # noqa: F401 (leftover_dir is autouse)
 
 
 @pytest.fixture
@@ -366,7 +366,7 @@ class TestOptions:
         }
         # NEMO output's own, which the box starts with (see tests/test_nemo_thickness.py)
         assert state["nemo_thickness"] == "e3t"
-        assert state["nemo_note"] == "OceanVal thinks this is NEMO output, with its cell thickness in e3t."
+        assert state["nemo_note"] == "OceanVal thinks this is NEMO output, and works out its depths from the cell thickness in e3t."
         assert state["placed"][0]["default_years"] == [2013, 2014]
 
     def test_an_ersem_simulation_is_assumed_to_have_zeros_as_missing(self, app, sim, monkeypatch):
@@ -1036,6 +1036,7 @@ def test_analyze_in_a_browser(browser, tmp_path):
         page.wait_for_function("() => !document.querySelector('#af-continue').disabled", timeout=60000)
         page.click("#af-continue")
         page.wait_for_selector("#view-analyze-options:not([hidden])")
+        past_model_page(page)
         # the tiles are the first page, with nothing to continue with until one is chosen
         assert page.is_disabled("#ao-continue") and page.is_hidden("#ao-page-2") and page.is_visible("#ao-climatology")
         # nothing is chosen, not even the number of cores, or whether the report has figure code
@@ -1207,6 +1208,7 @@ def test_the_cores_chosen_are_not_emptied_by_a_slow_answer_in_a_browser(browser,
         page.wait_for_selector("#view-analyze-files:not([hidden])")
         page.click("#af-continue", timeout=60000)
         page.wait_for_selector("#view-analyze-options:not([hidden])")
+        past_model_page(page)
         page.click("#ao-climatology")
         page.locator("#clim-body > tr").first.locator("input[type=checkbox]").nth(1).check()
         page.locator("#clim-body input.is-year").nth(0).fill("2013")
@@ -1261,6 +1263,7 @@ def test_replacing_an_analysis_must_be_ticked_in_a_browser(browser, tmp_path):
         page.wait_for_function("() => !document.querySelector('#af-continue').disabled", timeout=60000)
         page.click("#af-continue")
         page.wait_for_selector("#view-analyze-options:not([hidden])")
+        past_model_page(page)
         for kind, form in (
             ("climatology", {"rows": {"Temperature": {"use": True, "start": "2013", "end": "2014", "surface": True}}}),
             ("cores", {"cores": "1"}), ("missing", {"from": "0", "to": "0"}), ("figure_code", {"choice": "no"}),
@@ -1337,6 +1340,7 @@ def test_map_changes_in_a_browser(browser, tmp_path):
         page.wait_for_function("() => !document.querySelector('#af-continue').disabled", timeout=60000)
         page.click("#af-continue")
         page.wait_for_selector("#view-analyze-options:not([hidden])")
+        past_model_page(page)
         # the tile is just left of Transects, on the same row
         changes, transects_tile = page.locator("#ao-map_changes").bounding_box(), page.locator("#ao-transects").bounding_box()
         assert changes["y"] == transects_tile["y"] and changes["x"] < transects_tile["x"]
@@ -1441,6 +1445,7 @@ def open_analyze_option(browser, tmp_path, years, option, dialog, rows=(("Temper
     page.wait_for_function("() => !document.querySelector('#af-continue').disabled", timeout=60000)
     page.click("#af-continue")
     page.wait_for_selector("#view-analyze-options:not([hidden])")
+    past_model_page(page)
     page.click(f"#ao-{option}")
     page.wait_for_selector(f"#{dialog}:not([hidden])")
     return page, app, errors
@@ -1821,6 +1826,7 @@ def test_transects_in_a_browser(browser, tmp_path):
         page.wait_for_function("() => !document.querySelector('#af-continue').disabled", timeout=60000)
         page.click("#af-continue")
         page.wait_for_selector("#view-analyze-options:not([hidden])")
+        past_model_page(page)
         assert page.inner_text("#ao-transects-text") == ""
         page.click("#ao-transects")
         page.wait_for_selector("#trans-dialog:not([hidden])")
@@ -2189,6 +2195,7 @@ def test_the_names_list_what_is_typed_and_the_missing_value_in_a_browser(browser
         page.wait_for_function("() => !document.querySelector('#af-continue').disabled", timeout=60000)
         page.click("#af-continue")
         page.wait_for_selector("#view-analyze-options:not([hidden])")
+        past_model_page(page)
         # the missing value is on the second page, which needs an analysis chosen
         assert post(app, "/api/analyze_option", {"kind": "climatology", "form": {
             "rows": {"Temperature": {"use": True, "start": "2013", "end": "2014", "surface": True}}}})[0] == 200

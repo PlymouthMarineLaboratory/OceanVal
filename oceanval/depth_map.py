@@ -1,10 +1,12 @@
-"""The map of the total depth of the water in ROMS and FVCOM output, for the user to check.
+"""The map of the total depth of the water in NEMO, ROMS and FVCOM output, for the user to check.
 
-OceanVal works out the thickness of the cells of these models itself (oceanval.roms, oceanval.fvcom) and says so where a
-simulation is validated or analyzed. A thickness that is wrong gives wrong depths everywhere, and cannot be seen in a line of
-text, so beside that line is a button for this map: the thickness of the cells of each water column added up, which has to
-be the depth of the sea there.
+OceanVal finds the thickness of the cells of NEMO output (oceanval.nemo), and works out that of the others itself
+(oceanval.roms, oceanval.fvcom), and says so where a simulation is validated or analyzed. A thickness that is wrong gives
+wrong depths everywhere, and cannot be seen in a line of text, so beside that line is a button for this map: the thickness of
+the cells of each water column added up, which has to be the depth of the sea there.
 
+- NEMO: the sum of the thickness found (nemo.total_depth), at the first time of the file, of the cells of water alone: a file
+  can have one on land and below the sea bed too, where the output has no values.
 - ROMS: the sum of the layers as matchups and analyses have them (roms.total_depth), at the first time of the file.
 - FVCOM: h + zeta at the first time, which its sigma layers share out (fvcom.total_depth), on its own mesh.
 
@@ -23,7 +25,7 @@ import threading
 import traceback
 from typing import NamedTuple
 
-from oceanval import netcdf_lock, processes, roms
+from oceanval import nemo, netcdf_lock, processes, roms
 
 # what the hover box calls the values
 NAME = "Total depth (m)"
@@ -40,10 +42,12 @@ FVCOM_NOTE = (
 
 
 class Source(NamedTuple):
-    """The file the total depth of a simulation is worked out from, and whether it is raw FVCOM output."""
+    """The file the total depth of a simulation is worked out from, the model it is of ("nemo", "roms" or "fvcom": raw FVCOM
+    output), and for NEMO what says which cells are water (nemo.Water), if anything does."""
 
     path: str
-    fvcom: bool
+    model: str
+    water: tuple | None = None
 
 
 def fvcom_source(paths):
@@ -60,26 +64,32 @@ def fvcom_source(paths):
             continue
         if {"h", "nv"} <= names:
             if "zeta" in names:
-                return Source(path, True)
-            without = without or Source(path, True)
+                return Source(path, "fvcom")
+            without = without or Source(path, "fvcom")
     return without
 
 
-def source(found, fvcom_paths=()):
-    """The Source of a simulation, or None if OceanVal does not work out its thickness: found is what there is of NEMO or ROMS
-    in it (nemo.Found, roms.Found or None) and fvcom_paths the files of its variables that are raw FVCOM output."""
+def source(found, paths=(), fvcom_paths=()):
+    """The Source of a simulation, or None if it has none: found is what there is of NEMO or ROMS in it (nemo.Found,
+    roms.Found or None), paths files of it, and fvcom_paths those of its variables that are raw FVCOM output."""
     if isinstance(found, roms.Found) and found.thickness:
-        return Source(found.thickness, False)
+        return Source(found.thickness, "roms")
+    if isinstance(found, nemo.Found):
+        with netcdf_lock.LOCK:
+            made = nemo.total_depth_from(found, paths)
+        return made and Source(made[0], "nemo", made[1])
     return fvcom_source(fvcom_paths) if fvcom_paths else None
 
 
-def sources(placed, found):
+def sources(placed, found, streams=None):
     """{name of a simulation: its Source}, of those with one: placed is {name: its variables' rows (see
-    analysis.locate_rows)} and found {name: what there is of NEMO or ROMS in it}."""
-    each = {
-        name: source(found.get(name), [row["files"][0] for row in rows if row.get("fvcom") and row.get("files")])
-        for name, rows in placed.items()
-    }
+    analysis.locate_rows)}, found {name: what there is of NEMO or ROMS in it} and streams {name: its file types}."""
+    each = {}
+    for name, rows in placed.items():
+        firsts = [row["files"][0] for row in rows if row.get("files")]
+        firsts += [stream["files"][0] for stream in (streams or {}).get(name) or ()]
+        meshes = [row["files"][0] for row in rows if row.get("fvcom") and row.get("files")]
+        each[name] = source(found.get(name), firsts, meshes)
     return {name: one for name, one in each.items() if one is not None}
 
 
@@ -91,15 +101,19 @@ def in_words(value):
     return f"{value:,.0f}" if abs(value) >= 100 else f"{value:.1f}"
 
 
-def make(path, fvcom):
-    """The map of the total depth (see the module): {"item" (a Bokeh json_item), "notes", "words"}."""
+def make(which):
+    """The map of the total depth of a Source (see the module): {"item" (a Bokeh json_item), "notes", "words"}."""
     import numpy as np
     import xarray as xr
 
     from oceanval import fvcom as fvcom_mod
     from oceanval import viewer_catalogue, viewer_mesh, viewer_plots
 
-    ds, at_rest = (fvcom_mod if fvcom else roms).total_depth(path)
+    path, fvcom = which.path, which.model == "fvcom"
+    if which.model == "nemo":
+        ds, at_rest = nemo.total_depth(path, which.water)
+    else:
+        ds, at_rest = (fvcom_mod if fvcom else roms).total_depth(path)
     mesh = None
     with netcdf_lock.LOCK:
         with xr.open_dataset(ds[0], decode_times=False) as data:
@@ -120,7 +134,9 @@ def make(path, fvcom):
     item, notes, _ = viewer_plots.map_plot(
         depth, about, NAME, cmap="viridis", coast=viewer_plots.has_geoviews(), mesh=mesh, **limits
     )
-    words = f"From {in_words(low)} to {in_words(high)} m deep, at the first time in {os.path.basename(path)}"
+    # (a thickness at rest is of no time)
+    when = "" if which.model == "nemo" and at_rest else ", at the first time"
+    words = f"From {in_words(low)} to {in_words(high)} m deep{when} in {os.path.basename(path)}"
     words += ", with the sea surface at rest." if at_rest else "."
     if low < 0:
         words += " Below 0, the sea bed is above the sea surface."
@@ -132,7 +148,7 @@ def main():
     request = json.loads(sys.stdin.read())
     out = sys.__stdout__
     try:
-        reply = make(request["path"], bool(request["fvcom"]))
+        reply = make(Source(**request))
     except Exception as error:  # noqa: BLE001 - told to the page
         traceback.print_exc()
         reply = {"error": " ".join(str(error).split())[:400] or type(error).__name__}
@@ -177,6 +193,7 @@ def reply(which):
     if which is None:
         return 409, {"ok": False, "error": "This step is over."}
     which = Source(*which)
+    which = which._replace(water=which.water and tuple(which.water))
     with _lock:
         try:
             seen = os.stat(which.path)

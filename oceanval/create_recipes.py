@@ -3143,10 +3143,9 @@ def _create_recipes(
         long_names = _variable_long_names(simdir, ndown, **filters)
         available = set(long_names)
         nemo_found = None if fvcom else _look_for_nemo(simdir, ndown, found_files, **filters)
-        # what the map of its total depth is made from, if OceanVal works out its cell thickness
-        depths = depth_map.source(
-            nemo_found, simulation_files(simdir, ndown, paths=found_files, **filters) if fvcom else (),
-        )
+        # what the map of its total depth is made from, if OceanVal finds or works out its cell thickness
+        examples = simulation_files(simdir, ndown, paths=found_files, **filters) if fvcom or nemo_found is not None else []
+        depths = depth_map.source(nemo_found, examples, examples if fvcom else ())
         # what was identified is in the output, even where xarray and CDO
         # disagree about a variable's name
         for model_variable in mapping.values():
