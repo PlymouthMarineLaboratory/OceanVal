@@ -1686,12 +1686,6 @@ def validate(
         out = f"{book_dir}/" + os.path.basename(data_path)
         copyfile(data_path, out)
 
-        data_path = importlib.resources.files(__name__).joinpath(
-            "data/requirements.txt"
-        )
-        out = f"{book_dir}/" + os.path.basename(data_path)
-        copyfile(data_path, out)
-
         path_df = []
         # what each matchup's page leaves out (omit), by its notebook's name
         # before it is numbered
