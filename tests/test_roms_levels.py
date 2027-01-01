@@ -506,6 +506,66 @@ class TestAnalyze:
         assert np.allclose(held[:, wet], np.diff(interfaces(), axis=0)[:, wet], rtol=1e-5)
         assert analysis.thickness_is_z_up(given, rows[0]["files"]) is True
 
+    @pytest.mark.parametrize("layer", ["integral", "mean"])
+    def test_land_stored_as_nan_is_missing_whatever_the_file_says(self, layer):
+        """Output that says its missing value is 1e37 and has NaN on land: its depth integral was 0 there."""
+        from oceanval import analysis
+        from oceanval.quiet_nc import nc
+
+        path = write("sim/run_his.nc", fill=1e37)
+        _, _, wet = sea()
+        with netCDF4.Dataset(path, "a") as data:
+            data.set_auto_mask(False)
+            data["temp"][:] = np.where(wet, values(), np.nan)
+        ds = nc.open_data(path, checks=False)
+        ds.subset(variables="temp", time=0)
+        analysis._reduce_column(ds, layer, analysis.thickness_data(path, [path]))
+        ds.run()
+        with xr.open_dataset(ds[0], decode_times=False) as data:
+            found = data["temp"].values.squeeze()
+        cells = np.diff(interfaces(), axis=0)
+        expected = (values()[0] * cells).sum(axis=0) / (cells.sum(axis=0) if layer == "mean" else 1)
+        assert np.isnan(found[~wet]).all()
+        assert np.allclose(found[wet], expected[wet], rtol=1e-5)
+
+    @pytest.mark.parametrize("packed", [False, True], ids=["floats", "short integers"])
+    def test_a_value_of_0_counts_in_the_mean_of_the_water_column(self, packed):
+        """A velocity at rest, a nutrient used up: nctoolkit's vertical_mean, before 1.4.3, takes a 0 at the first time as missing,
+        so the mean was of the other cells' thickness, and a column of 0 had none."""
+        from oceanval import analysis
+        from oceanval.quiet_nc import nc
+
+        path = write("sim/run_his.nc")
+        _, _, wet = sea()
+        used_up = values().copy()
+        used_up[:, 0] = 0
+        used_up[:, :, 2] = 0
+        with netCDF4.Dataset(path, "a") as data:
+            no3 = data.createVariable("NO3", "i2" if packed else "f4", ("ocean_time", "s_rho", "eta_rho", "xi_rho"), fill_value=-32768)
+            no3.units = "mmol m-3"
+            if packed:
+                no3.scale_factor, no3.add_offset = 0.01, 20.0
+            no3[:] = np.ma.masked_where(np.broadcast_to(~wet, used_up.shape), used_up)
+        ds = nc.open_data(path, checks=False)
+        ds.subset(variables="NO3")
+        analysis._reduce_column(ds, "mean", analysis.thickness_data(path, [path]))
+        ds.run()
+        with xr.open_dataset(ds[0], decode_times=False) as data:
+            found = data["NO3"].values.squeeze()
+        cells = np.diff(interfaces(), axis=0)
+        expected = (used_up * cells).sum(axis=1) / cells.sum(axis=0)
+        assert np.isnan(found[:, ~wet]).all()
+        assert np.allclose(found[:, wet], expected[:, wet], atol=0.01 if packed else 2e-5)
+
+    def test_a_seasonal_cycle_of_one_month_says_why_not(self):
+        """Two days of January: the message said that it needed monthly output, or more often, and that this was daily."""
+        write("sim/run_his.nc")
+        with pytest.raises(ValueError, match="need output of more than one month of a year, .* has one month in each year of 2000-2000"):
+            oceanval.analyze(
+                "sim", {"Temperature": "temp"}, seasonal={"Temperature": {"start": 2000, "end": 2000, "surface": True}},
+                n_dirs_down=0, cores=1, view=False, skip_unfinished=False,
+            )
+
     def test_velocities_have_the_thickness_of_the_cells_either_side(self):
         """Their mean through the water column stopped, as the thickness has one column more."""
         from oceanval import analysis
@@ -513,8 +573,7 @@ class TestAnalyze:
 
         path = write("sim/run_his.nc")
         i, j = np.meshgrid(np.arange(NX - 1.0), np.arange(float(NY)))
-        # (nctoolkit's vertical_mean takes a value of 0 as missing)
-        flow = 0.05 + np.arange(NZ)[:, None, None] * 0.1 + 0.01 * i + 0.02 * j
+        flow = np.arange(NZ)[:, None, None] * 0.1 + 0.01 * i + 0.02 * j
         _, _, wet = sea()
         both = wet[:, 1:] & wet[:, :-1]
         with netCDF4.Dataset(path, "a") as data:

@@ -33,7 +33,7 @@ import threading
 import traceback
 
 import oceanval
-from oceanval import analysis, live
+from oceanval import analysis, live, mean_method
 
 # how far the report has got, in the analysis's folder
 STATUS = "status.json"
@@ -91,6 +91,8 @@ class InterimBook:
         # had been when the overview was last run
         self.taken = 0
         self.overview_run = None
+        # the page of how the spatial means were worked out, once a page links to it
+        self.methods = None
         self.landing = None
         self.log = None
         self.thread = None
@@ -220,6 +222,24 @@ class InterimBook:
             self._run(self.overview)
         except Exception:
             traceback.print_exc(file=self.log)
+        self._run_methods()
+
+    def _run_methods(self):
+        """Build the page of how the spatial means were worked out, if a page links to it, as those with a mean do (see
+        mean_method.explained). Again with each variable, as it has a table of them."""
+        try:
+            if self.methods is None:
+                link = f'href="{mean_method.PAGE}.html"'
+                for name in sorted(os.listdir(self.raw_dir)):
+                    with open(os.path.join(self.raw_dir, name), encoding="utf-8") as file:
+                        if name.endswith(".html") and link in file.read():
+                            break
+                else:
+                    return
+                self.methods = analysis.write_methods(self.folder)
+            self._run(self.methods)
+        except Exception:
+            traceback.print_exc(file=self.log)
 
     def _add(self, variables):
         added = []
@@ -263,10 +283,11 @@ class InterimBook:
         the order analyze() was given them. Each page is written again with
         the navigation to them all."""
         pages = [page for _, (page, _) in sorted(self.pages.items())]
-        analysis._toc(self.book_dir, pages)
+        methods = [mean_method.PAGE] if self.methods else []
+        analysis._toc(self.book_dir, pages, *methods)
         stems = [
             stem
-            for stem in [analysis.LANDING, *pages]
+            for stem in [analysis.LANDING, *pages, *methods]
             if os.path.exists(os.path.join(self.raw_dir, f"{stem}.html"))
         ]
         if not stems:

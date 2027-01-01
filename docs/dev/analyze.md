@@ -336,3 +336,50 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   `analyze_options`), and the page shows an i only where `exampleOf(kind, option)` finds an entry, so a new option's i is a new entry and a `withInfo(...)` at its tick (the phenology's
   is beside its title, `#phen-info`).
 
+### ROMS output, checked against xroms (2027-01-01)
+
+- `tests/test_roms_xroms.py` runs `analyze()`, and `matchup()` then `validate()`, on ROMS (both of its `Vtransform`s) and CROCO output
+  from start to finish. Every expected thickness and depth is xroms's, and every mean and statistic numpy's or xarray's; never
+  `oceanval.roms`'s. Its `salt` is 35 + 0.01 times xroms's depth, so that a value in a section says what depth OceanVal took it from.
+- `roms/checks/analyze_check.py` (not in git, as all of `roms/`) does the same for the real files in `roms/data`, and with `--extended`
+  for copies of four of them made into two years of monthly output by `extend.py`. `--control` gives xroms a wrong `hc`, which must not agree.
+- **Land can be stored as NaN in a file whose `_FillValue` is another** (UCSC's ROMS reanalysis says 1e37). CDO takes such a NaN for a
+  value, not for what is missing: `-vertsum -mul` of it and a missing thickness is 0 in CDO 2.4.1 and 2.6.5, so the depth integral was 0
+  on land and its mean over the domain a third too low. `_reduce_column` asks for `setctomiss,nan` first; `setmissval` does not help.
+- **A value of exactly 0 is a value.** nctoolkit's `vertical_mean(thickness=)`, before 1.4.3, takes a 0 at the first time as missing and leaves
+  its cell out of the thickness, not out of the sum, so a column with a nutrient used up, or water at rest, had too large a mean, or none.
+  `_mean_by_thickness` divides the integral by the thickness of the cells that have a value instead. Do not use `vertical_mean(thickness=)`
+  on model output until 1.4.3 is the oldest nctoolkit allowed (`gridded.mean_over_depths` has its own weights). `gridded` still does for FVCOM's mean over a range of depths.
+- `roms/checks/means_check.py` checks the vertical mean, the depth integral and the mean over the domain of every file in `roms/data`.
+- `roms/checks/validate_check.py` runs `matchup()` then `validate()` on the two-year copies, with observations at xroms's depths.
+- What differs and is no fault: a velocity beside a cell with no `zeta` has the thickness of the other cell (`roms.on_points_of`), where
+  xroms has none.
+
+### The areas of ROMS's cells (2027-01-01, the user's choice)
+
+- ROMS output's domain means and totals, and Validate's gridded statistics on a ROMS grid, are weighted by 1 / (`pm` * `pn`) where its files
+  have them (`mean_method.ROMS`, "pm and pn" in the `method` column), and as before where not: by the cells' centres in Analyze, and by the
+  cosine of the latitude in `skill.sums`.
+- What is averaged is a field on its own, often of a saved file in another process, so the **global attribute** `roms.SIZES` goes with it: the
+  path of the file that has the sizes (`roms.keep_sizes`, asked for in `analysis._model_data` and `gridded.model_dataset`). CDO keeps it.
+- `roms.areas_at` uses them only if the cells of the field with values are where the sizes' cells are, to a tenth of a cell: a box of the grid is
+  found in it, a field on `u` or `v` points is told from one on `rho` points, and one that was regridded, or a grid file of another model, is not
+  taken. `cell_areas.worked_out` gives the areas and the route. `tests/test_roms_areas.py`, whose `pm` is not what the positions say.
+
+### The page of how spatial means are calculated (2027-01-01, the user's rule)
+
+- **A report with a spatial mean explains how it was worked out**: `data/spatial_means.ipynb`, last in the contents under "Methods", in the
+  reports of `analyze()` and `compare_simulations()`.
+- The words beside a mean link to it (`mean_method.explained`), and **the link is what puts the page in the report**: the builder
+  (`analysis_report.InterimBook._run_methods`) looks for it in the pages built. New words on a mean in these reports must go through `explained`.
+  Not those of `mean_method.text`, which Validate's report shares and has no such page.
+- **It says what was done, not what OceanVal can do** (the user's rule): its top, `mean_method.done(info)`, is made from the records of the
+  report's own means, each variable named with the way its mean was worked out (`mean_method._way`), and only the ways used
+  (`mean_method.routes`) are explained. Never put a list of the possible ways on it. Where CDO has the areas itself, it says that the files
+  hold sufficient information for CDO to calculate spatial averages accurately (the user's words), and what that is. A new route needs its words there.
+- A phenology's mean is only worked out as its figure is drawn, so the page looks at its first day again (`analysis_plots.phenology_means`).
+- It is built again with each variable, and opens in Report view whichever was chosen (`ov-read-first`, `report_gallery.py`).
+- Its figures are `oceanval/area_figure.py`'s, of a cell of the model's own grid, saved in the mean's record (`"example"`): how a cell is made from
+  its neighbours' centres (`cell_areas.example`, 5 by 5 centres), and the area of an element or a node of FVCOM's mesh (`fvcom.example`; the
+  record's `"mesh"` says which the values are on). Where there is none (a tiny grid, cells far longer than wide) they are of a generic grid, and say so.
+- If the way `cell_areas.centre_areas` works the areas out changes, change the page's words, equations and figure too.

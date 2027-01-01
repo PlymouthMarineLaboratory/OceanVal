@@ -418,6 +418,29 @@ class TestAreas:
         # weighted by area, not the plain mean
         assert not np.isclose(values[0], 10 + stored(lon).mean(), atol=1e-4)
 
+    @pytest.mark.parametrize("part, where", [("temp", "node"), ("u", "nele")])
+    def test_the_cell_drawn_in_the_report(self, tmp_path, part, where):
+        """It is one of the mesh, with the area CDO weights it by (fvcom.example), and what is drawn has that area."""
+        from oceanval import area_figure
+
+        path = self.saved(tmp_path, parts=(part,))
+        said = fvcom.of_mesh(path)
+        shown, (lon, lat, nv) = said["example"], fvcom_mesh()
+        with xr.open_dataset(path) as ds:
+            areas = ds[fvcom.AREA].values / 1e6
+        places, triangles = area_figure._mesh_places(shown), np.array(shown["triangles"])
+        here = np.array([shown["lon"], shown["lat"]]).T
+        if where == "node":
+            cell = np.hypot(lon - here[shown["cell"]][0], lat - here[shown["cell"]][1]).argmin()
+            shapes = area_figure.control_volume(places, triangles, shown["cell"])
+        else:
+            corners = {int(np.hypot(lon - x, lat - y).argmin()) for x, y in here[triangles[shown["cell"]]]}
+            [cell] = [n for n, each in enumerate(np.asarray(nv).T) if {int(x) - 1 for x in each} == corners]
+            shapes = [places[triangles[shown["cell"]]]]
+        drawn = sum(abs(np.dot(x, np.roll(y, 1)) - np.dot(y, np.roll(x, 1))) / 2 for x, y in (shape.T for shape in shapes))
+        assert said["mesh"] == where
+        assert shown["area_km2"] == pytest.approx(areas[cell], rel=5e-3) and drawn == pytest.approx(areas[cell], rel=5e-3)
+
 
 class TestSeries:
     """fvcom_sim's surface temp is 10 + lon + the days since 2012-01-01."""
@@ -519,6 +542,11 @@ class TestPhenology:
         weights = hand_node_areas(lon, lat, nv)
         first = (weights * -np.abs(1 - peaks)).sum() / weights.sum()
         assert len(times) == 121 and record["route"] == "mesh cells" and np.isclose(values[0], first, rtol=1e-3)
+        # and the report's page of how means are calculated finds how it was worked out
+        info = {"variables": [no_report[-1]["variables"][0]]}
+        ap.phenology_means(results, info)
+        found = info["variables"][0]["phenology"]["mean_method"]
+        assert found["route"] == "mesh cells" and found["mesh"] == "node" and found["example"]
 
 
 class TestMapChanges:

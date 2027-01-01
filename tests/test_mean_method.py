@@ -65,6 +65,81 @@ class TestTheWords:
         assert text.startswith(mean_method.DIFFERENT) and "**A**" in text and "**B**" in text
 
 
+def series(route, **more):
+    """A time series as INFO_FILE has one, whose mean was by route."""
+    return {"layers": {"surface": {"title": "Surface", "mean_method": {"route": route, **more}}}, "regions": []}
+
+
+class TestThePage:
+    """The report's page of how spatial means are calculated (mean_method.PAGE)."""
+
+    @staticmethod
+    def info(**records):
+        return {"variables": [{"name": name, "long_term": series(**record)} for name, record in records.items()]}
+
+    @pytest.mark.parametrize("route", [*ROUTES, mean_method.REGRIDDED])
+    def test_what_is_said_of_a_mean_links_to_it(self, route):
+        more = {"res": [0.1, 0.1]} if route == mean_method.REGRIDDED else {}
+        made, link = series(route, **more), f"({mean_method.PAGE}.html)"
+        assert mean_method.series_text(made).count(link) == 1
+        assert mean_method.series_text({"A": made, "B": series(mean_method.AREAS)}).count(link) == 1
+        assert mean_method.overview_text({"Temperature": {"long_term": made}}).count(link) == 1
+        assert mean_method.community_text({"mean_method": {"": {"route": route, **more}}}).count(link) == 1
+        # validate's report says the same of its totals, and has no such page
+        assert link not in mean_method.text({"route": route, **more}, "total")
+
+    def test_there_is_no_link_with_no_mean(self):
+        assert mean_method.PAGE not in mean_method.series_text(series(mean_method.NONE, why="the reason."))
+
+    @pytest.mark.parametrize("route, words", [
+        (mean_method.AREAS, "the areas of the grid cells"), (mean_method.CORNERS, "the corners of the grid cells"),
+        (mean_method.AXES, "the longitudes and latitudes of a regular grid"), (mean_method.PROJECTION, "the map projection"),
+    ])
+    def test_cdo_has_what_it_needs(self, route, words):
+        text = mean_method.done(self.info(Temperature={"route": route}))
+        assert "sufficient information for Climate Data Operators (CDO) to calculate spatial averages accurately" in text
+        assert words in text and "estimated" not in text and "FVCOM" not in text
+
+    def test_by_the_centres(self):
+        info = self.info(Temperature={"route": mean_method.CENTRES}, Salinity={"route": mean_method.CENTRES})
+        text = mean_method.done(info)
+        assert text.startswith("**Temperature** (surface); **Salinity** (surface): The averages")
+        assert "estimated from the positions of the cell centres" in text and "3. **Each year in a long-term time series**" in text
+        for other in ("`pm`", "regridded", "sufficient", "seasonal", "phenology", "Regions", "total over"):
+            assert other not in text
+        assert mean_method.routes(info) == {mean_method.CENTRES}
+
+    def test_on_the_mesh_of_fvcom(self):
+        text = mean_method.done(self.info(u={"route": mean_method.MESH, "mesh": "nele"}))
+        assert "area of each triangle" in text and "a third of the area" not in text
+        info = self.info(u={"route": mean_method.MESH, "mesh": "nele"}, temp={"route": mean_method.MESH, "mesh": "node"})
+        assert "a third of the area of each triangle" in mean_method.done(info) and mean_method.mesh_parts(info) == ["nele", "node"]
+
+    def test_each_mean_is_under_its_own_way(self):
+        info = self.info(
+            Temperature={"route": mean_method.CENTRES}, Salinity={"route": mean_method.ROMS},
+            Nitrate={"route": mean_method.REGRIDDED, "res": [0.1, 0.1]},
+        )
+        ways = mean_method.done(info).split("\n\n")
+        assert ways[0].startswith("**Temperature** (surface): ") and "estimated from the positions" in ways[0]
+        assert ways[1].startswith("**Salinity** (surface): ") and "`pm`" in ways[1]
+        assert ways[2].startswith("**Nitrate** (surface): ") and "regular 0.1 by 0.1 degree longitude-latitude grid" in ways[2]
+
+    def test_the_table_has_each_once(self):
+        made = {"cells": [5, 6], "area_km2": [2.0, 2.0]}
+        rough, known = series(mean_method.CENTRES, **made), series(mean_method.ROMS, **made)
+        rows = mean_method.table({"variables": [
+            {"name": "Temperature", "long_term": rough, "seasonal": rough}, {"name": "Salinity", "long_term": known},
+        ]})
+        assert rows[0] == {
+            "Variable": "Temperature", "Layer": "Surface", "Areas": "estimated from the cell centres", "Cells": "5 to 6",
+            "Area (km<sup>2</sup>)": "2",
+        }
+        assert len(rows) == 2 and rows[1]["Areas"] == "from ROMS's pm and pn"
+        rows = mean_method.table({"variables": [{"name": "Temperature", "sims": {"A": {"long_term": rough}, "B": {"long_term": known}}}]})
+        assert [row["Simulation"] for row in rows] == ["A", "B"]
+
+
 class TestTheRouteTaken:
     def test_the_file_has_areas(self, coast, tmp_path):
         lon, lat, values, areas, _ = coast

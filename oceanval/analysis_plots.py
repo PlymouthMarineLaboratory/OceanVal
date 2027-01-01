@@ -804,6 +804,26 @@ def domain_mean(path, variable):
     return times, values, record
 
 
+def phenology_means(results_dir, info, folder=None):
+    """Put in info (what INFO_FILE says) how the domain mean of each phenology in it was worked out, "mean_method", which is only known as
+    its figure is drawn: looked at again, for its first day. folder gives the folder of a simulation's results, in a comparison."""
+    for entry in info.get("variables") or []:
+        for sim, own in (entry["sims"].items() if "sims" in entry else [("", entry)]):
+            saved = own.get("phenology")
+            if not saved:
+                continue
+            path = _path(folder(sim) if folder else results_dir, saved["daily"])
+            with xr.open_dataset(path, decode_times=False) as ds_xr:
+                on_mesh = bool(ds_xr.attrs.get("mesh"))
+            if not on_mesh:
+                ds = nc.open_data(path, checks=False)
+                ds.subset(time=0)
+                ds.run()
+                path = ds[0]
+            _, _, record = domain_mean(path, entry["key"])
+            saved["mean_method"] = {**record, **saved.get("grid_origin", {})}
+
+
 LINE_STYLE = "\n".join(
     [
         "ax.grid(alpha=0.3)",

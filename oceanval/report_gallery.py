@@ -5,7 +5,9 @@ pop-out.
 Two buttons at the top of the sidebar, the report's top left, switch between
 them; the choice is kept in the browser (localStorage), so it holds from page
 to page. Gallery view is the default (Report view, if nothing was chosen and the
-page has no figure or table to show).
+page has no figure or table to show). A page that is there to be read, with an
+empty <span class="ov-read-first"> in it, opens in Report view whichever was
+chosen: that of how the spatial means were worked out (mean_method.PAGE).
 
 The gallery is made by the page's own script from what is on the page, so
 each figure is on the page once and both views show the same one (a page opened
@@ -340,7 +342,9 @@ _SCRIPT = r"""
     report.addEventListener("click", function () { save("report"); show("report"); });
     tiles.addEventListener("click", function () { save("gallery"); show("gallery"); });
     // Gallery view unless Report view was chosen; a page with no figures or tables has nothing for a gallery
-    show(saved() === "report" || (saved() !== "gallery" && !found.length) ? "report" : "gallery");
+    // Nor does one that is there to be read (an empty <span class="ov-read-first"> in it), whichever was chosen
+    var toRead = main.querySelector(".ov-read-first");
+    show(toRead || saved() === "report" || (saved() !== "gallery" && !found.length) ? "report" : "gallery");
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);

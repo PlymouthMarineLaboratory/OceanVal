@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from oceanval import analysis_series, cell_areas, mean_method, totals
+from oceanval import analysis_series, area_figure, cell_areas, mean_method, totals
 from oceanval.quiet_nc import nc
 
 EAST = {"units": "degrees_east", "standard_name": "longitude"}
@@ -287,3 +287,43 @@ def test_one_cell_of_a_mesh_is_not_its_mean(tmp_path):
         assert cell_areas.one_cell_of_a_mesh(path, "salt") == (name == "mesh")
     with pytest.raises(analysis_series.NoMean, match="one of its cells"):
         analysis_series.robust_spatial_mean(nc.open_data(str(tmp_path / "mesh.nc"), checks=False), "salt", 1)
+
+
+class TestTheCellShown:
+    """The cell the report's page of how spatial means are calculated draws (cell_areas.example, oceanval.area_figure)."""
+
+    def test_it_is_one_of_the_grid_with_its_area(self, coast, tmp_path):
+        lon, lat, values, areas, _ = coast
+        found = cell_areas.example(write(tmp_path / "coast.nc", lon, lat, values), "tos")
+        away = np.hypot(lon - found["lon"][2][2], lat - found["lat"][2][2])
+        j, i = np.unravel_index(away.argmin(), away.shape)
+        assert away[j, i] < 1e-5 and np.isfinite(values[j, i])
+        np.testing.assert_allclose(found["lon"], lon[j - 2:j + 3, i - 2:i + 3], atol=1e-5)
+        assert found["area_km2"] == pytest.approx(areas[j, i] / 1e6, rel=5e-3)
+        # what is drawn is the cell the mean was weighted by
+        a, b = area_figure.sides(area_figure.centres(found))
+        assert abs(a[0] * b[1] - a[1] * b[0]) == pytest.approx(found["area_km2"], rel=1e-3)
+        caption = area_figure.caption(found, "Temperature")
+        assert "the model's own grid (Temperature)" in caption and "generic" not in caption
+
+    def test_the_record_of_a_mean_has_it(self, coast, tmp_path):
+        lon, lat, values, _, corners = coast
+        for ends, has in ((None, True), (corners, False)):
+            ds = nc.open_data(write(tmp_path / f"{has}.nc", lon, lat, values, ends), checks=False)
+            _, record = analysis_series.robust_spatial_mean(ds, "tos", TIMES, facts=True)
+            assert ("example" in record) is has
+        info = {"variables": [{"name": "Temperature", "long_term": {"layers": {"surface": {"title": "Surface", "mean_method": record}}}}]}
+        assert mean_method.example(info) == (None, "")
+
+    def test_there_is_none_on_a_tiny_grid(self, coast, tmp_path):
+        lon, lat, values, *_ = coast
+        path = write(tmp_path / "tiny.nc", lon[:4, 30:40], lat[:4, 30:40], values[:4, 30:40])
+        assert cell_areas.centre_areas(path, "tos") and cell_areas.example(path, "tos") is None
+
+    def test_a_generic_one_says_so(self):
+        import matplotlib.pyplot as plt
+
+        figure = area_figure.draw(None)
+        assert "Generic example" in figure.get_suptitle()
+        plt.close(figure)
+        assert "generic example, not this model's grid" in area_figure.caption(None)

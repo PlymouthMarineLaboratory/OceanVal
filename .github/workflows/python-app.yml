@@ -36,13 +36,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # the env users install (oceanval.yml), plus what only the tests need: a fixed Python, the non-MPI builds of
-      # the rest of the netCDF stack, pandoc (Word export), xcdat (the tests' own area weights) and pytest
+      # the rest of the netCDF stack, pandoc (Word export), xcdat (the tests' own area weights), xroms (the tests' own depths of ROMS output,
+      # tests/test_roms_xroms.py) and pytest. xroms runs on no xgcm after 0.8.1 (it passes Grid its old "periodic"), and is
+      # pinned with it: left alone, the solver takes an older xroms that does not say so, and fails. It holds xcdat at
+      # 0.9.1, the last that takes that xgcm
       - uses: mamba-org/setup-micromamba@v3
         with:
           micromamba-version: '1.4.5-0'
           environment-file: oceanval.yml
           environment-name: foo
-          create-args: python=3.13 esmf=*=nompi_* netcdf-fortran=*=nompi_* netcdf4=*=nompi_* h5py=*=nompi_* pandoc xcdat pytest pytest-timeout pytest-xdist
+          create-args: python=3.13 esmf=*=nompi_* netcdf-fortran=*=nompi_* netcdf4=*=nompi_* h5py=*=nompi_* pandoc xcdat xroms=0.6.2 xgcm=0.8.1 pytest pytest-timeout pytest-xdist
           init-shell: >-
             bash
           cache-environment: true
@@ -73,6 +76,26 @@ jobs:
         shell: bash -l {0}
         run: |
           micromamba list | grep -E "^ *(jupyter-book|mystmd) " && { echo "jupyter-book was installed"; exit 1; } || echo "no jupyter-book installed"
+
+      # tests/test_roms_xroms.py is skipped where there is no xroms: stop here if it is missing, or cannot make a grid
+      - name: Check xroms works
+        shell: bash -l {0}
+        run: |
+          python - <<'PY'
+          import numpy as np
+          import xarray as xr
+          import xroms
+          flat = ("eta_rho", "xi_rho")
+          ds = xr.Dataset(
+              {"h": (flat, np.full((3, 3), 100.0)), "zeta": (("ocean_time", *flat), np.ones((1, 3, 3))),
+               "pm": (flat, np.ones((3, 3))), "pn": (flat, np.ones((3, 3))), "hc": 20.0,
+               "Cs_w": ("s_w", [-1, -0.25, 0]), "Cs_r": ("s_rho", [-0.5625, -0.0625]),
+               "u": (("eta_rho", "xi_u"), np.ones((3, 2))), "v": (("eta_v", "xi_rho"), np.ones((2, 3)))},
+              coords={"s_w": [-1, -0.5, 0], "s_rho": [-0.75, -0.25], "ocean_time": [0]})
+          found, _ = xroms.roms_dataset(ds.chunk({}), Vtransform=2, include_3D_metrics=True, include_Z0=False)
+          assert np.allclose(found["dz"].sum("s_rho"), 101)
+          print("xroms", xroms.__version__)
+          PY
 
       # cartopy downloads each Natural Earth file the first time a map uses it, inside whichever test comes first
       # (the log showed it in test_sim_plots[daily]): fetch them here, timed, and keep them between runs

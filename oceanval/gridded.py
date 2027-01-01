@@ -603,6 +603,8 @@ def model_dataset(
     if month_per_file:
         # the month's mean, dated at its first time as the mean of each month is
         ds_model.tmean(align="left")
+    if not fvcom:
+        roms.keep_sizes(ds_model, paths if isinstance(paths, str) else paths[0])
     return ds_model, fast, small_cache
 
 

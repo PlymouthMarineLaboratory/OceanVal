@@ -125,7 +125,9 @@ Rule: always process model and observation netCDF files using nctoolkit. Testing
 
 ## Running tests
 
-**Use the `ov_testing` conda env for all oceanval testing** (2026-11-10, the user's rule): activate it with `conda activate ov_testing`, then run `python -m pytest`. It is `oceanval.yml` plus pytest, pytest-timeout, pytest-cov, playwright with Chromium, jupyter-book 2, pandoc and xcdat (the tests' own area weights, to check the statistics nctoolkit works out; both CI workflows install it), so the browser tests run instead of skipping and nothing needs borrowing from another env. oceanval itself is **not** installed in it: the scratch copy is what is imported (report tests that start kernels need `PYTHONPATH=<scratch copy>`). If playwright or Chromium go missing, fix them there (`pip install playwright && playwright install chromium`), not by symlinks.
+**Use the `ov_testing` conda env for all oceanval testing** (2026-11-10, the user's rule): activate it with `conda activate ov_testing`, then run `python -m pytest`. It is `oceanval.yml` plus pytest, pytest-timeout, pytest-cov, playwright with Chromium, jupyter-book 2, pandoc, xcdat (the tests' own area weights, to check the statistics nctoolkit works out) and xroms (the tests' own depths and thicknesses of ROMS output; both CI workflows install the two), so the browser tests run instead of skipping and nothing needs borrowing from another env. oceanval itself is **not** installed in it: the scratch copy is what is imported (report tests that start kernels need `PYTHONPATH=<scratch copy>`). If playwright or Chromium go missing, fix them there (`pip install playwright && playwright install chromium`), not by symlinks.
+
+**xroms is pinned with its xgcm, `xroms=0.6.2 xgcm=0.8.1`** (2027-01-01), here and in both workflows: it passes xgcm's `Grid` an argument that later versions refuse, and left alone conda takes xroms 0.6.1, which does not say so, and fails. They hold xcdat at 0.9.1. `tests/test_roms_xroms.py` is skipped without xroms, so a CI step checks that it works. Lift the pins together once xroms runs on a newer xgcm.
 
 **Always `python -m pytest`, never bare `pytest`.** The bare `pytest` entry point resolves the
 *installed* oceanval in site-packages rather than the repo copy, so tests silently run against
@@ -146,7 +148,7 @@ python -m pytest tests/test_create_recipes.py -k some_test  # single test
 Coverage config (`.coveragerc`) excludes `tests/` and `oceanval/fvcom.py` (undocumented).
 
 CI (`.github/workflows/python-app.yml`) builds a micromamba env from `oceanval.yml` (the env users install) plus
-the test-only extras in `create-args` (Python 3.13, the other nompi pins, pandoc, xcdat, pytest; and no jupyter-book, which a step checks), then `pip install .` and runs the tests as 20 jobs side by side (GitHub runs 20 at once), shared out by
+the test-only extras in `create-args` (Python 3.13, the other nompi pins, pandoc, xcdat, xroms with its xgcm, pytest; and no jupyter-book, which a step checks), then `pip install .` and runs the tests as 20 jobs side by side (GitHub runs 20 at once), shared out by
 `tests/ci_split.py`: every job collects the whole suite and `conftest.py`'s `pytest_collection_modifyitems` keeps its share
 (`OCEANVAL_CI_GROUP=i/20`). The suite is cut into **units**, what must stay in one job because it shares a module fixture: a
 file, unless `ci_split.SPLIT` cuts it by class, by parametrize case (the lazily drawn figure cases) or by test. The units are

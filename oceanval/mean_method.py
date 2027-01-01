@@ -5,6 +5,9 @@ fvcom.domain_mean, totals._areas_expr), and what the reports say of it. The word
 A record is a dict, kept in the analysis's INFO_FILE:
 
 - "route": one of the routes below, which say where the areas of the cells came from;
+- "example": for areas worked out from the centres, or of FVCOM's mesh, a cell of the grid to show how (cell_areas.example,
+  fvcom.example);
+- "mesh": for FVCOM's mesh, the part of it the values are on, "node" or "nele";
 - "cells" and "area_km2": how many cells the mean is of, and the area they cover, [least, most] over the times;
 - "times": how many times those are of, if not of all ("first": only the first was looked at);
 - "no_values": the grid's cells with no value (land, say) at the first time;
@@ -27,6 +30,7 @@ CORNERS = "cell corners"
 AXES = "longitudes and latitudes"
 PROJECTION = "projection"
 CENTRES = "cell centres"
+ROMS = "pm and pn"
 MESH = "mesh cells"
 REGRIDDED = "regridded"
 NONE = "not calculated"
@@ -38,8 +42,13 @@ _FROM = {
     AXES: ", worked out from the longitudes and latitudes of the model's regular grid.",
     PROJECTION: ", worked out from the map projection of the model's grid.",
     CENTRES: ", worked out from the positions of the cell centres because the model's files have no cell areas or corners that can be read.",
+    ROMS: ", worked out from the sizes that ROMS gives its cells (pm and pn) in the model's files.",
     MESH: ", worked out from the triangles of the model's mesh.",
 }
+# the routes whose areas are not the model's own, but estimated, and the report's page that explains how each mean was worked out
+ESTIMATED = (CENTRES, REGRIDDED)
+PAGE = "spatial_means"
+EXPLAINED = f" [How spatial means are calculated]({PAGE}.html)."
 FIRST_REGRIDDED = " The simulation was regridded to the grid shared by all the simulations first."
 NOT_RECORDED = "How the {what} was worked out was not recorded, as it was made with an earlier version of OceanVal."
 # what the regions' means are, which are not worked out as the domain's is
@@ -57,6 +66,12 @@ MESH_ADVICE = (
     "On a mesh, the files must have the corners of its cells or, for FVCOM output, the variables that describe the mesh: "
     "keep nv, lon and lat (and lonc and latc) when you cut or combine the files."
 )
+
+
+def explained(text, records):
+    """text, with a link to PAGE if any of records is of a mean. The link is what puts the page in the report (see
+    analysis_report.InterimBook)."""
+    return text + (EXPLAINED if text and any((record or {}).get("route", NONE) != NONE for record in records) else "")
 
 
 def _degrees(res):
@@ -164,7 +179,9 @@ def series_text(analyses, region=False):
     one = "layers" in analyses
     out = layers_text(records(analyses)) if one else simulations_text({sim: records(each) for sim, each in analyses.items()})
     first = analyses if one else next(iter(analyses.values()))
-    meshes = {(record or {}).get("route") for each in ([analyses] if one else analyses.values()) for record in records(each).values()}
+    held = [record for each in ([analyses] if one else analyses.values()) for record in records(each).values()]
+    out = explained(out, held)
+    meshes = {(record or {}).get("route") for record in held}
     return out + (" " + regions_text(first.get("regions_res"), meshes == {MESH}) if first["regions"] else "")
 
 
@@ -176,20 +193,23 @@ def community_text(series):
         out = layers_text(series.get("mean_method") or {"": None})
     else:
         out = simulations_text({sim: each.get("mean_method") or {"": None} for sim, each in series.items()})
+    held = [record for each in all_ for record in (each.get("mean_method") or {"": None}).values()]
+    out = explained(out, held)
     if not all_[0].get("regions"):
         return out
-    meshes = {(record or {}).get("route") for each in all_ for record in (each.get("mean_method") or {"": None}).values()}
+    meshes = {(record or {}).get("route") for record in held}
     return f"{out} {regions_text(all_[0].get('regions_res'), meshes == {MESH})}"
 
 
 def overview_text(entries):
     """The paragraph of the overview's methods: entries is {what it is of (a variable, or a variable in a simulation): what
     INFO_FILE says of it}. "" if there are no means over the domain."""
-    ways = {}
+    ways, held = {}, []
     for name, entry in entries.items():
         for kind in ("long_term", "seasonal"):
             for saved in ((entry.get(kind) or {}).get("layers") or {}).values():
-                names = ways.setdefault(statement(saved.get("mean_method")), [])
+                held.append(saved.get("mean_method"))
+                names = ways.setdefault(statement(held[-1]), [])
                 if name not in names:
                     names.append(name)
     if not ways and not any(entry.get("phenology") for entry in entries.values()):
@@ -200,8 +220,182 @@ def overview_text(entries):
         "variable's page says how it was done, how many cells were used and the area they cover."
     )
     if len(ways) == 1:
-        return f"{text} {next(iter(ways))}"
-    return text + "".join(f" **{', '.join(names)}**: {way}" for way, names in ways.items())
+        return explained(f"{text} {next(iter(ways))}", held)
+    return explained(text + "".join(f" **{', '.join(names)}**: {way}" for way, names in ways.items()), held)
+
+
+def _means(info):
+    """(variable, simulation, layer, record) of each domain mean of a report, of its time series and, if they were looked up
+    (analysis_plots.phenology_means), its phenologies. info is what INFO_FILE says."""
+    found = []
+    for entry in info.get("variables") or []:
+        for sim, own in (entry["sims"].items() if "sims" in entry else [("", entry)]):
+            for kind in ("long_term", "seasonal"):
+                for saved in ((own.get(kind) or {}).get("layers") or {}).values():
+                    found.append((entry["name"], sim, saved["title"], saved.get("mean_method")))
+            if (own.get("phenology") or {}).get("mean_method"):
+                found.append((entry["name"], sim, "Surface", own["phenology"]["mean_method"]))
+    community = info.get("community") or {}
+    for sim, own in (community["sims"].items() if "sims" in community else [("", community)]):
+        for name, record in ((own.get("series") or {}).get("mean_method") or {}).items():
+            found.append((name or "Phytoplankton community", sim, "Surface", record))
+    return [each for each in found if each[3] and each[3]["route"] != NONE]
+
+
+def routes(info):
+    """The routes that the means of a report took: PAGE explains only these."""
+    return {record["route"] for *_, record in _means(info)}
+
+
+def _named(means):
+    """The means of _means in words: **Temperature** (surface and water column: vertical mean)."""
+    layers = {}
+    for name, sim, layer, _ in means:
+        held = layers.setdefault(f"{name} in {sim}" if sim else name, [])
+        if layer.lower() not in held:
+            held.append(layer.lower())
+    return "; ".join(f"**{name}** ({', '.join(held)})" for name, held in layers.items())
+
+
+# what CDO takes the areas of the cells from, in the model's files
+_IN_FILES = {
+    AREAS: "the areas of the grid cells",
+    CORNERS: "the corners of the grid cells, from which CDO works out their areas",
+    AXES: "the longitudes and latitudes of a regular grid, from which CDO works out the areas of the cells",
+    PROJECTION: "the map projection of the grid, from which the areas of the cells are worked out",
+}
+# how a mean by each of the other routes was worked out, as PAGE says it
+_ESTIMATED_FROM_CENTRES = (
+    "The averages are over the model's own grid cells, **weighted by cell areas that OceanVal estimated from the positions of the cell "
+    "centres**. The areas had to be estimated because the model's files have no cell areas or cell corners that OceanVal could read. "
+    "How they were estimated is shown below. Climate Data Operators (CDO) then calculated the averages with these areas."
+)
+_BY_ROMS = (
+    "The averages are over the model's own grid cells, **weighted by the cell areas that ROMS's own grid sizes give**. ROMS's `pm` and `pn`, in "
+    "the model's files, are 1 divided by the width and the length of each cell in metres, so the area of a cell is 1 / (`pm` × `pn`). For a "
+    "velocity, which is between two cells, the mean `pm` and `pn` of the two are used. The areas were not estimated. Climate Data Operators (CDO) "
+    "then calculated the averages with these areas."
+)
+_ON_MESH = {
+    "nele": "These values are on the **elements** of FVCOM's mesh, its triangles. The average is **weighted by the area of each triangle**.",
+    "node": (
+        "These values are on the **nodes** of FVCOM's mesh, the corners of its triangles. The average is **weighted by the area around each "
+        "node that FVCOM gives it** (its control volume): a third of the area of each triangle the node is a corner of."
+    ),
+    None: "These values are on FVCOM's mesh. The average is **weighted by the area of each cell of the mesh**.",
+}
+_MESH_AREAS = " The areas were worked out from the mesh in the model's files. They were not estimated, and nothing was regridded."
+
+
+def _way(record, box):
+    """How a mean with this record was worked out, as PAGE says it."""
+    route, first = record["route"], record.get("first_regridded")
+    if route in _IN_FILES:
+        held = PROJECTION if record.get("projection") else route
+        where = "The grid shared by all the simulations, which the output was regridded to first, holds" if first else "The model's netCDF files hold"
+        return (
+            f"{where} **sufficient information for Climate Data Operators (CDO) to calculate spatial averages accurately**: {_IN_FILES[held]}. "
+            "OceanVal used CDO, through nctoolkit, to calculate the averages, which weights the value in each cell by the area of the cell."
+        )
+    if route == REGRIDDED:
+        why = (
+            "the longitudes and latitudes chosen could not be cut from the model's own grid, or the areas of its cells could not be worked out"
+            if box else "the areas of the model's own cells could not be worked out"
+        )
+        return (
+            f"The output was **regridded first**, by bilinear interpolation, to a regular {_degrees(record['res']).strip()} longitude-latitude "
+            f"grid, because {why}. Climate Data Operators (CDO) then calculated the averages, weighted by the areas of the cells of the regular "
+            "grid. They are approximate."
+        )
+    text = {CENTRES: _ESTIMATED_FROM_CENTRES, ROMS: _BY_ROMS}.get(route) or _ON_MESH[record.get("mesh")] + _MESH_AREAS
+    return text + (" The output was regridded to the grid shared by all the simulations first, and the cells are that grid's." if first else "")
+
+
+def done(info):
+    """What was done to work out the spatial means of a report, for the top of PAGE, in markdown: only what was done for the means it
+    has, each named, and never what might have been."""
+    means = _means(info)
+    box = bool(info.get("lon_lim"))
+    ways = {}
+    for each in means:
+        ways.setdefault(_way(each[3], box), []).append(each)
+    out = [f"{_named(held)}: {way}" for way, held in ways.items()]
+    variables = info.get("variables") or []
+    owns = [own for entry in variables for own in (entry["sims"].values() if "sims" in entry else [entry])]
+    kinds = {kind for own in owns for kind in ("long_term", "seasonal", "phenology") if own.get(kind)}
+    if info.get("community"):
+        kinds.add("seasonal")
+    series = kinds & {"long_term", "seasonal"}
+    steps = []
+    if series:
+        steps.append("**The output was averaged over each month** of each year, in each cell.")
+        steps.append(
+            "**For each month, the value in each cell was multiplied by the area of that cell.** These were added up over all the cells with a "
+            "value, and the sum was divided by the total area of the same cells. Cells with no value, such as land, were not counted."
+        )
+    if "long_term" in kinds:
+        steps.append("**Each year in a long-term time series** is the mean of that year's monthly values from step 2.")
+        if any(layer.get("total") for own in owns for layer in ((own.get("long_term") or {}).get("layers") or {}).values()):
+            steps.append("**Each total over the domain** is the first sum of step 2, not divided by the area, averaged over the months of the year.")
+    if "seasonal" in kinds:
+        steps.append("**Each month in a seasonal cycle** is the mean of that month's values from step 2 over the years.")
+    if "phenology" in kinds:
+        steps.append(
+            "**Each day in a phenology's domain mean** "
+            + ("is worked out as in step 2, but from" if series else "is an average over the cells of")
+            + " the mean of that day of the year over the years"
+            + ("." if series else ", each multiplied by the area of its cell. The sum is divided by the total area of the cells with a value.")
+        )
+    if steps:
+        out.append("The steps were:\n\n" + "\n".join(f"{number}. {step}" for number, step in enumerate(steps, 1)))
+        out.append(
+            f"{'Step 2, as' if series else 'As'} an equation:\n\n$$\n\\bar{{x}} = \\frac{{\\sum_{{i}} A_i \\, x_i}}{{\\sum_{{i}} A_i}}\n$$\n\n"
+            "where $x_i$ is the value in cell $i$, and $A_i$ is the area of that cell."
+        )
+    if box:
+        out.append("Only cells inside the longitudes and latitudes chosen for the report were used.")
+    if any((own.get(kind) or {}).get("regions") for own in owns for kind in ("long_term", "seasonal")):
+        mesh = bool(means) and all(each[3]["route"] == MESH for each in means)
+        out.append("**Regions.** " + (REGIONS_MESH if mesh else REGIONS).format(res=""))
+    return "\n\n".join(out)
+
+
+def table(info):
+    """The means of a report, for the table of PAGE: a list of rows, {"Variable", "Simulation" (in a comparison), "Layer", "Areas",
+    "Cells", "Area (km<sup>2</sup>)"}."""
+    words = {
+        AREAS: "in the files", CORNERS: "from the cell corners", AXES: "from the regular grid", PROJECTION: "from the map projection",
+        CENTRES: "estimated from the cell centres", ROMS: "from ROMS's pm and pn", MESH: "of the mesh",
+    }
+    rows = []
+    for name, sim, layer, record in _means(info):
+        cells, area, route = record.get("cells"), record.get("area_km2"), record["route"]
+        if route == MESH and record.get("mesh"):
+            source = "of the elements" if record["mesh"] == "nele" else "around the nodes"
+        else:
+            source = words[route] if route != REGRIDDED else f"of a regular {_degrees(record['res']).strip()} grid"
+        row = {
+            "Variable": name, **({"Simulation": sim} if sim else {}), "Layer": layer, "Areas": source,
+            "Cells": _range(cells) if cells else "", "Area (km<sup>2</sup>)": _range(area) if area else "",
+        }
+        if row not in rows:
+            rows.append(row)
+    return rows
+
+
+def example(info, route=CENTRES, mesh=None):
+    """(a cell of the model's grid for a figure of PAGE, from the first mean by route that has one: see cell_areas.example and
+    fvcom.example, and whose grid it is of), or (None, ""). mesh is the part of FVCOM's mesh it is to be of."""
+    for name, sim, _, record in _means(info):
+        if record["route"] == route and record.get("mesh") == mesh and record.get("example"):
+            return record["example"], f"{name} in {sim}" if sim else name
+    return None, ""
+
+
+def mesh_parts(info):
+    """The parts of FVCOM's mesh, "nele" and "node", that the means of a report are on."""
+    held = {record.get("mesh") for *_, record in _means(info) if record["route"] == MESH}
+    return [part for part in ("nele", "node") if part in held]
 
 
 def regions_text(res, mesh=False):

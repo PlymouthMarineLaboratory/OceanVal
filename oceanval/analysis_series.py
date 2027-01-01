@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from oceanval import cell_areas, extent, mean_method, surface
+from oceanval import cell_areas, extent, fvcom, mean_method, surface
 from oceanval.analysis import (
     BOTTOM,
     SHOW_ABSOLUTE,
@@ -406,7 +406,7 @@ def robust_spatial_mean(ds, key, n_times, facts=False):
     The mean is of a copy of ds, with every warning caught. If nctoolkit
     warns that the grid has no cell bounds, so that its cells are weighted
     equally whatever their areas, the mean cannot be relied on. The areas are
-    then worked out from the places of the cells' centres, and the mean of the
+    then worked out from ROMS's own sizes of its cells, or the places of the cells' centres, and the mean of the
     same field is taken with them (oceanval.cell_areas). Areas and corners in the
     file are used as they are, never checked against the centres.
 
@@ -423,11 +423,14 @@ def robust_spatial_mean(ds, key, n_times, facts=False):
     if cell_areas.one_cell_of_a_mesh(ds[0], key):
         raise NoMean("CDO cannot read the mesh the output is on, and takes one of its cells for all of them. " + mean_method.MESH_ADVICE)
     if not problem:
-        return values, record(mean_method.route_of_cdo(ds[0], key), ds)
-    areas = cell_areas.centre_areas(ds[0], key)
+        route = mean_method.route_of_cdo(ds[0], key)
+        return values, record(route, ds, **(fvcom.of_mesh(ds[0]) if facts and route == mean_method.MESH else {}))
+    areas, route = cell_areas.worked_out(ds[0], key)
     if areas is not None:
         values, _ = _mean_once(ds, key, n_times, areas)
-        return values, record(mean_method.CENTRES, ds, areas)
+        # a cell of the grid, for the report to show how
+        shown = cell_areas.example(ds[0], key) if facts and route == mean_method.CENTRES else None
+        return values, record(route, ds, areas, **({"example": shown} if shown else {}))
     grid = estimate_grid(ds[0], key)
     regridded = ds.copy()
     try:

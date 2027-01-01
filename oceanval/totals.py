@@ -143,7 +143,7 @@ def factor(units, variable, target):
 def _areas_expr(ds, key, expr, n_times=None):
     """(ds, record): ds with expr (a CDO expr using {area} for each cell's area, CDO's gridarea of key), and how the areas were
     found (see oceanval.mean_method), with what is counted of the field if n_times, its number of times, is given. The areas are the file's
-    own, as they are, or those worked out from the cells' centres if it has none. Raises
+    own, as they are, or those worked out from ROMS's sizes of its cells, or the cells' centres, if it has none. Raises
     cell_areas.NoAreas if they cannot be worked out either."""
     ds.run()
 
@@ -167,10 +167,10 @@ def _areas_expr(ds, key, expr, n_times=None):
         if cell_areas.cdo_has_areas(ds[0], key):
             # it is something else that is wrong
             raise
-    areas = cell_areas.centre_areas(ds[0], key)
+    areas, route = cell_areas.worked_out(ds[0], key)
     if areas is None:
         raise cell_areas.NoAreas(cell_areas.NO_AREAS)
-    return worked_out(areas), {"route": mean_method.CENTRES, **counted(areas)}
+    return worked_out(areas), {"route": route, **counted(areas)}
 
 
 def sums(ds):

@@ -15,7 +15,9 @@ import os
 import re
 import tempfile
 from typing import NamedTuple
+from urllib.parse import quote, unquote
 
+import numpy as np
 import xarray as xr
 
 from oceanval import nemo, netcdf_lock, viewer_times
@@ -376,3 +378,123 @@ def on_points_of(thickness, like):
     first.ensemble_mean()
     first.run()
     return first
+
+
+# ---- the areas of the cells ----
+
+# the attribute, of a file OceanVal makes of ROMS output, that says which file has the sizes of its cells
+SIZES = "oceanval_roms_cell_sizes"
+# one over the length of a cell along the rows, and along the columns (1/m), and where its middle is
+_SIZED = ("pm", "pn", "lon_rho", "lat_rho")
+# how far from where the sizes are the cells of a field can be, as a share of the distance between two cells: those of
+# a velocity are half of it from the others
+NEAR = 0.1
+# (a file, its size and time of change) -> what sizes_file found
+_sized = {}
+
+
+def sizes_file(path):
+    """The file that has pm and pn, from which ROMS itself works out the areas of its cells, for the output in the file path:
+    path, or a grid file beside it. None if there is none, or path is not ROMS output. Only headers are read."""
+    path = os.path.abspath(path)
+    try:
+        held = os.stat(path)
+        known = (path, held.st_size, held.st_mtime)
+        if known in _sized:
+            return _sized[known]
+        found = None
+        with netcdf_lock.LOCK:
+            with xr.open_dataset(path, decode_times=False) as data:
+                shape = (data.sizes["eta_rho"], data.sizes["xi_rho"]) if {"eta_rho", "xi_rho"} <= set(data.sizes) else None
+            if shape is not None:
+                folder = os.path.dirname(path)
+                beside = [os.path.join(folder, name) for name in sorted(os.listdir(folder)) if _GRID_FILE.search(name)]
+                for each in [path, *beside[:GRID_FILES_MOST]]:
+                    try:
+                        with xr.open_dataset(each, decode_times=False) as data:
+                            if all(name in data.variables and data[name].shape[-2:] == shape for name in _SIZED):
+                                found = each
+                                break
+                    except (OSError, ValueError):
+                        continue
+        _sized[known] = found
+        return found
+    except Exception:  # noqa: BLE001 - the areas are worked out from the middles of the cells, as any other model's
+        return None
+
+
+def keep_sizes(ds, path):
+    """Have ds, an nctoolkit dataset of the output in the file path, say where the sizes of its cells are, if it is ROMS's and
+    its files have them: cell_areas works its areas out from them, whatever is made of ds first. CDO keeps the attribute."""
+    found = sizes_file(path)
+    if found is not None:
+        # (as in a URL: a space or a comma would end it)
+        ds.cdo_command(f"setattribute,{SIZES}={quote(found)}")
+
+
+def sizes_named(data):
+    """The file that an open file OceanVal made says the sizes of its cells are in (see keep_sizes), or None."""
+    named = data.attrs.get(SIZES)
+    found = unquote(str(named)) if named else None
+    return found if found and os.path.isfile(found) else None
+
+
+def _between(values, axis):
+    first, second = (values[:, :-1], values[:, 1:]) if axis == 1 else (values[:-1], values[1:])
+    return first, second
+
+
+def areas_at(path, lon, lat, there):
+    """The areas (m2, 0 for a cell with none) of the cells whose middles are at lon and lat (2-D), from pm and pn in the file
+    path, as ROMS has them: 1 / (pm * pn), and for a velocity, between two cells, of the mean of the two. The cells can be a box
+    of the grid's. None if they are not cells of that grid, by the places of those there is true of (the ones with values),
+    or one of those has no size."""
+    with xr.open_dataset(path, decode_times=False) as data:
+        # (at the first time, if they are written at each)
+        pm, pn, east, north = (
+            np.asarray(data[name].values, dtype="float64").reshape(-1, *data[name].shape[-2:])[0] for name in _SIZED
+        )
+    there = there & np.isfinite(lon) & np.isfinite(lat)
+    if not there.any():
+        return None
+    cells = np.argwhere(there)
+    row, column = cells[len(cells) // 2]
+    rows, columns = lon.shape
+    for axis in (None, 1, 0):
+        if axis is None:
+            places, sizes = (east, north), (pm, pn)
+        else:
+            (west, other), (south, above) = _between(east, axis), _between(north, axis)
+            places = west + ((other - west + 180) % 360 - 180) / 2, (south + above) / 2
+            sizes = [(one + two) / 2 for one, two in (_between(pm, axis), _between(pn, axis))]
+        if min(places[0].shape) < 2:
+            continue
+
+        def apart(x, y, of_x, of_y):
+            """How far apart places are, in degrees of latitude."""
+            return np.hypot(((x - of_x + 180) % 360 - 180) * np.cos(np.radians(of_y)), y - of_y)
+
+        off = apart(places[0], places[1], lon[row, column], lat[row, column])
+        if not np.isfinite(off).any():
+            continue
+        at = np.unravel_index(np.nanargmin(off), off.shape)
+        first, left = at[0] - row, at[1] - column
+        if first < 0 or left < 0 or first + rows > off.shape[0] or left + columns > off.shape[1]:
+            continue
+        box = slice(first, first + rows), slice(left, left + columns)
+        x, y = (one[box] for one in places)
+        if min(x.shape) < 2:
+            continue
+        steps = []
+        for way in (0, 1):
+            (x0, x1), (y0, y1) = _between(x, way), _between(y, way)
+            steps.append(float(np.nanmedian(apart(x0, y0, x1, y1))))
+        usual = min(steps)
+        far = apart(x[there], y[there], lon[there], lat[there])
+        if not (usual > 0 and np.isfinite(far).all() and far.max() <= NEAR * usual):
+            continue
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            area = 1 / (sizes[0][box] * sizes[1][box])
+            good = np.isfinite(area) & (sizes[0][box] > 0) & (sizes[1][box] > 0) & (area > 0)
+        return np.where(good, area, 0.0) if good[there].all() else None
+    return None

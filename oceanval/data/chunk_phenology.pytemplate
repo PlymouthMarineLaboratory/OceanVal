@@ -41,7 +41,7 @@ ap.show(drawn, figure_code, f"Figure {i_figure} on the {name} page")
 peak_text = f" Over the domain as a whole, the peak is on {ap.day_text(month_day)}, day {day} of the year." if day else ""
 md(
     f"**Figure {i_figure}**: The mean of surface {name} over the model's domain on each day of the year, over {years}. "
-    "The dashed line marks the peak." + peak_text + " " + mean_method.text(drawn.found["method"]),
+    "The dashed line marks the peak." + peak_text + " " + mean_method.explained(mean_method.text(drawn.found["method"]), [drawn.found["method"]]),
     gallery="Domain mean on each day of the year",
 )
 i_figure += 1

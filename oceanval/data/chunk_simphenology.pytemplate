@@ -39,7 +39,7 @@ drawn = sp.daily_cycle(results_dir, variable)
 sp.show(drawn, figure_code, f"Figure {i_figure} on the {name} page")
 md(
     f"**Figure {i_figure}**: The mean of surface {name} over the model's domain on each day of the year, over {years}, in each simulation. "
-    "The dashed lines mark the peaks." + sr.peak_text(drawn.found, info) + " " + mean_method.simulations_text({sim: {"": record} for sim, record in drawn.found["methods"].items()}),
+    "The dashed lines mark the peaks." + sr.peak_text(drawn.found, info) + " " + mean_method.explained(mean_method.simulations_text({sim: {"": record} for sim, record in drawn.found["methods"].items()}), drawn.found["methods"].values()),
     gallery="Domain mean on each day of the year",
 )
 i_figure += 1

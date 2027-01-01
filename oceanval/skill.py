@@ -112,14 +112,17 @@ def sums(ds, log=False):
     """The area sums of an nctoolkit dataset with the variables model and
     observation, for each time step and depth level, as a DataFrame with the
     columns SUMS (and the time and depth, if any). The dataset is not changed.
-    Cells are weighted by their area (CDO's gridarea), or by cos(latitude)
-    if CDO cannot work the areas out. With log, the values are
+    Cells are weighted by their area (CDO's gridarea), or if CDO cannot work the areas out by those ROMS output
+    gives (see cell_areas), or else by cos(latitude). With log, the values are
     log10 first and cells where either is not positive are left out."""
+    from oceanval import cell_areas
     from oceanval.quiet_nc import nc  # noqa: F401  (nctoolkit's options are set on import)
 
-    def worked_out(with_areas):
+    def worked_out(with_areas, areas=None):
         work = ds.copy()
         work.subset(variables=["model", "observation"])
+        if areas is not None:
+            work.cdo_command(f"setgridarea,{areas}")
         if with_areas:
             work.cdo_command(_expr(log, "gridarea(model)"))
         else:
@@ -136,7 +139,9 @@ def sums(ds, log=False):
         try:
             frame = worked_out(True)
         except Exception:
-            frame = worked_out(False)
+            ds.run()
+            areas = cell_areas.roms_areas(ds[0], "model")
+            frame = worked_out(False) if areas is None else worked_out(True, areas)
     keep = [x for x in frame.columns if x in SUMS or "time" in x.lower() or "depth" in x.lower() or x.lower() in ("lev", "level", "z")]
     return frame.loc[:, keep]
 

@@ -39,7 +39,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from oceanval import cdo_check, domain_mask, extent, grid_beside, model_expr, nemo, netcdf_lock, prompts, regions, roms, sim_unify, surface, unfinished, z_levels
+from oceanval import cdo_check, domain_mask, extent, grid_beside, mean_method, model_expr, nemo, netcdf_lock, prompts, regions, roms, sim_unify, surface, unfinished, z_levels
 from oceanval import time_res as time_resolution
 from oceanval.create_recipes import _file_pattern, _looks_like_fvcom, filter_paths, simulation_listing, simulation_paths
 from oceanval import fvcom as fvcom_mod
@@ -740,6 +740,8 @@ def _model_data(files, row, years, time_shift, layer=None, levels=1, at=None):
         ds = opened(files)
         ds.subset(years=list(range(years[0], years[1] + 1)))
         _choose(ds, row, fast, thickness=keep_thickness)
+    if not fvcom:
+        roms.keep_sizes(ds, files if isinstance(files, str) else files[0])
     if layer == SURFACE and not fast:
         # as matchup takes it, before the missing value is set
         _pick_level(ds, layer, levels)
@@ -874,6 +876,9 @@ def _pick_level(ds, layer, levels):
 def _reduce_column(ds, layer, thickness):
     """Take the vertical mean or integral of ds, if layer is one."""
     if layer in WATER_COLUMN:
+        # land can be stored as NaN in output that says its missing value is another (UCSC's ROMS reanalysis): CDO 2.4.1 and
+        # 2.6.5 take it for a value, and its integral was 0, which the means over the domain took in
+        ds.cdo_command("setctomiss,nan")
         if layer == "mean":
             surface.finite_missing(ds)
         how = ds.vertical_mean if layer == "mean" else ds.vertical_integration
@@ -887,7 +892,28 @@ def _reduce_column(ds, layer, thickness):
             if thickness is not None and not isinstance(thickness, str):
                 ds.run()
                 thickness = roms.on_points_of(thickness, ds[0])
-            how(thickness=thickness)
+            if layer == "mean" and thickness is not None:
+                _mean_by_thickness(ds, thickness)
+            else:
+                how(thickness=thickness)
+
+
+def _mean_by_thickness(ds, thickness):
+    """Take the vertical mean of ds, each cell weighted by thickness: the integral over the thickness of the cells that have a
+    value at the first time. Not nctoolkit's vertical_mean(thickness=), which before 1.4.3 takes a value of exactly 0 then (a
+    velocity at rest, a nutrient used up) for a missing one, and leaves its cell out of the thickness but not out of the sum."""
+    ds.run()
+    there = ds.copy()
+    there.subset(time=0)
+    # 1 wherever there is a value. In floats: output packed in short integers has no room for it
+    there.cdo_command("-b F32 -gtc,-1e30")
+    there.run()
+    there.vertical_integration(thickness=thickness)
+    there.run()
+    ds.vertical_integration(thickness=thickness)
+    ds.run()
+    ds / there
+    ds.run()
 
 
 def first_step_of(files, row, layer, levels, thickness=None, at=None):
@@ -1095,8 +1121,9 @@ def _fill_notebook(source, out, replacements, drop_chunks=()):
     nbformat.write(notebook, out)
 
 
-def _toc(book_dir, pages):
-    """The book's _toc.yml: the overview, then each variable's page. The
+def _toc(book_dir, pages, methods=None):
+    """The book's _toc.yml: the overview, then each variable's page, then methods, the page of how
+    the spatial means were worked out (see write_methods), if there is one. The
     sidebar of the pages is made from its captions."""
     with open(os.path.join(book_dir, "_toc.yml"), "w") as file:
         file.write("format: jb-book\nroot: intro\nparts:\n")
@@ -1106,6 +1133,8 @@ def _toc(book_dir, pages):
             file.write("- caption: Variables\n  chapters:\n")
             for page in pages:
                 file.write(f"  - file: notebooks/{page}.ipynb\n")
+        if methods:
+            file.write(f"- caption: Methods\n  chapters:\n  - file: notebooks/{methods}.ipynb\n")
 
 
 # the chunk of a variable's page for each kind of analysis
@@ -1185,6 +1214,15 @@ def write_page(folder, number, entry, templates):
         },
         drop,
     )
+    _finish_notebooks([path])
+    return path
+
+
+def write_methods(folder):
+    """Write the notebook of the page that explains how the spatial means were worked out (mean_method.PAGE), in the book
+    prepare_book started in folder. Returns its path."""
+    path = os.path.join(folder, REPORT, "notebooks", f"{mean_method.PAGE}.ipynb")
+    _fill_notebook(_data("spatial_means.ipynb"), path, {})
     _finish_notebooks([path])
     return path
 
@@ -1777,8 +1815,8 @@ def locate_rows(rows, sim_dir, n_dirs_down, exclude, require, time_shift, times_
                 row["seasonal"] = None
             elif months and months_per_year(months) == 1:
                 problems.append(
-                    f"{row['name']}'s seasonal cycles need monthly output, or more often, and its output "
-                    f"({row['pattern']}) is {_resolution_text(row['time_res'])}."
+                    f"{row['name']}'s seasonal cycles need output of more than one month of a year, and its output "
+                    f"({row['pattern']}) has one month in each year of {row['seasonal']['start']}-{row['seasonal']['end']}."
                 )
         for number, line in enumerate(row["transects"]["lines"] if row["transects"] else [], start=1):
             from oceanval import analysis_transects

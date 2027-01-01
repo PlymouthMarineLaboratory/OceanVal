@@ -245,6 +245,12 @@ def _mean(ds, found, emit):
             )
         return _row(emit, "mean", FAILED, "No spatial average could be worked out: " + _short(error))
     route = record["route"]
+    if route == mean_method.ROMS:
+        return _row(
+            emit, "mean", OK,
+            "OceanVal works the cell areas out from the sizes ROMS gives its cells (pm and pn). Spatial averages are weighted "
+            "by them, and the report will say so.",
+        )
     if route == mean_method.CENTRES:
         return _row(
             emit, "mean", OK,
@@ -538,7 +544,7 @@ def run(path, emit, variable=None, choose=None):
     try:
         if not os.path.isfile(path):
             raise _Stop("There is no file at that path.")
-        from oceanval import extent
+        from oceanval import extent, roms
         from oceanval.create_recipes import _looks_like_fvcom
 
         fvcom = _looks_like_fvcom(path)
@@ -603,6 +609,8 @@ def run(path, emit, variable=None, choose=None):
                 _row(emit, "regrid", FAILED, nominal)
             else:
                 _regrid(ds, found, emit)
+            roms.keep_sizes(ds, path)
+            ds.run()
             _mean(ds, found, emit)
         _time(path, variable, emit)
         _interactive(catalogue, variable, emit)

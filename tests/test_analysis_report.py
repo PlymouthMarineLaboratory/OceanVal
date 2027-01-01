@@ -211,7 +211,8 @@ def test_the_report_of_analyze(daily, tmp_path, monkeypatch):
     assert bound[-1] == (["001_chlorophyll", "002_temperature"], False)
     assert status_of(folder)["state"] == "complete"
     pages = sorted(os.path.basename(x) for x in glob.glob(os.path.join(pages_of(folder), "*.html")))
-    assert pages == ["000_overview.html", "001_chlorophyll.html", "002_temperature.html"]
+    # with how the phenology's mean over the domain was worked out
+    assert pages == ["000_overview.html", "001_chlorophyll.html", "002_temperature.html", "spatial_means.html"]
     overview = read(landing)
     assert "Traceback" not in overview and "Temperature" in overview and "Chlorophyll" in overview
     assert "It covers 2 variables" in overview
@@ -230,6 +231,9 @@ def test_the_report_of_analyze(daily, tmp_path, monkeypatch):
     # only what was chosen: phenology, but no climatology
     assert "Phenology" in chlorophyll and "Climatology" not in chlorophyll
     assert "Day of the year of the seasonal peak" in chlorophyll and "Figure 3" in chlorophyll
+    means = read(os.path.join(pages_of(folder), "spatial_means.html"))
+    assert "<strong>Chlorophyll</strong> (surface)" in means and "Each day in a phenology's domain mean" in means
+    assert "long-term time series" not in means and "seasonal cycle" not in means and "Temperature</strong>" not in means
     temperature = read(os.path.join(pages_of(folder), "002_temperature.html"))
     assert "Climatology" in temperature
     assert "Water column: vertical mean" in temperature and "Phenology" not in temperature

@@ -53,7 +53,7 @@ for layer, saved in lt["layers"].items():
         display(md(
             f"**Figure {i_figure}**: Total {where} {name} over the model's domain in each year, {years}, in {total['units']}: "
             + ("the depth integral summed over the area, an inventory." if total["kind"] == "inventory" else "the flux summed over the area, as a rate for the year.")
-            + " A regional model's total is over its domain only. " + mean_method.text(total.get("mean_method"), "total"),
+            + " A regional model's total is over its domain only. " + mean_method.explained(mean_method.text(total.get("mean_method"), "total"), [total.get("mean_method")]),
             gallery=ap.gallery_title(layer, "total over the domain"),
         ))
         i_figure += 1

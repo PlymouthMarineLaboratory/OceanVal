@@ -372,7 +372,65 @@ def domain_mean(path, key):
         "cells": [int(x) for x in ((weights > 0).sum(axis=1).min(), (weights > 0).sum(axis=1).max())],
         "area_km2": [float(x / 1e6) for x in (weights.sum(axis=1).min(), weights.sum(axis=1).max())],
         "no_values": int((~np.isfinite(values[0])).sum()),
+        **of_mesh(path),
     }
+
+
+def example(arrays, where):
+    """A cell of the mesh to show what its area is, near the middle of the mesh: {"lon", "lat" (of some nodes), "triangles" (of
+    their numbers), "area_km2", and "cell", the number of its node, or of its triangle if where is NELE}. arrays is mesh_arrays. None
+    if there is none with triangles all around it (oceanval.area_figure draws it)."""
+    try:
+        lon, lat = (np.asarray(arrays[name], dtype="float64").ravel() for name in ("lon", "lat"))
+        nv = np.asarray(arrays["nv"])
+        nv = (nv if nv.shape[0] == 3 else nv.T).astype("int64").T - 1
+    except (KeyError, IndexError, ValueError):
+        return None
+    lon = np.where(lon > 180, lon - 360, lon)
+    away = np.hypot((lon - np.median(lon)) * np.cos(np.radians(np.median(lat))), lat - np.median(lat))
+    for node in np.argsort(away, kind="stable")[:500]:
+        around = np.flatnonzero((nv == node).any(axis=1))
+        beside, times = np.unique(nv[around], return_counts=True)
+        # inside the mesh, each node beside it is in two of its triangles
+        if around.size < 3 or (times[beside != node] != 2).any():
+            continue
+        cell = int(around[0]) if where == NELE else int(node)
+        near = np.flatnonzero(np.isin(nv, beside).any(axis=1))
+        nodes, numbers = np.unique(nv[near], return_inverse=True)
+        triangles = numbers.reshape(-1, 3)
+        x = np.radians(lon[nodes] - lon[node]) * np.cos(np.radians(lat[nodes])) * 6371.0
+        y = np.radians(lat[nodes] - lat[node]) * 6371.0
+        x, y = x[triangles], y[triangles]
+        area = np.abs((x[:, 1] - x[:, 0]) * (y[:, 2] - y[:, 0]) - (x[:, 2] - x[:, 0]) * (y[:, 1] - y[:, 0])) / 2
+        if not (area > 0).all():
+            continue
+        if where == NELE:
+            shown, size = int(np.flatnonzero(near == cell)[0]), float(area[near == cell][0])
+        else:
+            shown, size = int(np.flatnonzero(nodes == cell)[0]), float(area[np.isin(near, around)].sum() / 3)
+        return {
+            "lon": np.round(lon[nodes], 6).tolist(), "lat": np.round(lat[nodes], 6).tolist(), "triangles": triangles.tolist(),
+            "cell": shown, "area_km2": size,
+        }
+    return None
+
+
+def of_mesh(path):
+    """What a mean's record says of the mesh the values in path are on (see oceanval.mean_method): {"mesh", "example"}, or {}.
+    path is a file worked out from what open_fvcom opened, or one on_mesh made."""
+    import netCDF4
+
+    try:
+        with netCDF4.Dataset(path) as handle:
+            made = getattr(handle, "mesh", None)
+            where = made or getattr(handle, LOCATION_ATTRIBUTE, None)
+            source = path if made else getattr(handle, SOURCE_ATTRIBUTE, None)
+        if where not in (NODE, NELE):
+            return {}
+        shown = example(mesh_arrays(source), where) if source and os.path.exists(source) else None
+        return {"mesh": where, **({"example": shown} if shown else {})}
+    except Exception:  # noqa: BLE001 - the mean stands without them
+        return {}
 
 
 def fvcom_extent(ff):

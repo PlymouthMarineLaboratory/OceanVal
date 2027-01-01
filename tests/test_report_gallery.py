@@ -449,3 +449,19 @@ def test_each_analysis_option_is_named_as_the_window_names_it():
         for kind, chunk in chunks.items():
             headings = re.findall(r'md\("## [^"]+"(?:, group="([^"]*)")?\)', data.joinpath(f"{chunk}.pytemplate").read_text())
             assert headings == [titles[kind]], (chunk, headings)
+
+
+def test_a_page_to_be_read_opens_in_report_view(browser, pages):
+    """Whichever view was chosen, which the other pages keep."""
+    path = pages / "two.html"
+    path.write_text(path.read_text().replace("<h1>", '<span class="ov-read-first"></span><h1>'))
+    page = browser.new_page()
+    try:
+        page.goto(f"file://{pages / 'one.html'}")
+        page.locator(".ov-view-switch button").nth(1).click()
+        page.goto(f"file://{path}")
+        assert page.is_hidden("#ov-gallery") and page.locator("main > .jp-Cell img").first.is_visible()
+        page.goto(f"file://{pages / 'one.html'}")
+        assert page.is_visible("#ov-gallery")
+    finally:
+        page.close()

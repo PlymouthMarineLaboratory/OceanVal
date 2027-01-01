@@ -21,6 +21,9 @@ worked out on the globe. A cell has no area, and is not counted, if
 - it is another's copy: the halo of a global grid, and the rows that are folded at the
   north of a tripolar one (copies). The first with a value is counted.
 
+ROMS output has the sizes of its cells, pm and pn. Where OceanVal can read them (roms.keep_sizes) the areas are those, and only
+what shares its place with another cell is worked out here.
+
 A mesh, whose cells have no neighbours to be told from the file, a single row, and a
 grid with no longitudes and latitudes are left as they were (centre_areas gives None).
 
@@ -35,7 +38,7 @@ import warnings
 import numpy as np
 import xarray as xr
 
-from oceanval import extent, mean_method, netcdf_lock
+from oceanval import extent, mean_method, netcdf_lock, roms
 from oceanval.quiet_nc import nc
 
 # CDO's radius of the Earth, in m
@@ -205,8 +208,8 @@ def copies(lon, lat, area):
 class Areas:
     """The areas of a grid's cells, with the copies among them (see copies)."""
 
-    def __init__(self, lon, lat):
-        area = areas(lon, lat)
+    def __init__(self, lon, lat, area=None):
+        area = areas(lon, lat) if area is None else area
         self.cells, self.place = copies(lon, lat, area)
         self.area = area.astype("float32")
 
@@ -252,17 +255,41 @@ def _first_map(data, key, dims):
     return np.isfinite(np.asarray(variable.isel({dim: 0 for dim in variable.dims if dim not in dims}).values, dtype="float64"))
 
 
+def _of_roms(data, key, lon, lat, dims):
+    """(their hash, the Areas of the cells of key at lon and lat) from ROMS's own sizes of them, or None if the file does not
+    say where they are, or they are not of these cells."""
+    path = roms.sizes_named(data)
+    if path is None:
+        return None
+    there = _first_map(data, key, dims)
+    grid = _hash(lon, lat, there, np.frombuffer(path.encode(), dtype="uint8")) + str(os.path.getmtime(path))
+    if grid not in _known:
+        try:
+            area = roms.areas_at(path, lon, lat, there)
+        except Exception:  # noqa: BLE001 - worked out from the middles of the cells instead
+            area = None
+        if area is not None:
+            # as for any other grid, a cell with no place is not counted
+            area[~(np.isfinite(lon) & np.isfinite(lat))] = 0.0
+        _known[grid] = None if area is None else Areas(lon, lat, area)
+    return None if _known[grid] is None else (grid, _known[grid])
+
+
 def _areas_of(data, key):
-    """(the hash of the grid of key in the dataset data, its Areas, its dimensions), or None if they cannot be told."""
+    """(the hash of the grid of key in the dataset data, its Areas, its dimensions, the route of mean_method they are by), or
+    None if they cannot be told."""
     centres = _centres(data, key)
     if centres is None:
         return None
     lon, lat, dims = centres
+    own = _of_roms(data, key, lon, lat, dims)
+    if own is not None:
+        return (*own, dims, mean_method.ROMS)
     grid = _hash(lon, lat)
     if grid not in _known:
         made = Areas(lon, lat)
         _known[grid] = made if (made.area > 0).any() else None
-    return None if _known[grid] is None else (grid, _known[grid], dims)
+    return None if _known[grid] is None else (grid, _known[grid], dims, mean_method.CENTRES)
 
 
 def _written(grid, found, there, dims):
@@ -278,30 +305,76 @@ def _written(grid, found, there, dims):
     return _files[key]
 
 
-def centre_areas(path, key):
-    """A file of the areas of the cells of key's grid in path, a file OceanVal
-    has made of a model's output, for CDO's setgridarea, or None if they cannot
-    be worked out from the centres (see the module)."""
+def worked_out(path, key):
+    """(a file of the areas of the cells of key's grid in path, a file OceanVal has made of a model's output, for CDO's
+    setgridarea, and the route of mean_method they are by: ROMS's own sizes of its cells, or their centres, see the module).
+    (None, None) if they cannot be worked out."""
     with netcdf_lock.LOCK, xr.open_dataset(path, decode_times=False) as data:
         known = _areas_of(data, key)
         if known is None:
-            return None
-        grid, found, dims = known
+            return None, None
+        grid, found, dims, route = known
         there = np.zeros(0, dtype=bool)
         if found.cells.size:
             there = _first_map(data, key, dims).ravel()[found.cells]
-        return _written(grid, found, there, dims)
+        return _written(grid, found, there, dims), route
+
+
+def centre_areas(path, key):
+    """worked_out's file alone."""
+    return worked_out(path, key)[0]
+
+
+def roms_areas(path, key):
+    """worked_out's file if the areas are by ROMS's own sizes of the cells, else None."""
+    with netcdf_lock.LOCK, xr.open_dataset(path, decode_times=False) as data:
+        if roms.sizes_named(data) is None:
+            return None
+    areas, route = worked_out(path, key)
+    return areas if route == mean_method.ROMS else None
 
 
 def left_out(path, key, dropped):
     """Why dropped of the cells of key's first map in path are not counted by centre_areas: {"copies", "no_position"}."""
     with netcdf_lock.LOCK, xr.open_dataset(path, decode_times=False) as data:
-        _, found, dims = _areas_of(data, key)
+        _, found, dims, _ = _areas_of(data, key)
         there = _first_map(data, key, dims).ravel()
     copied = 0
     if found.cells.size:
         copied = int((there[found.cells] & (found.counted(there[found.cells]).ravel()[found.cells] == 0)).sum())
     return {"copies": copied, "no_position": max(dropped - copied, 0)}
+
+
+def example(path, key):
+    """A cell of key's grid in path to show how the areas are worked out from the centres, as near the middle of those with values as
+    there is one with all its neighbours and theirs: {"lon", "lat" (5 rows by 5 columns, it in the middle), "area_km2"}. None if no
+    cell will do, as on a grid of fewer rows, or all of whose cells are far longer than wide (oceanval.area_figure draws it)."""
+    with netcdf_lock.LOCK, xr.open_dataset(path, decode_times=False) as data:
+        centres = _centres(data, key)
+        known = _areas_of(data, key)
+        if centres is None or known is None or known[3] != mean_method.CENTRES:
+            return None
+        lon, lat, dims = centres
+        there = _first_map(data, key, dims)
+    area = known[1].area
+    if min(lon.shape) < 5:
+        return None
+    row, column = (each + 2 for each in np.nonzero(there[2:-2, 2:-2] & (area[2:-2, 2:-2] > 0)))
+    if not row.size:
+        return None
+    order = np.argsort((row - np.median(row)) ** 2 + (column - np.median(column)) ** 2, kind="stable")
+    for j, i in zip(row[order[:2000]], column[order[:2000]]):
+        block = slice(j - 2, j + 3), slice(i - 2, i + 3)
+        if not (np.isfinite(lon[block]) & np.isfinite(lat[block])).all() or np.abs(lat[block]).max() > 85:
+            continue
+        # no seam, and none filled in: all the steps about as long
+        ways = np.concatenate([_steps(_globe(lon[block], lat[block]), axis)[1].ravel() for axis in (0, 1)])
+        if ways.min() > 0 and ways.max() <= JUMP * ways.min():
+            return {
+                "lon": np.round(lon[block], 6).tolist(), "lat": np.round(lat[block], 6).tolist(),
+                "area_km2": float(area[j, i]) / 1e6,
+            }
+    return None
 
 
 def cdo_has_areas(path, key):
