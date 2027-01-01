@@ -133,7 +133,7 @@
     <p>With two or more simulations open, tick <strong>Move the maps together</strong> above them. One column of controls then steers every map: the variable, time, depth, years and colours are the same on all of them, on one colour scale, and so is the place, whichever map you zoom or drag. Hold the pointer over one map and a cross shows the same place on the others, with the value each has there written above the maps. There are three ways to look:</p>
     <ul>
       <li><strong>Side by side</strong>: a map for each simulation.</li>
-      <li><strong>Difference</strong>: the two maps, and one minus the other, with the mean difference and the RMSD of the area on the screen. Zoom in on a sea and the numbers are of that sea. The colours go to the largest difference in that area, or to the one you type in the box above the difference.</li>
+      <li><strong>Difference</strong>: the two maps, and one minus the other. The colours go to the largest difference in the area on the screen, or to the one you type in the box above the difference.</li>
       <li><strong>Swipe</strong>: one map on top of the other, with a bar to drag across to uncover it.</li>
     </ul>
     <p>A line above the maps says how they were made. Side by side and in a swipe, each map is on its simulation&rsquo;s own grid and nothing is regridded. A difference needs one grid: if the two simulations are on different grids, the finer is regridded to the coarser by bilinear interpolation (by the nearest cell if its cells are not in rows and columns), and FVCOM output is put on the other simulation&rsquo;s grid by the nearest node.</p>

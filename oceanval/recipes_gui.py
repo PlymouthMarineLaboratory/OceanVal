@@ -835,6 +835,8 @@ def render_page(template, state):
         .replace(">", "\\u003e")
         .replace("&", "\\u0026")
     )
+    from oceanval import analysis
+
     def picture(name, kind):
         encoded = base64.b64encode(data.joinpath(name).read_bytes()).decode("ascii")
         return f"data:{kind};base64,{encoded}"
@@ -859,6 +861,8 @@ def render_page(template, state):
         )
         # the land of the app's small section maps (scripts/make_land_path.py): letters, numbers and spaces only
         .replace("__OCEANVAL_LAND_PATH__", read("land_path.txt").strip())
+        # the names a variable's files are not given (see oceanval.analysis.variable_key)
+        .replace("/*__OCEANVAL_COORDINATES__*/ []", json.dumps(sorted(analysis.COORDINATES)))
         # last, so nothing inlined above can be mistaken for it
         .replace("__OCEANVAL_STATE__", state)
     )

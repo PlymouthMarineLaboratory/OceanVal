@@ -10,7 +10,9 @@ defaults:
 on:
   # A daily build at 8 PM UK time. GitHub's cron runs in UTC and has no time
   # zone, so two entries cover British Summer Time (19:00 UTC) and GMT (20:00 UTC),
-  # and the "due" job below runs the build only when the UK clock reads 20:00.
+  # and the "due" job below runs the build for the one that is 20:00 on the UK clock.
+  # GitHub can start a scheduled run hours late, so "due" goes by the time of the entry,
+  # not by when the run started.
   schedule:
     - cron: '0 19 * * *'
     - cron: '0 20 * * *'
@@ -18,7 +20,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  # Decides whether a scheduled run is at 8 PM in London; the other entry does nothing
+  # Decides whether a scheduled run is of the entry that is 8 PM in London; the other entry does nothing
   due:
     runs-on: ubuntu-latest
     outputs:
@@ -28,11 +30,19 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" != "schedule" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
-          elif [ "$(TZ=Europe/London date +%H)" = "20" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Not 8 PM in the UK ($(TZ=Europe/London date)), skipping"
-            echo "run=false" >> "$GITHUB_OUTPUT"
+            # when the entry was last due: its hour (UTC) today, or yesterday if that is still to come
+            hour=$(echo "${{ github.event.schedule }}" | awk '{print $2}')
+            due=$(date -u -d "today $hour:00" +%s)
+            if [ "$due" -gt "$(date +%s)" ]; then due=$((due - 86400)); fi
+            at=$(TZ=Europe/London date -d "@$due")
+            if [ "$(TZ=Europe/London date -d "@$due" +%H)" = "20" ]; then
+              echo "Due at 8 PM in the UK ($at)"
+              echo "run=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "Not due at 8 PM in the UK ($at), skipping"
+              echo "run=false" >> "$GITHUB_OUTPUT"
+            fi
           fi
 
   build:
@@ -137,6 +147,8 @@ jobs:
           export PROJ_NETWORK=OFF
           # the seconds since the start before each line of a report build, to see which notebook is slow
           export OCEANVAL_LOG_TIMES=1
+          # a crash as Python closes, after the last test, says where (pytest has its own for the tests)
+          export PYTHONFAULTHANDLER=1
           # every job collects the whole suite and keeps its own share (tests/ci_split.py, run by conftest.py's
           # pytest_collection_modifyitems), as python-app.yml's jobs do
           export OCEANVAL_CI_GROUP=${{ matrix.group }}/$JOBS OCEANVAL_CI_WORKERS=$WORKERS

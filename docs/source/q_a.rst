@@ -12,6 +12,8 @@ Python ``matchup``, ``analyze`` and ``compare_simulations`` stop with an error n
 A segmentation fault on ``cdo sinfo`` indicates that the data could potentially not be CF-compliant.
 Try changing the CDO version: https://anaconda.org/conda-forge/cdo
 
+CDO 2.6.5 is known to crash on files where the first five names of a variable's ``coordinates`` attribute have its longitudes but not its latitudes, or the other way round. ROMS output saved again with xarray can be like this. The message then also gives a command (from NCO, installed with OceanVal) that puts a file right, e.g. ``ncatted -a coordinates,temp,o,c,"lon_rho lat_rho" in.nc out.nc``. Do this for every file, and give OceanVal the folder of the new ones.
+
 OceanVal says CDO cannot read a variable. What can I do?
 --------------------------------------------------------
 
@@ -19,7 +21,7 @@ OceanVal reads model output with CDO, which leaves out variables laid out in way
 
 * **An extra dimension of size 1**, such as a ``record`` or an experiment: ``ncwa -a record in.nc out.nc`` removes it.
 * **Time is not the first dimension**: ``ncpdq -a time,nodes in.nc out.nc`` puts it first.
-* **A coordinate of text**, such as the names of the runs: ``ncks -C -x -v run in.nc out.nc`` leaves it out.
+* **A coordinate of text**, such as the names of the runs: ``ncks -C -x -v run in.nc out.nc`` leaves it out. An extra dimension that has one needs this first.
 
 Do this for every file, and give OceanVal the folder of the new ones. A grid in several pieces (MITgcm's LLC or a cubed sphere) or an unstructured mesh other than FVCOM's has to be regridded to a longitude-latitude grid first.
 

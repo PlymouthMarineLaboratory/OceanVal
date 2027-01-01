@@ -1,14 +1,13 @@
 """The difference between two simulations' maps in the viewer (oceanval.viewer_compare), checked by xarray and numpy."""
 
 import os
-import threading
 
 import numpy as np
 import pytest
 import xarray as xr
 from viewer_simulations import fvcom_file, levels_file
 
-from oceanval import viewer_catalogue, viewer_compare
+from oceanval import viewer_catalogue
 from oceanval.viewer_compare import Differences, Side, conversion
 
 
@@ -76,11 +75,6 @@ def test_one_grid_is_not_regridded(tmp_path, side, differences):
     expected = np.where(np.isnan(found.data), np.nan, x + y - 1)
     assert int(np.isnan(found.data).sum()) == 4
     np.testing.assert_allclose(found.data, expected, atol=1e-4)
-    assert found.statistics() == pytest.approx(dict(zip(("mean", "rmsd"), weighted(found.data))), rel=1e-4)
-    box = (-10, 0, 45, 50)
-    assert found.statistics(box) == pytest.approx(dict(zip(("mean", "rmsd"), weighted(found.data, box))), rel=1e-4)
-    # nothing there
-    assert found.statistics((100, 120, -50, -40)) is None
     # it is kept, and not worked out again
     assert differences.get(one, two) is found
     assert differences.get(two, one) is not found
@@ -126,18 +120,6 @@ def test_cells_along_one_dimension_go_by_the_nearest(tmp_path, side, differences
     assert found.note.startswith("Cells is regridded to Coarse's grid, the coarser of the two, by the nearest cell. ")
 
 
-def test_an_area_across_the_dateline(tmp_path, side, differences):
-    one = side(grid_file(tmp_path / "a", lon=(-180, 180), lat=(-60, 60), step=5, values=lambda x, y: np.abs(x) + y))
-    two = side(grid_file(tmp_path / "b", lon=(-180, 180), lat=(-60, 60), step=5, values=lambda x, y: 0 * x))
-    found = differences.get(one, two)
-    data = found.data.where((np.abs(found.data.lon) > 170) & (found.data.lat > 0) & (found.data.lat < 30))
-    expected = dict(zip(("mean", "rmsd"), weighted(data)))
-    for box in ((170, 190, 0, 30), (-190, -170, 0, 30)):
-        assert found.statistics(box) == pytest.approx(expected, rel=1e-4)
-    # further out than the globe is all of it
-    assert found.statistics((-250, 250, -120, 120)) == pytest.approx(dict(zip(("mean", "rmsd"), weighted(found.data))), rel=1e-4)
-
-
 def test_units_are_converted_to_the_firsts(tmp_path, side, differences):
     one = side(grid_file(tmp_path / "a", values=lambda x, y: 0 * x + 10), label="A")
     two = side(grid_file(tmp_path / "b", values=lambda x, y: 0 * x + 280.15, units="K", name="temp"), names=("temp",), label="B")
@@ -160,6 +142,33 @@ def test_sums_and_missing_values(tmp_path, side, differences):
     assert float(west.min()) == float(west.max()) == 2
 
 
+@pytest.mark.parametrize("levels", [None, 1, 4])
+def test_months_with_no_years(tmp_path, side, differences, levels):
+    """CDO 2.6 knows no time in them: the month is the one asked for all the same, not every one of them, nor none."""
+    from test_viewer_linked_point import dated
+
+    folders = [dated(tmp_path / name, None, months=range(1, 13), offset=offset) for name, offset in (("a", 0), ("b", 2))]
+    expected = []
+    for folder in folders:
+        path = os.path.join(folder, "model.nc")
+        with xr.open_dataset(path, decode_times=False) as ds:
+            ds = ds.load()
+        ds = ds.isel(lev=0, drop=True) if levels is None else ds.isel(lev=slice(levels))
+        os.remove(path)
+        ds.to_netcdf(path)
+        expected.append(ds["thetao"])
+    level = 0 if levels is None else levels - 1
+    for step, other in ((2, 7), (0, 11)):
+        found = differences.get(
+            side(folders[0], names=("thetao",), step=step, level=level), side(folders[1], names=("thetao",), step=other, level=level)
+        )
+        one, two = (data.isel(month=at) for data, at in zip(expected, (step, other)))
+        if levels is not None:
+            one, two = one.isel(lev=level), two.isel(lev=level)
+        assert found.data.shape == one.shape
+        np.testing.assert_allclose(found.data, one - two, atol=1e-5)
+
+
 def test_levels_written_bottom_first(tmp_path, side, differences):
     for name, height in (("up", "up"), ("down", "down")):
         os.makedirs(tmp_path / name)
@@ -169,8 +178,6 @@ def test_levels_written_bottom_first(tmp_path, side, differences):
     up, down = side(str(tmp_path / "up"), names=("temp",), level=4), side(str(tmp_path / "down"), names=("temp",), level=0)
     found = differences.get(up, down)
     assert float(found.data.min()) == float(found.data.max()) == 4
-    # a curvilinear grid without cell bounds is weighted by its cells' areas all the same
-    assert found.statistics() == pytest.approx({"mean": 4, "rmsd": 4})
 
 
 def test_a_grid_without_coordinates_is_refused(tmp_path, side, differences):
@@ -189,7 +196,6 @@ def test_fvcom_on_one_mesh_and_on_a_grid(tmp_path, side, differences):
     found = differences.get(b, a)
     assert found.mesh is not None and found.data.dims == ("node",)
     np.testing.assert_allclose(found.data, 2, atol=1e-5)
-    assert found.statistics() == pytest.approx({"mean": 2, "rmsd": 2}, abs=1e-4)
     # on a grid whose cells are the mesh's nodes: temp is 10 + lon at the surface
     grid = side(grid_file(tmp_path / "grid", step=0.1, lon=(-5.55, -3.45), lat=(49.55, 51.45), values=lambda x, y: x, units="degrees_C"), label="grid")
     found = differences.get(a, grid)
@@ -200,29 +206,3 @@ def test_fvcom_on_one_mesh_and_on_a_grid(tmp_path, side, differences):
     # nothing where there is no mesh: its north-east corner, and all round it
     assert np.isnan(found.data.sel(lon=-4.1, lat=50.9, method="nearest"))
     assert np.isfinite(found.data.sel(lon=-4.8, lat=50.4, method="nearest"))
-
-
-def test_the_numbers_of_a_difference_while_others_are_made(tmp_path, side, differences, monkeypatch):
-    """Steps gone through quickly make more differences than are kept: the file of the one being averaged stays till it is."""
-    folders = grid_file(tmp_path / "a"), grid_file(tmp_path / "b", values=lambda x, y: 2 * x + y + 3)
-    real, going = viewer_compare.Difference.statistics, threading.Event()
-
-    def slowly(self, box=None):
-        going.set()
-        # (which wait for it: it is given long enough for one to be made)
-        others.join(5)
-        return real(self, box)
-
-    another = side(folders[0], step=1), side(folders[1], step=1)
-
-    def make_others():
-        going.wait(30)
-        differences.get(*another)
-
-    monkeypatch.setattr(viewer_compare, "KEPT", 1)
-    monkeypatch.setattr(viewer_compare.Difference, "statistics", slowly)
-    others = threading.Thread(target=make_others)
-    others.start()
-    found = differences.statistics(side(folders[0]), side(folders[1]))
-    others.join()
-    assert found == {"mean": pytest.approx(-3), "rmsd": pytest.approx(3)}

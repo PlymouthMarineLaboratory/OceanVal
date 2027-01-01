@@ -464,10 +464,18 @@ class TestAMonthAFile:
 class TestArguments:
     @pytest.mark.parametrize(
         "name, key",
-        [("Chlorophyll", "chlorophyll"), ("Chlorophyll a", "chlorophyll_a"), ("2m temp!", "v_2m_temp"), ("!!", "")],
+        [("Chlorophyll", "chlorophyll"), ("Chlorophyll a", "chlorophyll_a"), ("2m temp!", "v_2m_temp"), ("!!", ""),
+         ("X", "v_x"), ("Depth", "v_depth"), ("Mixed layer depth", "mixed_layer_depth")],
     )
     def test_names_become_file_names(self, name, key):
         assert analysis.variable_key(name) == key
+
+    def test_the_page_has_the_same_names_to_avoid(self):
+        """The window tells two variables named the same as variable_key does."""
+        from oceanval import recipes_gui
+
+        page = recipes_gui.render_page("oceanval_app.html", "{}")
+        assert f"const COORDINATES = new Set({json.dumps(sorted(analysis.COORDINATES))});" in page
 
     @pytest.mark.parametrize(
         "arguments, message",

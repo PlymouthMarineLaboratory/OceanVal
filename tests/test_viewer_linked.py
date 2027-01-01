@@ -104,9 +104,15 @@ def _over(tab, number, lon, lat):
     return left + (lon - x0) / (x1 - x0) * width, top + (y1 - lat) / (y1 - y0) * height
 
 
-def _stats(tab):
-    tab.wait_for_function("() => document.getElementById('vw-read-stats').textContent.startsWith('In the area')", timeout=30000)
-    return tab.inner_text("#vw-read-stats")
+def _difference(tab, lon=1, lat=51):
+    """The difference at a place, as is said where the pointer is on the map of it (to 3 figures)."""
+    tab.mouse.move(2, 2)
+    tab.wait_for_function("() => !document.getElementById('vw-read-values').textContent", timeout=10000)
+    x, y = _over(tab, 0, lon, lat)
+    tab.mouse.move(x - 3, y)
+    tab.mouse.move(x, y)
+    tab.wait_for_function("() => /difference [+−\\d]/.test(document.getElementById('vw-read-values').textContent)", timeout=30000)
+    return float(re.search(r"difference (−?[\d.]+)", tab.inner_text("#vw-read-values"))[1].replace("−", "-"))
 
 
 def _values(tab, number, lon, lat, wanted):
@@ -191,7 +197,7 @@ def test_one_column_steers_every_map_and_goes_back(page, tmp_path):
     assert tab.is_hidden("#vw-shared-side") and tab.is_hidden("#vw-read")
 
 
-def test_the_difference_and_its_numbers(page, tmp_path):
+def test_the_difference_and_its_values(page, tmp_path):
     tab, app = page
     # the difference is 3 west of Greenwich, and with the wrong name of the variable, which is asked
     one, two = model(tmp_path / "one"), model(tmp_path / "two", name="votemper", offset=-3, step=1.0)
@@ -206,7 +212,8 @@ def test_the_difference_and_its_numbers(page, tmp_path):
     tab.select_option("#vw-link-asks select", "votemper")
     _settled(tab)
     assert sorted(_maps(tab)) == [0, 1, 2]
-    assert _stats(tab) == "In the area shown: mean difference +3.00 °C, RMSD 3.00 °C"
+    # no statistics: how good a simulation is belongs in validate
+    assert "RMSD" not in tab.inner_text("#vw-read") and "mean" not in tab.inner_text("#vw-read")
     assert tab.inner_text("#vw-read-how") == (
         "two is regridded to one's grid, the coarser of the two, by bilinear interpolation. "
         "The difference is then one minus two. The maps of each simulation are on their own grids."
@@ -220,7 +227,7 @@ def test_the_difference_and_its_numbers(page, tmp_path):
     tab.wait_for_timeout(600)
     _settled(tab)
     assert _maps(tab)[0]["clim"] == [-8, 8] and _maps(tab)[1]["clim"] == before
-    # a missing value of the second alone: the numbers and the map follow, and only its own value is set
+    # a missing value of the second alone: the map follows, and only its own value is set
     boxes = tab.locator("#vw-shared-side [data-vw=mv-from]")
     assert boxes.count() == 2
     boxes.nth(1).fill("-22")
@@ -232,7 +239,7 @@ def test_the_difference_and_its_numbers(page, tmp_path):
     _values(tab, 1, -9, 55, "two no value")
 
 
-def test_the_numbers_are_of_the_area_shown(page, tmp_path):
+def test_played_zoomed_in_on_a_difference(page, tmp_path):
     tab, app = page
     one = model(tmp_path / "one")
     # differs by twice the longitude
@@ -246,22 +253,16 @@ def test_the_numbers_are_of_the_area_shown(page, tmp_path):
     _open(tab, app, one, two)
     _choose(tab)
     _link(tab, "difference")
-    whole = _stats(tab)
+    for place in (-9, 5):
+        # (between the centres of the cells, of 2 degrees, the value is that of the one it is in)
+        assert _difference(tab, place, 51) == pytest.approx(2 * place, rel=0.006)
+    whole = _maps(tab)[0]["range"]
     x, y = _over(tab, 0, 8, 50)
     tab.mouse.move(x, y)
-    tab.mouse.wheel(0, -350)
-    tab.wait_for_function("(old) => { const now = document.getElementById('vw-read-stats').textContent; return now.startsWith('In') && now !== old; }", arg=whole, timeout=20000)
+    tab.mouse.wheel(0, -1250)
+    _settled(tab)
     west, east, _, _ = _maps(tab)[0]["range"]
-    cells = np.arange(-19, 10, 2.0)
-    shown = cells[(cells >= west) & (cells <= east)]
-    mean = float(re.search(r"difference \+?([−\d.]+)", _stats(tab)).group(1).replace("−", "-"))
-    assert mean == pytest.approx(2 * shown.mean(), abs=0.02)
-    # closer than a cell there is no mean, and it is said why
-    x, y = _over(tab, 0, 8, 50)
-    tab.mouse.move(x, y)
-    tab.mouse.wheel(0, -900)
-    tab.wait_for_function("() => document.getElementById('vw-read-stats').textContent.startsWith('No cell')", timeout=20000)
-    west, east, _, _ = _maps(tab)[0]["range"]
+    assert east - west < 0.8 * (whole[1] - whole[0])
     # Play moves them together, on one scale of all the times
     tab.click("#vw-shared-side [data-vw=play]")
     tab.wait_for_function("() => document.querySelector('#vw-shared-side [data-vw=step]').value === '2'", timeout=30000)
@@ -344,23 +345,23 @@ def test_three_simulations_and_the_lead_removed(page, tmp_path):
     assert sorted(_maps(tab)) == [1, 2, 3]
     assert tab.is_hidden("#vw-link-pair")
     _link(tab, "difference")
-    assert tab.is_visible("#vw-link-pair") and "+" not in _stats(tab) and "−1.00" in _stats(tab)
+    assert tab.is_visible("#vw-link-pair") and _difference(tab) == -1
     # c less a: choosing what the other is swaps them
     tab.select_option("#vw-link-one", "3")
     _settled(tab)
     tab.select_option("#vw-link-two", "1")
     _settled(tab)
-    assert "+5.00" in _stats(tab) and tab.is_hidden("[data-panel='2']")
+    assert _difference(tab) == 5 and tab.is_hidden("[data-panel='2']")
     tab.select_option("#vw-link-one", "1")
     _settled(tab)
     assert (tab.input_value("#vw-link-one"), tab.input_value("#vw-link-two")) == ("1", "3")
-    assert "−5.00" in _stats(tab)
+    assert _difference(tab) == -5
     # the lead goes: another takes over, with a column to steer by
     tab.click("[data-panel='3'] [data-vw=remove]")
     tab.wait_for_selector("[data-panel='3']", state="detached")
     _settled(tab)
     assert tab.locator("#vw-shared-side [data-vw=search]").is_visible() and tab.locator("[data-vw=search]").count() == 2
-    assert "−1.00" in _stats(tab)
+    assert _difference(tab) == -1
     # and with one left there is nothing to link
     tab.click("[data-panel='2'] [data-vw=remove]")
     tab.wait_for_selector("[data-panel='2']", state="detached")
@@ -624,7 +625,6 @@ def test_other_time_resolutions_have_no_difference(page, tmp_path):
     # the nearest day is shown, but not subtracted
     assert tab.inner_text(part(2, "at")).startswith("1990-01-1")
     assert "monthly is monthly and daily is daily, so there is no difference to map." in tab.inner_text("#vw-diff")
-    assert tab.inner_text("#vw-read-stats") == ""
 
 
 # ---- a click on linked maps plots every simulation ----
@@ -778,10 +778,6 @@ def test_the_only_values_of_simulations_with_long_names(page, tmp_path):
 
 # ---- one with a single year, or months and no years, goes with the others by the month ----
 
-def _stat(tab):
-    return float(re.search(r"mean difference ([+−]?[\d.]+)", _stats(tab))[1].replace("−", "-"))
-
-
 @pytest.mark.parametrize("no_year", [False, True])
 def test_a_single_year_is_matched_by_the_month(page, tmp_path, no_year):
     from test_viewer_linked_point import column, dated
@@ -805,13 +801,13 @@ def test_a_single_year_is_matched_by_the_month(page, tmp_path, no_year):
     named = "March" if no_year else "1995-03-01"
     assert tab.inner_text(part(2, "at")).startswith("2000-03-01") and tab.inner_text(part(1, "at")).startswith(named)
     assert tab.inner_text("#vw-read-notes") == said
-    assert _stat(tab) == pytest.approx(float(theirs[3][0] - ours[2000, 3, 1][0]), abs=0.006)
+    assert _difference(tab) == pytest.approx(float(theirs[3][0] - ours[2000, 3, 1][0]), rel=0.006)
     # a year on, it is still March's, and the slider reaches every month of every year
     for _ in range(13):
         tab.click(side + "[data-vw=next]")
     _settled(tab)
     assert tab.inner_text(part(2, "at")).startswith("2001-04-01") and tab.inner_text(part(1, "at")).startswith("April" if no_year else "1995-04-01")
-    assert _stat(tab) == pytest.approx(float(theirs[4][0] - ours[2001, 4, 1][0]), abs=0.006)
+    assert _difference(tab) == pytest.approx(float(theirs[4][0] - ours[2001, 4, 1][0]), rel=0.006)
     # the plots have it in every year
     _at(tab, 0)
     kinds = tab.locator("#spot-choices .choice").evaluate_all("(all) => all.map((one) => one.dataset.kind)")
@@ -881,7 +877,7 @@ def test_days_and_a_year_of_months(page, tmp_path):
     ours, theirs = column(long), column(one)
     said = "one has one year only (1995), so its months are matched with every year of long. long is daily, so each of its times is beside a whole month of one."
     assert tab.inner_text("#vw-read-notes") == said
-    assert _stat(tab) == pytest.approx(float(ours[2003, 2, 1][0] - theirs[1995, 2, 1][0]), abs=0.006)
+    assert _difference(tab) == pytest.approx(float(ours[2003, 2, 1][0] - theirs[1995, 2, 1][0]), rel=0.006)
     # what is said of the maps' times is of a plot of one time too, and not of one of them all
     _at(tab, 1)
     for kind, whole in (("series", False), ("profile", True)):
@@ -935,7 +931,7 @@ def test_a_single_month_beside_two_and_a_click_on_each_map(page, tmp_path):
         tab.click(f"#vw-link-views [data-view={view}]")
         _settled(tab)
         if view == "difference":
-            assert _stat(tab) == pytest.approx(float(ours[2001, 3, 1][0] - theirs[1995, 3, 1][0]), abs=0.006)
+            assert _difference(tab) == pytest.approx(float(ours[2001, 3, 1][0] - theirs[1995, 3, 1][0]), rel=0.006)
         if view == "swipe":
             assert _maps(tab)[1]["frame"] == pytest.approx(_maps(tab)[2]["frame"], abs=1)
         for number in numbers:
@@ -990,7 +986,7 @@ def test_a_single_year_whose_times_are_still_being_read(page, tmp_path, monkeypa
     tab.wait_for_function("() => document.getElementById('vw-read-notes').innerText.includes('one year only')", timeout=30000)
     _settled(tab)
     assert tab.inner_text("#vw-read-notes") == "one has one year only (1995), so its months are matched with every year of long."
-    assert _stat(tab) == pytest.approx(float(ours[2000, 1, 1][0] - theirs[1995, 1, 1][0]), abs=0.006)
+    assert _difference(tab) == pytest.approx(float(ours[2000, 1, 1][0] - theirs[1995, 1, 1][0]), rel=0.006)
     # played through a year's end, every map is of its own month
     tab.locator("#vw-shared-side [data-vw=step]").fill("10")
     tab.wait_for_timeout(400)

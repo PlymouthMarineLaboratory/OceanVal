@@ -2224,7 +2224,9 @@ def _why_cdo_cannot(variables):
     """Raise a ValueError saying why CDO cannot read the model variables of
     variables (of definitions), none of which was found, if they are in the
     headers of the files just searched (random_files). Files that do not
-    have them, and what CDO reads, are passed over."""
+    have them, and what CDO reads, are passed over. A file CDO crashes on is
+    said first: nothing is found in one, and the check of every file
+    (cdo_check.start) is of those something was found in."""
     if session_info.get("fvcom", False):
         return
     from oceanval.create_recipes import _file_pattern
@@ -2233,6 +2235,8 @@ def _why_cdo_cannot(variables):
     headers = {}
     # one file of each type
     searched = list({_file_pattern(ff): ff for ff in random_files}.values())
+    if searched:
+        cdo_check.require(cdo_check.Check(searched).start())
     for vv in variables:
         for ff in searched:
             if ff not in headers:

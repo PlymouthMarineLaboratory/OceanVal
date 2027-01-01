@@ -488,7 +488,7 @@ In the viewer, search the variables by name, description or units (``*`` and ``?
 With two or more simulations open, tick **Move the maps together** above them to compare them. One column of controls then steers every map: the variable, time, depth, years, colours and place are the same on all of them, on one colour scale: that of the values all the maps show in the area on the screen, unless you fix it. A cross shows the place under the pointer on the other maps, and the value each has there is written above them. There are three views:
 
 * **Side by side**: a map for each simulation.
-* **Difference**: two of the maps, and one minus the other, with the mean difference and RMSD of the area on the screen (weighted by area), which follow the zoom. Its colours go to the largest difference in that area, or to the one typed in the box above it.
+* **Difference**: two of the maps, and one minus the other. Its colours go to the largest difference in the area on the screen, or to the one typed in the box above it.
 * **Swipe**: one map on top of the other, with a bar to drag (or move with the arrow keys) to uncover it.
 
 A line above the maps says how they were made. Side by side and in a swipe, each map is on its simulation's own grid and nothing is regridded. For a difference between two grids, it says which simulation was regridded, to which grid, and by what method.

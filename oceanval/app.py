@@ -2010,6 +2010,7 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
         self._cdo_check = None
         self._cdo_number = 0
         self._cdo_failed = None
+        self._cdo_mend = None
         self.run = None
         self.run_label = None
         self.status = None
@@ -6037,7 +6038,12 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
             check = self._cdo_check
             if number != self._cdo_number or check is None or self.closed.is_set():
                 return
-            self._cdo_failed = check.message()
+        # (reads a header, so not with the lock held)
+        text, mend = check.message(), cdo_check.mending(check.faulty)
+        with self._lock:
+            if number != self._cdo_number or check is not self._cdo_check or self.closed.is_set():
+                return
+            self._cdo_failed, self._cdo_mend = text, mend
             run = self.run if self.status in ("starting", "running") else None
             # the recipes window makes no state requests: it is left (see heartbeat)
             page = self.recipes_page if self.view in ("preparing", "recipes") else None
@@ -6052,7 +6058,7 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
         found. Called with the lock held."""
         check, self._cdo_check = self._cdo_check, None
         self._cdo_key = None
-        self._cdo_failed = None
+        self._cdo_failed = self._cdo_mend = None
         self._cdo_number += 1
         if check is not None:
             check.cancel()
@@ -6071,6 +6077,8 @@ class App(AnalyzeSteps, SimCompareSteps, MonitorSteps, ViewerSteps, MatchupSteps
             "total": check.total,
             "faulty": check.faulty,
             "message": self._cdo_failed,
+            # (what to do, the command that does it), if it is known what CDO crashed on
+            "mend": self._cdo_mend,
             "link": cdo_check.LINK,
         }
 
@@ -6719,7 +6727,6 @@ class _Handler(recipes_gui._Handler):
             "/api/viewer/limits",
             "/api/viewer/linked",
             "/api/viewer/linked/limits",
-            "/api/viewer/linked/stats",
             "/api/viewer/linked/values",
             "/api/viewer/linked/point",
             "/api/viewer/linked/point/plot",
@@ -6809,8 +6816,6 @@ class _Handler(recipes_gui._Handler):
             self._reply_json(200, self.app.viewer_linked(query))
         elif url.path == "/api/viewer/linked/limits":
             self._reply_json(200, self.app.viewer_linked_limits(query))
-        elif url.path == "/api/viewer/linked/stats":
-            self._reply_json(200, self.app.viewer_linked_stats(query))
         elif url.path == "/api/viewer/linked/values":
             self._reply_json(200, self.app.viewer_linked_values(query))
         elif url.path == "/api/viewer/linked/point":

@@ -788,6 +788,8 @@
   .picker__card--narrow { max-width: 540px; }
   /* above any other pop-out, and not closed by the backdrop or Escape */
   .picker--blocking { z-index: 60; }
+  #cdo-failed-mend { margin-bottom: 12px; }
+  #cdo-failed-mend code { overflow-wrap: anywhere; user-select: all; }
   #cdo-failed-list { max-height: 160px; overflow: auto; }
   .how__body { flex: 1; overflow-y: auto; padding: 0 22px 4px; overscroll-behavior: contain; }
   .how__body p { margin: 0 0 12px; color: var(--ink-soft); font-size: 14px; line-height: 1.5; }
@@ -1203,7 +1205,6 @@
   .vw-read p { margin: 0 0 4px; min-height: 1.4em; }
   #mg-values:empty::before { content: "Click the map for plots of that location"; color: var(--muted); }
   .vw-read .identify__spinner { display: inline-block; width: 13px; height: 13px; border-width: 2px; vertical-align: -2px; margin-right: 7px; }
-  #vw-read-stats { font-weight: 600; }
   #vw-read-how { display: flex; align-items: flex-start; gap: 7px; }
   #vw-read-how .icon { flex: none; width: 16px; height: 16px; margin-top: 2px; }
   #vw-read-notes { color: var(--muted); font-size: 13px; }
@@ -2155,7 +2156,6 @@
     </div>
     <div class="vw-read" id="vw-read" hidden>
       <p id="vw-read-how" role="note"></p>
-      <p id="vw-read-stats" role="status" aria-live="polite" hidden></p>
       <p id="vw-read-values"></p>
       <p id="vw-read-notes" hidden></p>
     </div>
@@ -4027,6 +4027,7 @@
     </div>
     <p class="files__notice" id="cdo-failed-notice"></p>
     <p class="picker__info" id="cdo-failed-text"></p>
+    <p class="picker__info" id="cdo-failed-mend" hidden></p>
     <div class="picker__list" id="cdo-failed-list" tabindex="-1" aria-label="Files CDO crashed on"></div>
     <div class="picker__foot">
       <button type="button" class="btn btn--primary" id="cdo-failed-restart">Start again</button>
@@ -6145,7 +6146,6 @@
       // the lines the values and the difference's mean are told in, by id
       this.lines = lines;
       this.valuesBusy = false;
-      this.statsNumber = 0;
     }
 
     boxes() { return []; }
@@ -6197,7 +6197,6 @@
           if (!this.on || !this.boxes().some((box) => box.view && box.view.model === model)) return;
           this.range = { x: [model.x_range.start, model.x_range.end], y: [model.y_range.start, model.y_range.end] };
           for (const box of this.boxes()) if (box.view && box.view.model !== model) this.place(box.view.model);
-          this.askStats(300);
           this.moved();
         });
       };
@@ -6235,23 +6234,6 @@
       $(this.lines.values).textContent = `${got.place}: ${this.named(got.values).map(([name, value]) => `${name} ${written(value)}`).join(", ")}${reply.units_text ? ` (${reply.units_text})` : ""}`;
     }
 
-    // the mean difference and RMSD of the area shown
-    askStats(delay) {
-      // (a matchup has no line for them)
-      if (!this.lines.stats) return;
-      const number = ++this.statsNumber, line = $(this.lines.stats), reply = this.reply;
-      clearTimeout(this.statsTimer);
-      if (!this.wantsStats() || !reply || !reply.hasDifference) { line.textContent = ""; return; }
-      if (!this.waitsForStats()) line.replaceChildren(el("span", { class: "identify__spinner", "aria-hidden": "true" }), "Working out the mean difference");
-      this.statsTimer = setTimeout(async () => {
-        const at = this.range;
-        const got = await askServer(this.paths.stats, { ...this.statsAsked(reply), box: at ? JSON.stringify([Math.min(...at.x), Math.max(...at.x), Math.min(...at.y), Math.max(...at.y)]) : "" });
-        if (number !== this.statsNumber) return;
-        const units = reply.units_text ? ` ${reply.units_text}` : "";
-        line.textContent = !got.ok ? got.error : got.mean === null ? this.nowhere
-          : `In the area shown: mean difference ${signed(got.mean)}${units}, RMSD ${signed(got.rmsd).replace("+", "")}${units}`;
-      }, delay);
-    }
   }
 
   // ---- maps moving together (see oceanval.viewer_linked) ----
@@ -6295,11 +6277,10 @@
   // a depth's units in metres
   const metresIn = (units) => (/^(cm|centim)/i.test(units || "") ? 0.01 : /^(km|kilom)/i.test(units || "") ? 1000 : 1);
   const written = (value) => (value === null || value === undefined ? "no value" : String(+value.toPrecision(3)).replace("-", "−"));
-  const signed = (value) => (value > 0 ? "+" : "") + value.toFixed(Math.abs(value) >= 1000 ? 0 : Math.abs(value) >= 0.1 || value === 0 ? 2 : Math.min(8, 2 - Math.floor(Math.log10(Math.abs(value))))).replace("-", "−");
 
   class LinkedMaps extends MovingMaps {
     constructor() {
-      super({ values: "vw-read-values", stats: "vw-read-stats" });
+      super({ values: "vw-read-values" });
       // the panel whose column is shared (null: the maps are not linked)
       this.lead = null;
       // the panel whose variables are listed in the column, which the user picks: the one that leads, or another (see chose)
@@ -6508,7 +6489,6 @@
         lead.forgetFrames();
       }
       this.reply = null;
-      this.statsNumber += 1;
       this.diff.disposeFigures();
     }
 
@@ -6579,7 +6559,6 @@
       shared.dataset.view = this.on ? this.view : "";
       $("vw-shared-side").hidden = !this.on;
       $("vw-read").hidden = !this.on;
-      $("vw-read-stats").hidden = !this.on || this.view !== "difference";
       $("vw-diff").hidden = !this.on || this.view !== "difference";
       $("vw-swipe").hidden = !this.on || this.view !== "swipe";
       for (const panel of all) panel.$("open-tab").hidden = this.on || Boolean(MIRROR) || !mirrorChannel;
@@ -6960,8 +6939,7 @@
     // nothing is chosen
     clear() {
       this.reply = null;
-      this.statsNumber += 1;
-      $("vw-read-stats").textContent = $("vw-read-values").textContent = $("vw-read-notes").textContent = "";
+      $("vw-read-values").textContent = $("vw-read-notes").textContent = "";
       this.renderHow();
       $("vw-link-asks").hidden = true;
       this.renderListed();
@@ -7029,14 +7007,13 @@
         box.$("plot-empty").hidden = true;
       }));
       if (!this.on) return;
-      this.reply = { ...reply, maps: null, drawn, centres, asked: this.asked(maps), hasDifference: "difference" in drawn, pair, note: reply.difference && reply.difference.note };
+      this.reply = { ...reply, maps: null, drawn, centres, hasDifference: "difference" in drawn, pair, note: reply.difference && reply.difference.note };
       for (const box of this.boxes()) if (box.view) this.follow(box.view.model);
       const notes = [...this.shown().map((panel) => this.byMonth(panel)), ...reply.notes].filter(Boolean);
       this.renderHow();
       $("vw-read-notes").textContent = notes.join(" ");
       $("vw-read-notes").hidden = !notes.length;
       this.placeBar();
-      this.askStats(this.lead.playing ? 400 : 0);
     }
 
     // where the maps are, as ViewerPanel.area
@@ -7091,28 +7068,12 @@
 
     // what the server is asked of the values and the difference, and what each map is called
     get paths() {
-      return { values: "api/viewer/linked/values", stats: "api/viewer/linked/stats" };
-    }
-
-    statsAsked(reply) {
-      return { maps: reply.asked, difference: JSON.stringify(this.pair) };
-    }
-
-    wantsStats() {
-      return this.view === "difference";
-    }
-
-    waitsForStats() {
-      return this.lead.playing;
+      return { values: "api/viewer/linked/values" };
     }
 
     named(values) {
       const names = (key) => (key === "difference" ? "difference" : panels.has(Number(key)) ? this.title(panels.get(Number(key))) : "");
       return [...this.shown().map((panel) => String(panel.number)), "difference"].filter((key) => key in values).map((key) => [names(key), values[key]]);
-    }
-
-    get nowhere() {
-      return "No cell with a value in both simulations has its centre in the area shown.";
     }
 
     // ---- the bar of a swipe ----
@@ -9649,9 +9610,10 @@
 
   // ---- Analyze: the variables to analyse, their files, and what to work out (see oceanval.analysis_app) ----
   // a name as analyze() names files after it (see oceanval.analysis.variable_key)
+  const COORDINATES = new Set(/*__OCEANVAL_COORDINATES__*/ []);
   function variableKey(name) {
     const key = String(name).trim().replace(/[^0-9a-zA-Z]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
-    return key && /^[0-9]/.test(key) ? `v_${key}` : key;
+    return /^[0-9]/.test(key) || COORDINATES.has(key) ? `v_${key}` : key;
   }
 
   // the simulation variables a model variable needs: one, a sum (a+b) or a formula (a+2*b), see oceanval.model_expr
@@ -16915,7 +16877,7 @@
       cdoFailed.signature = null;
       return;
     }
-    const signature = JSON.stringify([failed.faulty, failed.total, failed.status]);
+    const signature = JSON.stringify([failed.faulty, failed.total, failed.status, failed.mend]);
     if (signature !== cdoFailed.signature) {
       cdoFailed.signature = signature;
       const files = failed.faulty.length;
@@ -16923,10 +16885,12 @@
         text: `\`cdo sinfo\` segfaulted on ${files} of ${plural(failed.total, "model file")}` +
           (failed.status === "checking" ? " so far" : "") + ". This indicates that the data could potentially not be CF-compliant.",
       }));
-      $("cdo-failed-text").replaceChildren(
+      $("cdo-failed-text").replaceChildren(el("span", {},
         "OceanVal reads model files with CDO, so it will not work with this data. Try changing the CDO version: ",
         el("a", { href: failed.link, target: "_blank", rel: "noopener noreferrer", text: failed.link }),
-        ".");
+        "."));
+      $("cdo-failed-mend").hidden = !failed.mend;
+      if (failed.mend) $("cdo-failed-mend").replaceChildren(el("span", {}, `${failed.mend[0]}, in each file, with: `, el("code", { text: failed.mend[1] })));
       $("cdo-failed-list").replaceChildren(...failed.faulty.map((path) => el("div", { class: "picker__file leftover" },
         el("span", { class: "leftover__path", text: path }))));
     }

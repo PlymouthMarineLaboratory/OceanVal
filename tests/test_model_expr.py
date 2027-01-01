@@ -508,7 +508,7 @@ class TestTheWindowReadsItTheSame:
         texts += [text for text, *_ in TestWhatIsParsed.test_what_cdo_could_not_work_out_is_refused_saying_why_and_where.pytestmark[0].args[1]]
         texts += ["".join(rng.choice(pieces) for _ in range(rng.randint(1, 9))) for _ in range(1500)]
         script = block + f"\nprocess.stdout.write(JSON.stringify({json.dumps(texts)}.map((text) => expression(text))));"
-        replies = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+        replies = json.loads(subprocess.run(["node", "-"], input=script, encoding="utf-8", capture_output=True, check=True).stdout)
         for text, js in zip(texts, replies):
             if not text.strip():
                 assert js["empty"]
@@ -543,7 +543,7 @@ class TestTheWindowReadsItTheSame:
             f"\nprocess.stdout.write(JSON.stringify({json.dumps(asked)}.map(([text, available]) => "
             "[expression(text, available), available.map((name) => writtenName(name, available))])));"
         )
-        replies = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+        replies = json.loads(subprocess.run(["node", "-"], input=script, encoding="utf-8", capture_output=True, check=True).stdout)
         for (text, available), (js, written) in zip(asked, replies):
             assert written == [me.written(name, available) for name in available], available
             if not text.strip():

@@ -9,13 +9,14 @@ import sys
 import textwrap
 import threading
 import time
+import types
 
 import numpy as np
 import pytest
 import xarray as xr
 
 import oceanval
-from oceanval import processes
+from oceanval import processes, quiet_nc
 from oceanval.quiet_nc import nc
 
 on_a_mac = pytest.mark.skipif(sys.platform != "darwin", reason="only macOS starts processes another way")
@@ -166,16 +167,27 @@ class TestNctoolkit:
     @on_a_mac
     def test_every_module_that_starts_a_process_has_it(self):
         folder = os.path.dirname(nc.__file__)
-        starts = []
+        starts, inside = [], []
         for name in sorted(os.listdir(folder)):
             if name.endswith(".py"):
                 with open(os.path.join(folder, name), encoding="utf-8") as source:
                     text = source.read()
                 # what would start one some other way (os.system does not fork on macOS)
                 assert not re.search(r"^\s*from subprocess|os\.(popen|fork|spawn)\w*\(", text, re.M), name
-                if re.search(r"^\s*import subprocess", text, re.M):
+                if re.search(r"^import subprocess", text, re.M):
                     starts.append(name[:-3])
+                if re.search(r"^\s+import subprocess", text, re.M):
+                    inside.append(name[:-3])
         assert "runners" in starts
+        # (nctoolkit 1.4.2 imports it in a function of mp_adders)
+        for name in inside:
+            module = sys.modules[f"nctoolkit.{name}"]
+            own = [each for each in vars(module).values() if isinstance(each, types.FunctionType)
+                   and each.__module__ in (module.__name__, None) and "subprocess" in each.__code__.co_names]
+            assert own, name
+            for function in own:
+                given = function.__builtins__["__import__"]("subprocess")
+                assert given.Popen is processes.Popen, (name, function.__name__)
         for name in starts:
             given = sys.modules[f"nctoolkit.{name}"].subprocess
             assert given.Popen is processes.Popen and vars(given) is given.run.__globals__, name
@@ -373,3 +385,28 @@ class TestPopen:
         (tmp_path / "text").write_text("x")
         with pytest.raises(PermissionError, match="text"):
             processes.Popen([str(tmp_path / "text")])
+
+
+def test_a_function_that_imports_subprocess_itself_is_given_the_other():
+    """As nctoolkit 1.4.2's mp_adders.probe does, with a function in it that runs the command."""
+    module = types.ModuleType("nctoolkit.made_up")
+    exec(  # noqa: S102
+        "def probe(data, *, variables=None):\n"
+        "    'What it does.'\n"
+        "    import os.path, subprocess\n"
+        "    def run():\n"
+        "        return subprocess\n"
+        "    return run(), os.path.basename(data), variables\n"
+        "def other(data):\n"
+        "    return probe(data, variables=1)\n",
+        vars(module),
+    )
+    before, other = module.probe, module.other
+    given = processes.as_subprocess()
+    quiet_nc._give_functions(module, given)
+    assert module.other is other and module.probe is not before and module.probe.__doc__ == "What it does."
+    assert module.other("a/b.nc") == (given, "b.nc", 1)
+    assert module.probe("a/b.nc") == (given, "b.nc", None)
+    # nothing else has changed
+    import subprocess as real
+    assert real is not given and before("a/b.nc")[0] is real

@@ -179,7 +179,7 @@ class TestAnalyze:
         path = next(os.path.join(folder, name) for folder, _, names in os.walk(tmp_path / "oceanval_analysis")
                     for name in names if name.endswith("_mean_annual.nc"))
         with xr.open_dataset(path) as ds:
-            worked_out = ds["x"].values.squeeze()
+            worked_out = ds["v_x"].values.squeeze()
         expected = annual_mean(thickness_used(where))
         there = np.isfinite(expected)
         assert there.sum() > 60 and np.allclose(worked_out[there], expected[there], rtol=1e-5)
@@ -203,7 +203,7 @@ class TestAnalyze:
         )
         (path,) = (tmp_path / "oceanval_analysis").rglob("*_mean_annual.nc")
         with xr.open_dataset(path) as ds:
-            worked_out = ds["x"].values.squeeze()
+            worked_out = ds["v_x"].values.squeeze()
         expected = annual_mean(thickness_used("both"))
         there = np.isfinite(expected)
         assert np.allclose(worked_out[there], expected[there], rtol=1e-5)

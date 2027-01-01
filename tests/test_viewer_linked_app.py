@@ -60,10 +60,6 @@ def test_one_scale_units_and_longitudes(app, tmp_path):
             drawn=number, centre=maps["2"]["centre"],
         )[1]
         assert clicked["cell"] == {"lat": 8, "lon": 28} and clicked["mark"] == [-75, 25]
-    stats = get_json(app, "/api/viewer/linked/stats", maps=_maps(1, 2), difference="[2, 1]", box="[-80, 0, 0, 60]")[1]
-    assert stats["mean"] == pytest.approx(5, abs=1e-3) and stats["rmsd"] == pytest.approx(5, abs=1e-3)
-    nothing = get_json(app, "/api/viewer/linked/stats", maps=_maps(1, 2), difference="[2, 1]", box="[0, 1, 80, 81]")[1]
-    assert nothing == {"ok": True, "mean": None, "rmsd": None}
     # an animation's scale, over both steps (the second is 1 more) of both
     scale = get_json(app, "/api/viewer/linked/limits", maps=_maps(1, 2, first=0, last=1))[1]
     assert scale["symmetric"] and scale["vmax"] == pytest.approx(23.5, abs=1e-2)
@@ -84,8 +80,8 @@ def test_a_curvilinear_grid_and_the_missing_value(app, tmp_path):
     maps = json.dumps([{"viewer": n, "stream": 0, "vars": ["votemper"], "step": step, "level": 0} for n, step in ((1, 0), (2, 1))])
     reply = _linked(app, maps, difference="[2, 1]", vmin="0", vmax="20")
     assert reply["clim"] == [0, 20] and reply["difference"]["note"] == ""
-    stats = get_json(app, "/api/viewer/linked/stats", maps=maps, difference="[2, 1]")[1]
-    assert stats["mean"] == pytest.approx(1, abs=1e-3)
+    # a day on, it is 1 more everywhere
+    assert reply["difference"]["clim"] == pytest.approx([-1, 1], abs=1e-3)
 
 
 @pytest.mark.parametrize("lon, centre, expected", [

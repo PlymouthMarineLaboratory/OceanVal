@@ -61,7 +61,7 @@ MENDED = {
                              "ncwa -a record in.nc out.nc"),
     "an extra one of text": (("exp", "time", "lat", "lon"), ("exp",),
                              "its dimensions are (exp, time, lat, lon), and CDO needs time to be the first",
-                             "ncwa -a exp in.nc out.nc"),
+                             "ncks -C -x -v exp in.nc no_text.nc && ncwa -a exp no_text.nc out.nc"),
     "time last": (("node", "time"), (), "its dimensions are (node, time), and CDO needs time to be the first",
                   "ncpdq -a time,node in.nc out.nc"),
     "depth before time": (("depth", "time", "lat", "lon"), (),

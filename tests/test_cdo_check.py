@@ -2,8 +2,10 @@
 means OceanVal cannot work with the data."""
 
 import os
+import subprocess
 import time
 
+import netCDF4
 import pytest
 from test_app import leftover_dir  # noqa: F401 (autouse)
 
@@ -121,6 +123,40 @@ class TestMessage:
         assert "9 of 20" in text and "bad0.nc" in text and "bad8.nc" not in text and "and 4 more" in text
 
 
+class TestMending:
+    """The coordinates attribute CDO 2.6.5 crashes on, as xarray writes it for ROMS output."""
+
+    def made(self, tmp_path, named):
+        from tests.test_roms_levels import write
+
+        path = write(str(tmp_path / "sim" / "run_his.nc"))
+        with netCDF4.Dataset(path, "a") as data:
+            data["temp"].coordinates = named
+        return path
+
+    def test_the_command_puts_it_right(self, tmp_path):
+        path = self.made(tmp_path, "Cs_r lon_rho hc h Vtransform lat_rho")
+        what, command = cdo_check.mending([path])
+        assert command == 'ncatted -a coordinates,temp,o,c,"lon_rho lat_rho" in.nc out.nc'
+        text = cdo_check.message([path], 1, cdo_check.mending([path]))
+        assert "https://anaconda.org/conda-forge/cdo\nOr name only the longitudes" in text and text.endswith(f"with: {command}")
+        os.rename(path, tmp_path / "in.nc")
+        subprocess.run(command, shell=True, check=True, cwd=tmp_path, capture_output=True)
+        mended = str(tmp_path / "out.nc")
+        assert cdo_check.mending([mended]) is None
+        # whatever the version of CDO
+        assert subprocess.run(["cdo", "sinfo", mended], capture_output=True).returncode == 0
+
+    @pytest.mark.parametrize("named", [
+        "lon_rho lat_rho", "lon_rho lat_rho hc h Vtransform Cs_r", "Cs_r hc h Vtransform s_rho lon_rho lat_rho", "lon_rho",
+    ])
+    def test_other_files_have_none(self, tmp_path, named):
+        assert cdo_check.mending([self.made(tmp_path, named)]) is None
+
+    def test_what_cannot_be_read_has_none(self, tmp_path):
+        assert cdo_check.mending(files(tmp_path, "bad.nc") + [str(tmp_path / "gone.nc")]) is None
+
+
 class TestInThePackage:
     def test_start_is_nothing_when_the_window_started_the_run(self, tmp_path, fake_cdo):
         paths = files(tmp_path, "bad.nc")
@@ -223,6 +259,15 @@ def test_the_page_shows_a_pop_out_with_no_way_on(browser, tmp_path, fake_cdo):
         assert "CF-compliant" in text and "Try changing the CDO version" in text
         assert page.get_attribute("#cdo-failed a", "href") == "https://anaconda.org/conda-forge/cdo"
         assert page.evaluate("document.querySelector('main').inert")
+        # the command that puts the file right, if it is known what CDO crashed on
+        assert page.is_hidden("#cdo-failed-mend")
+        with app._lock:
+            app._cdo_mend = ("Name only the places", 'ncatted -a coordinates,temp,o,c,"lon lat" in.nc out.nc')
+            app._notify()
+        page.wait_for_selector("#cdo-failed-mend", state="visible", timeout=10000)
+        assert page.inner_text("#cdo-failed-mend") == (
+            'Name only the places, in each file, with: ncatted -a coordinates,temp,o,c,"lon lat" in.nc out.nc'
+        )
         # nothing closes it but starting again
         page.keyboard.press("Escape")
         assert page.is_visible("#cdo-failed")

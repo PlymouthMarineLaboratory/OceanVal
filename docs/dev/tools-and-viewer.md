@@ -218,8 +218,8 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
     their month, day or year (`TIME_PARTS`), never by `stepAt`, which pairs the wrong month where two models stamp months on different days. A time a run lacks is said,
     not replaced. Depths are matched by the nearest, in metres (CESM's are in centimetres), never interpolated.
     Numbered levels (`level_labels`) go by their number from the surface, and only with numbered ones: beside depths, only the surface has a match.
-  - **The difference** is on the coarser grid (`viewer_compare.spacing`), by nctoolkit, with `finite_missing` before regridding and before the means; `Differences` keeps the
-    last few as files, so a zoom asks only for `statistics` (`sellonlatbox`, then `robust_spatial_mean`). One is worked out at a time (`_working`).
+  - **The difference** is on the coarser grid (`viewer_compare.spacing`), by nctoolkit, with `finite_missing` before regridding; `Differences` keeps the
+    last few. One is worked out at a time (`_working`). A map CDO cannot select (`_by_cdo`: CDO 2.6 takes months with no years for no time, 2027-01-01) is the viewer's own slice (`Catalogue.field`), as it is for layouts CDO does not know. **No statistics of it are shown** (mean difference, RMSD: the user's choice, 2027-01-01): they belong in validate, and cost time at every zoom.
   - **How the maps were made** is always said, in `#vw-read-how` above them (`renderHow`, 2026-12-30, the user's choice): on their own grids, or for a difference `Difference.note` ("" on one grid,
     which the page words; the matchup viewer shows none). It is empty until the difference of the pair picked is there. `#vw-read-notes` has only units and times.
   - **Longitudes**: `viewer_plots.moved_to` puts a map about the lead's middle longitude, and its cells become `viewer_cells.MovedCells`, so a click still finds
@@ -262,7 +262,7 @@ Mixin `MatchupSteps` of `App`.
 - **Units**: the values of a matchup are already in one unit, but the `units` attributes of its two variables can differ. Both are given the definitions' unit after the scan, so that
   nothing is ever converted. A climatology's years are placeholders, so its times are named by month (`time_words`).
 - **Maps**: all three (model, observations, difference) are always shown (the user's choice, 2026-12-27: no side by side option). They are drawn by `LinkedSteps._linked_maps` and `_linked_difference`, which `viewer_linked` calls too. In the page, `MovingMaps` is the base of `LinkedMaps` (simulations) and `MatchupMaps`,
-  and has the linked zoom, the cross (simulations only: `crossed` is false for a matchup, the user's choice, 2026-12-27), the values and the statistics (simulations only too); `MatchupMap` is a map's box. Its boxes are put on the page when it is first opened, as the viewer's are found by the same `data-vw`.
+  and has the linked zoom, the cross (simulations only: `crossed` is false for a matchup, the user's choice, 2026-12-27), and the values; `MatchupMap` is a map's box. Its boxes are put on the page when it is first opened, as the viewer's are found by the same `data-vw`.
   A logarithmic scale keeps a lower limit above 0 as given (`viewer_plots.draw_map`), so that both maps have the same.
 - **One scale for all times** (`GriddedMatchup.scale`) is of every time, or of `SCALE_TIMES` evenly spaced ones when there are more.
 - **A click** is `viewer_point.Points`/`CellData` for each of the two, drawn on one figure by `viewer_point_together.draw` in the report's colours (`plotnine_figures.LINES`). The pop-out is the viewer's (`#spot-dialog`),

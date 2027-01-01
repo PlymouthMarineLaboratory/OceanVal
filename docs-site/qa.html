@@ -102,6 +102,7 @@
       <div class="faq-answer"><div>
         <p>Once your simulation's files are found, OceanVal runs <code>cdo sinfo</code> on every one of them in the background. It should never crash. If it does, OceanVal will not work with that data, as every step reads the model files with CDO: in the app a pop-out blocks the window until you start again, and in Python <code>matchup</code>, <code>analyze</code> and <code>compare_simulations</code> stop with an error naming the files.</p>
         <p>A segmentation fault on <code>cdo sinfo</code> indicates that the data could potentially not be CF-compliant. Try changing the CDO version: <a href="https://anaconda.org/conda-forge/cdo">https://anaconda.org/conda-forge/cdo</a>.</p>
+        <p>CDO 2.6.5 is known to crash on files where the first five names of a variable&rsquo;s <code>coordinates</code> attribute have its longitudes but not its latitudes, or the other way round. ROMS output saved again with xarray can be like this. The message then also gives a command (from NCO, installed with OceanVal) that puts a file right, e.g. <code>ncatted -a coordinates,temp,o,c,"lon_rho lat_rho" in.nc out.nc</code>. Do this for every file, and give OceanVal the folder of the new ones.</p>
       </div></div>
     </div>
 
@@ -112,7 +113,7 @@
         <ul>
           <li><strong>An extra dimension of size 1</strong>, such as a <code>record</code> or an experiment: <code>ncwa -a record in.nc out.nc</code> removes it.</li>
           <li><strong>Time is not the first dimension</strong>: <code>ncpdq -a time,nodes in.nc out.nc</code> puts it first.</li>
-          <li><strong>A coordinate of text</strong>, such as the names of the runs: <code>ncks -C -x -v run in.nc out.nc</code> leaves it out.</li>
+          <li><strong>A coordinate of text</strong>, such as the names of the runs: <code>ncks -C -x -v run in.nc out.nc</code> leaves it out. An extra dimension that has one needs this first.</li>
         </ul>
         <p>Do this for every file, and give OceanVal the folder of the new ones. A grid in several pieces (MITgcm&rsquo;s LLC or a cubed sphere) or an unstructured mesh other than FVCOM&rsquo;s has to be regridded to a longitude-latitude grid first.</p>
       </div></div>

@@ -5,6 +5,7 @@ model's own values, so what is matched has to be what is observed. The bottom le
 import glob
 import importlib
 import os
+import subprocess
 
 import netCDF4
 import numpy as np
@@ -13,7 +14,7 @@ import pytest
 import xarray as xr
 
 import oceanval
-from oceanval import matchall, nemo, roms
+from oceanval import cdo_check, matchall, nemo, roms
 
 NX, NY, NZ = 14, 12, 8
 HC = 20.0
@@ -420,9 +421,22 @@ class TestWhereAndWhen:
             found = extent.lonlat(data)
         assert np.allclose(found[0], lon) and np.allclose(found[1], lat)
         observe()
-        oceanval.reset()
-        oceanval.add_point_comparison(name="temperature", source="mine", model_variable="temp", obs_path="obs", vertical=False)
-        match()
+
+        def matched():
+            oceanval.reset()
+            oceanval.add_point_comparison(
+                name="temperature", source="mine", model_variable="temp", obs_path="obs", vertical=False
+            )
+            match()
+
+        if cdo_check.crashed(subprocess.run(["cdo", "sinfo", path], capture_output=True).returncode):
+            # CDO 2.6.5 on the first: matchup says so, and how to put the file right
+            with pytest.raises(ValueError, match="segfaulted on 1 of 1 model file .*\n.*ncatted -a coordinates,temp"):
+                matched()
+            mended = cdo_check.mending([path])[1].replace("in.nc", path).replace("out.nc", "mended.nc")
+            subprocess.run(mended, shell=True, check=True, capture_output=True)
+            os.replace("mended.nc", path)
+        matched()
         assert glob.glob("oceanval_matchups/point/**/temperature/**/*.csv", recursive=True)
 
     @pytest.mark.parametrize("units", [None, "second"])

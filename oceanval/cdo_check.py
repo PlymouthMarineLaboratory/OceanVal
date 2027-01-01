@@ -58,9 +58,9 @@ def crashed(returncode, stderr=""):
     ).lower()
 
 
-def message(faulty, total):
+def message(faulty, total, mend=None):
     """What to tell the user when `cdo sinfo` segfaulted on the files faulty,
-    of total checked."""
+    of total checked. mend: what mending(faulty) says, if anything."""
     shown = [os.path.basename(path) if len(faulty) > 1 else path for path in faulty[:LISTED]]
     more = len(faulty) - len(shown)
     names = ", ".join(shown) + (f" and {more} more" if more > 0 else "")
@@ -70,7 +70,41 @@ def message(faulty, total):
         "OceanVal will not work with these files, as it reads them with CDO. "
         "This indicates that the data could potentially not be CF-compliant. "
         f"Try changing the CDO version: {LINK}"
+        + (f"\nOr {mend[0][0].lower()}{mend[0][1:]}, in each file, with: {mend[1]}" if mend else "")
     )
+
+
+# how many names of a coordinates attribute CDO reads
+COORDINATES_READ = 5
+
+
+def mending(faulty):
+    """(what to do, the command that does it) if a file in faulty is one CDO 2.6.5 is known to crash on, else None. CDO reads
+    the first COORDINATES_READ names of a variable's coordinates attribute, and crashes if they have its longitudes and not
+    its latitudes, or the other way round, when those are named after them: xarray names every coordinate of a file, so
+    ROMS output saved with it can be like this. Reads headers: not to be called with the window's lock held."""
+    import netCDF4
+
+    for path in faulty[:LISTED]:
+        try:
+            with netcdf_lock.LOCK, netCDF4.Dataset(path) as data:
+                wrong = {}
+                for name, variable in data.variables.items():
+                    named = str(getattr(variable, "coordinates", "")).split()
+                    places = {}
+                    for key in named:
+                        units = str(getattr(data.variables.get(key), "units", "")).lower()
+                        for side in ("east", "north"):
+                            if units.startswith("degree") and units.endswith(side):
+                                places.setdefault(side, key)
+                    if len(places) == 2 and sum(key in named[:COORDINATES_READ] for key in places.values()) == 1:
+                        wrong[name] = f"{places['east']} {places['north']}"
+        except Exception:  # noqa: BLE001 - there is nothing to add to what is said
+            continue
+        if wrong:
+            edits = " ".join(f'-a coordinates,{name},o,c,"{places}"' for name, places in wrong.items())
+            return "Name only the longitudes and latitudes in the coordinates attribute", f"ncatted {edits} in.nc out.nc"
+    return None
 
 
 class Check:
@@ -116,7 +150,7 @@ class Check:
     def message(self):
         """What to tell the user, or None if no file has segfaulted."""
         faulty = self.faulty
-        return message(faulty, self.total) if faulty else None
+        return message(faulty, self.total, mending(faulty)) if faulty else None
 
     def wait(self, timeout=None):
         """Wait for every file to be looked at. Returns whether they have been."""
@@ -340,10 +374,15 @@ def _why(path, name, stderr, failed):
     left = [dim for dim in dims if dim not in spare]
     if spare and len(left) <= MOST_DIMENSIONS and _time_is_first(left, variables):
         one = len(spare) == 1
+        remove = f"ncwa -a {','.join(spare)} in.nc out.nc"
+        # its coordinate is left out first if it is of text, which ncwa can crash on
+        names = [dim for dim in spare if dim in text]
+        if names:
+            remove = f"ncks -C -x -v {','.join(names)} in.nc no_text.nc && ncwa -a {','.join(spare)} no_text.nc out.nc"
         return (
             f"{wrong}. {spare[0] if one else ' and '.join(spare)} {'has' if one else 'have'} a size of 1, so can be removed "
             "from each file",
-            f"ncwa -a {','.join(spare)} in.nc out.nc",
+            remove,
         )
     if len(dims) <= MOST_DIMENSIONS and not text:
         order = sorted(dims, key=lambda dim: not _is_time(dim, variables))

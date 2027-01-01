@@ -28,6 +28,8 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   other functions use it, with `subprocess`'s own constants and exceptions. The installed nctoolkit and the global `subprocess` are not
   changed, and off macOS nothing is. So import nctoolkit through `quiet_nc`; a figure's script or a notebook that imports it itself still
   forks. A module nctoolkit only imports later would be missed: `TestNctoolkit` checks every file of its that imports `subprocess`.
+  A function that imports `subprocess` itself (1.4.2's `mp_adders.probe`, which `match_points` calls) is made again with an import
+  that gives it the same copy (`_give_functions`, 2027-01-01).
 - Still forking in the window's process: `recipes_gui._open_in_vscode`, and what nctoolkit starts as it is imported (its Manager
   servers, `cdo --operators`), but only as the window opens, before PROJ is used.
   nctoolkit's pools fork as well, but only with more than one core, which the window's process never sets. Its `os.system` calls (`split`,
@@ -51,6 +53,11 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   window (whose heartbeat answers `blocked`, so `gui.js` goes to the main page), and `start_run` refuses while `_cdo_failed` is set.
   `state()["cdo_check"]` shows the pop-out `#cdo-failed` (`renderCdoFailed`): modal, above every other pop-out, **no Escape, backdrop or
   Back; Start again (`/api/restart_all`) is the only way on** (`reset` and `quit` drop the check).
+- **A crash whose cause is known** (`cdo_check.mending`, 2027-01-01): CDO 2.6.5's `sinfo` crashes when the first five names of a `coordinates`
+  attribute have the longitudes and not the latitudes, or the other way round (2.4.1 and 2.5.0 do not; its other operators do not). The message and
+  the pop-out (`#cdo-failed-mend`) then give the `ncatted` command that puts a file right.
+- **CI has the newest CDO** (2.6.5), and a variable named as a dimension of its file stops it opening the file ("HDF error"): `analysis.variable_key`
+  puts `v_` before such names (`analysis.COORDINATES`, given to the page). Test a change to what CDO reads with the newest version too.
 - **A variable CDO cannot read** (`cdo_check.unreadable(path, names)`, 2026-12-31): the header has it, and the viewer draws it, but CDO skips it
   (time not first, over 4 dimensions, some meshes) or cannot open the file (a coordinate of text). It asks `cdo -s showname` (the header only, kept
   per file) and returns a sentence with the reason, from the dimensions, and an NCO command where one puts it right; every command is run in

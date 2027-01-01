@@ -1206,8 +1206,11 @@ class Points:
                 job.cancel()
                 del self._jobs[page]
                 job = None
+        # (whether the depths are all known is asked before the state is made: the last of them can come in between, and a
+        # state made without it is not all there will be)
+        found = data.depths_found(want)
         state = data.state(want)
-        if state.complete() and data.depths_found(want) and not data.gaps(state):
+        if state.complete() and found and not data.gaps(state):
             return state, True, None
         with self._lock:
             if job is None:
@@ -1215,8 +1218,9 @@ class Points:
             job.asked = time.monotonic()
         with data.changed:
             over = data.changed.wait_for(lambda: job.over, NEWS if wait else 0)
+        found = data.depths_found(want)
         state = data.state(want)
-        return state, over or (state.complete() and data.depths_found(want) and not data.gaps(state)), job.error
+        return state, over or (state.complete() and found and not data.gaps(state)), job.error
 
     def close(self, page=None):
         """Stop the reading of the plot a page shows (None: every page's, and let go of everything)."""

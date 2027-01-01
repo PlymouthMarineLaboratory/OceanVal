@@ -3,6 +3,7 @@ the thickness of those above it and its own, wherever that is. The depths expect
 the files, as a user would."""
 
 import os
+import threading
 
 import numpy as np
 import pytest
@@ -121,6 +122,33 @@ class TestTheThicknessIsInTheSameFile:
             plots.state("series")
             assert set(plots.data._values) == set(range(6))
             depths, _ = plots.depths("meanprofile")
+            np.testing.assert_allclose(depths, expected.mean(axis=0), rtol=1e-5)
+
+    def test_a_plot_made_before_the_last_thickness_came_is_not_the_last(self, same_file, monkeypatch):
+        """The thickness of a day can come after the plot is worked out, and before it is said to be all there."""
+        expected = middles(thickness_of(same_file))
+        for path in same_file.iterdir():
+            with xr.open_dataset(path, decode_times=False) as ds:
+                ds = ds.load()
+            ds.to_netcdf(path, encoding={"temp": {"zlib": True, "chunksizes": (3, *CELLS)}})
+        with Plots(same_file) as plots:
+            plots.state("series")
+            want = viewer_point.Want("meanprofile", plots.data.shown(0), 0)
+
+            def state(asked, real=plots.data.state):
+                made = real(asked)
+                job = plots.points._jobs.get("page")
+                if job is not None and threading.current_thread() is not job.thread and job.covers(plots.data, asked):
+                    job.thread.join(30)
+                return made
+
+            monkeypatch.setattr(plots.data, "state", state)
+            for _ in range(20):
+                made, complete, _ = plots.points.follow("page", plots.data, want, wait=False)
+                if complete:
+                    break
+            assert complete
+            depths = np.array((made.about or plots.data.about)["level_values"])[made.levels]
             np.testing.assert_allclose(depths, expected.mean(axis=0), rtol=1e-5)
 
     def test_nothing_of_it_is_read_on_the_click(self, same_file):

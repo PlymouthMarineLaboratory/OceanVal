@@ -1,6 +1,5 @@
-"""The difference between two simulations' maps in the viewer, and its mean and
-RMSD over the area on the screen (see oceanval.viewer_linked, which gives them
-to the page).
+"""The difference between two simulations' maps in the viewer (see
+oceanval.viewer_linked, which gives it to the page).
 
 A Side is one map of one simulation: a time step and level of a variable, or of
 the sum of several, of what has been read of its files (a
@@ -11,8 +10,9 @@ simulations does unless told otherwise. Two simulations on one grid are not
 regridded. FVCOM output, whose nodes are on no grid, is put on the other's by the
 nearest node, and two runs on one mesh are subtracted node by node.
 
-Differences keeps the last few, so that zooming in on a difference, which asks
-for its statistics again, does not work it out again.
+Differences keeps the last few, so that a difference drawn again (other colours,
+a step gone back to) is not worked out again. No statistics are worked out of
+it: how good a simulation is belongs in validate (the user's choice, 2027-01-01).
 """
 
 import os
@@ -25,14 +25,12 @@ from typing import NamedTuple
 import numpy as np
 import xarray as xr
 
-from oceanval import analysis_series, extent, grid_align, netcdf_lock, sim_unify, surface, unit_conversion, viewer_catalogue
+from oceanval import extent, grid_align, netcdf_lock, sim_unify, surface, unit_conversion, viewer_catalogue
 from oceanval.quiet_nc import nc
 
 NAME = "difference"
 # how many differences are kept
 KEPT = 6
-# how many cells a mesh's difference is given along its longer side, to weight its mean by area
-MESH_SIDE = 300
 
 
 class Side(NamedTuple):
@@ -113,14 +111,30 @@ def _selectable(about):
     return not others and len(about["time_dims"]) <= 1
 
 
+def _by_cdo(side, name):
+    """The nctoolkit dataset of the slice as CDO selects it, called NAME, or None if it cannot: CDO 2.6 knows a dimension of
+    months with no years for no time, so it leaves out a variable that has levels too, and of one without them it gives every
+    month (the last thing field_for_cdo tries), not the one shown."""
+    path, at = side.file()
+    try:
+        ds = grid_align.field_for_cdo(path, name, side.level, side.missing, at)
+    except extent.NoPlaces:
+        raise
+    except ValueError:
+        return None
+    ds.rename({name: NAME})
+    ds.run()
+    with netcdf_lock.LOCK:
+        sizes = sim_unify.field_variable(ds.to_xarray(), NAME).sizes
+    horizontal = len(side.catalogue.about(side.stream, name)["horizontal"])
+    return ds if all(size == 1 for size in list(sizes.values())[:-horizontal]) else None
+
+
 def _one_variable(side, name):
     """The nctoolkit dataset of one of a side's variables, called NAME."""
     about = side.catalogue.about(side.stream, name)
-    path, at = side.file()
-    if _selectable(about):
-        ds = grid_align.field_for_cdo(path, name, side.level, side.missing, at)
-        ds.rename({name: NAME})
-    else:
+    ds = _by_cdo(side, name) if _selectable(about) else None
+    if ds is None:
         data, _ = side.catalogue.field(side.stream, [name], side.step, side.level, side.missing)
         data.attrs = {}
         if len(about["horizontal"]) > 2:
@@ -268,21 +282,16 @@ def _subtract(one, two, convert):
     out.run()
     fields[1].run()
     out.subtract(fields[1])
-    # what follows needs a finite missing value too: a spatial mean is nan without one
-    surface.finite_missing(out)
-    out.run()
     return _Difference(out, mesh, note)
 
 
 class Difference:
     """One simulation's map less another's: data, its slice (a loaded DataArray), with the about and mesh that draw it
-    (see viewer_plots.draw_map), and note, how it was worked out in words. The file it was written to is path."""
+    (see viewer_plots.draw_map), and note, how it was worked out in words. The file it was written to, path, is not needed once it is made."""
 
     def __init__(self, path, about, mesh, note):
-        self.path = path
         self.mesh = mesh
         self.note = note
-        self._gridded = None
         with netcdf_lock.LOCK, xr.open_dataset(path, decode_times=False) as ds:
             data = sim_unify.field_variable(ds, NAME).load()
             for key in ("lon", "lat"):
@@ -297,61 +306,13 @@ class Difference:
             data = xr.DataArray(np.asarray(data.values).reshape(-1), dims=about["horizontal"], name=NAME)
         self.data, self.about = data, about
 
-    def _on_a_grid(self):
-        """The file, or for a mesh, whose nodes have no areas, one of the difference on a longitude-latitude grid over
-        it."""
-        if self.mesh is None:
-            return self.path
-        if self._gridded is None:
-            lon, lat = [float(self.mesh.x.min()), float(self.mesh.x.max())], [float(self.mesh.y.min()), float(self.mesh.y.max())]
-            step = max(lon[1] - lon[0], lat[1] - lat[0]) / MESH_SIDE
-            ds = grid_align.fvcom_field(self.mesh, self.data)
-            with netcdf_lock.LOCK:
-                ds = grid_align._fvcom_on_a_grid(
-                    ds, self.mesh, lambda one: one.to_latlon(lon=lon, lat=lat, res=[step, step], method=grid_align.FVCOM_METHOD)
-                )
-            ds.rename({grid_align.NAME: NAME})
-            surface.finite_missing(ds)
-            path = self.path + ".grid.nc"
-            ds.to_nc(path, zip=False, overwrite=True)
-            self._gridded = path
-        return self._gridded
-
-    def statistics(self, box=None):
-        """{"mean", "rmsd"} of the difference, weighted by the cells' areas, in box (west, east, south, north; None:
-        everywhere), or None if there is no value there. West can be more than east less 360, or either past 180."""
-        with _working, warnings.catch_warnings(record=True):
-            path = self._on_a_grid()
-            ds = nc.open_data(path, checks=False)
-            if box is not None:
-                west, east, south, north = (float(value) for value in box)
-                if east - west >= 360:
-                    west, east = -180, 180
-                south, north = max(south, -90), min(north, 90)
-                ds.cdo_command(f"sellonlatbox,{west},{east},{south},{north}")
-            try:
-                ds.run()
-                with netcdf_lock.LOCK:
-                    values = np.asarray(sim_unify.field_variable(ds.to_xarray(), NAME).values, dtype="float64")
-            except Exception:  # noqa: BLE001 - CDO finds no cell in the box
-                return None
-            if not np.isfinite(values).any():
-                return None
-            squared = ds.copy()
-            squared.cdo_command("sqr")
-            squared.run()
-            mean, square = (
-                float(np.ravel(analysis_series.robust_spatial_mean(one, NAME, 1)[0])[0]) for one in (ds, squared)
-            )
-        return {"mean": mean, "rmsd": float(np.sqrt(square))}
-
 
 # nctoolkit's work here is done one piece at a time: each starts CDO, and its session's files are shared
 _working = threading.RLock()
 
 
 class Differences:
-    """The differences worked out last, each in a file of a folder of its own, which close() removes."""
+    """The differences worked out last, each by a file in a folder that close() removes."""
 
     def __init__(self):
         self._lock = threading.Lock()
@@ -387,19 +348,12 @@ class Differences:
             except Exception as error:  # noqa: BLE001 - CDO's, said to the user
                 raise ValueError(f"The difference could not be worked out: {error}") from None
             made = Difference(path, one.about if found.mesh is not None else None, found.mesh, found.note)
+            os.remove(path)
             with self._lock:
                 self._kept[key] = made
                 while len(self._kept) > KEPT:
-                    _, old = self._kept.popitem(last=False)
-                    for gone in (old.path, old._gridded):
-                        if gone is not None and os.path.exists(gone):
-                            os.remove(gone)
+                    self._kept.popitem(last=False)
         return made
-
-    def statistics(self, one, two, box=None):
-        """Difference.statistics of the Difference one - two, whose file is not removed for later ones meanwhile."""
-        with _working:
-            return self.get(one, two).statistics(box)
 
     def close(self):
         with _working, self._lock:

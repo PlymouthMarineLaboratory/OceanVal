@@ -214,16 +214,6 @@ class LinkedSteps:
         return limits_reply(ends, query.get("log") == "1", box)
 
     @_said
-    def viewer_linked_stats(self, query):
-        """The mean and RMSD of a difference in the area shown ("box": JSON of west, east, south, north):
-        {"ok", "mean", "rmsd"}, both None where there is no value."""
-        pair = self._linked_pair(self._linked_sides(query), query)
-        if pair is None:
-            raise ValueError("There is no difference to work them out of.")
-        found = self._differences.statistics(*pair, json.loads(query.get("box") or "null"))
-        return {"ok": True, **(found or {"mean": None, "rmsd": None})}
-
-    @_said
     def viewer_linked_values(self, query):
         """What the maps have at x and y of them: {"ok", "place" (in words), "values" ({panel number, or "difference":
         value or None})}. "drawn" is JSON of {panel number, or "difference": the number of its map}."""

@@ -89,14 +89,27 @@ KINDS = ("climatology", "phenology", "long_term", "seasonal", "map_changes", "tr
 # ---- the arguments ----
 
 
+# what dimensions and coordinates are called, in lower case: a netCDF variable of the same name is taken for the coordinate,
+# and CDO (2.6.5) cannot open its file
+COORDINATES = {
+    "x", "y", "z", "t", "i", "j", "k", "ni", "nj", "nk", "nx", "ny", "nz", "xc", "yc", "zc", "xt", "yt", "zt", "xh", "yh", "zl",
+    "lon", "lat", "lons", "lats", "longitude", "latitude", "rlon", "rlat", "nlon", "nlat", "nav_lon", "nav_lat", "nav_lev",
+    "glamt", "gphit", "lon_rho", "lat_rho", "xi_rho", "eta_rho", "s_rho", "s_w",
+    "time", "time_counter", "time_centered", "ocean_time", "time_bnds", "bnds", "nv", "nvertex", "vertices",
+    "depth", "deptht", "depthu", "depthv", "depthw", "height", "lev", "level", "levels", "layer", "sigma", "zct", "siglay", "siglev",
+    "node", "nodes", "nele", "element", "elements", "cell", "cells", "ncells", "nvertices", "three", "maxstrlen64",
+}
+
+
 def variable_key(name):
     """A variable's name as its files and its netCDF variable are named:
     lower case letters, digits and underscores, e.g. "chlorophyll_a" for
-    "Chlorophyll a"."""
+    "Chlorophyll a". One that starts with a digit, or is what a dimension or a
+    coordinate is called (see COORDINATES), has v_ before it: "v_depth" for "Depth"."""
     key = re.sub(r"[^0-9a-zA-Z]+", "_", str(name).strip()).strip("_").lower()
     if not key:
         return ""
-    return key if not key[0].isdigit() else f"v_{key}"
+    return f"v_{key}" if key[0].isdigit() or key in COORDINATES else key
 
 
 def model_variable_names(model_variable):
