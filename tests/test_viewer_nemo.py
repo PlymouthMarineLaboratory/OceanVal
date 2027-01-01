@@ -368,11 +368,11 @@ class TestOtherModels:
         (tmp_path / "getm").mkdir()
         levels_file(str(tmp_path / "getm" / "a.nc"), height="up")
         for folder in ("fvcom", "getm"):
+            # (GETM's are where its heights say they are, see test_viewer_levels)
             with Plots(tmp_path / folder, cell={"node": 40} if folder == "fvcom" else {"y": 6, "x": 5}) as plots:
                 assert not plots.catalogue.nemo and plots.data.cells is None and plots.words() is None
                 assert plots.data.notes() == []
-                state = plots.state("profile")
-                assert (state.about is not None) == (folder == "fvcom")
+                assert plots.state("profile").about is not None
 
     def test_fvcoms_layers_are_where_they_were(self, tmp_path):
         """siglay (h + zeta), h being 20 + 200 (lon + 5) and zeta 0.5."""

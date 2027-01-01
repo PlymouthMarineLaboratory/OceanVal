@@ -224,7 +224,9 @@ class Cell:
     def __init__(self, path, spec):
         self.path = path
         self.spec = spec
-        beside = (spec.get("beside") or {}).get("name")
+        # the file of what is read beside it, where that is another
+        self.other = None
+        beside = None if (spec.get("beside") or {}).get("files") else (spec.get("beside") or {}).get("name")
         self.file = opened(path, [*spec["names"], *filter(None, [spec["time_name"], beside])])
         try:
             self._find()
@@ -257,9 +259,13 @@ class Cell:
         times."""
         if not asked:
             return None
+        file = self.file
         try:
-            variable = self.file.variable(asked["name"])
-        except ValueError:
+            if asked.get("files"):
+                # in a file of its own, for each of the variable's
+                file = self.other = opened(asked["files"][self.path], [asked["name"]])
+            variable = file.variable(asked["name"])
+        except (ValueError, OSError, KeyError):
             return None
         axes, shape = asked["axes"], variable.shape
         if len(shape) != len(axes) or [int(size) for axis, size in zip(axes, shape) if axis == "t"] != self.time_sizes:
@@ -267,7 +273,7 @@ class Cell:
         places = [axis if axis == "t" or isinstance(axis, list) else [axis] for axis in axes]
         if any(some != "t" and some[-1] >= size for some, size in zip(places, shape)):
             return None
-        return variable, [some if some == "t" else run_of(some) for some in places]
+        return variable, [some if some == "t" else run_of(some) for some in places], file
 
     def __enter__(self):
         return self
@@ -277,6 +283,8 @@ class Cell:
 
     def close(self):
         self.file.close()
+        if self.other is not None:
+            self.other.close()
 
     def _block(self, axis):
         """The most a block of any of the variables holds along an axis: 1 where they are not stored in blocks."""
@@ -306,7 +314,8 @@ class Cell:
                 raise
             # netCDF4 may be able to
             other = _NC4File(self.path)
-            self.file.close()
+            self.close()
+            self.other = None
             self.file = other
             self._find()
             return self._read(start, stop, levels)
@@ -340,14 +349,14 @@ class Cell:
             "start": start, "stop": stop, "rows": self.rows, "levels": taken, "values": values, "attributes": attributes,
         }
         if self.beside is not None:
-            variable, places = self.beside
+            variable, places, file = self.beside
             parts = [
                 np.asarray(variable[tuple(next(times) if some == "t" else some for some in places)])
                 for times in map(iter, self._times(start, stop))
             ]
             answer["beside"] = {
                 "values": _packed(np.concatenate([part.reshape(-1) for part in parts]) if parts else np.empty(0, variable.dtype)),
-                "attributes": self.file.attributes(variable, ATTRIBUTES),
+                "attributes": file.attributes(variable, ATTRIBUTES),
             }
         return answer
 

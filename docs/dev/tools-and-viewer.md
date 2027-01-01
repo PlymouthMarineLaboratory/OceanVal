@@ -117,7 +117,7 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   "0 (bottom)" … "29 (surface)" when `viewer_catalogue._ends` can tell: from a vertical coordinate of the variable
   (`coordinates`/coords spanning the dim, `positive`/`standard_name`; GETM's `zct_av`, with -1e20 on land) or else from
   the wet cells of its first and last level (z-levels); else bare indices. Only a strided slice of the first time step
-  is read. `surface_level` is where the page's level starts. Levels with depths and FVCOM's layers are unchanged.
+  is read. `surface_level` is where the page's level starts. A coordinate that only numbers the levels (`viewer_levels.numbers_only`: 1..N, `model_level_number`, units `level`, a density) is no depth, and its numbers are the labels. Levels with depths of their own open at the one nearest the surface, whichever end that is (MOHID's is the last).
 - **Times** (2026-12-24, the user's rule: every time CF allows is shown): `cf_times.py` is OceanVal's own reading of units and calendars, used by
   `viewer_times.py` in place of cftime, which refuses `months since` in most calendars (WOA23), weeks and a file's own calendar, and misreads some
   time zones. It gives what cftime does wherever cftime reads a time rightly. **A month is the calendar's, as CDO's**, not UDUNITS' twelfth of a year (a time
@@ -130,6 +130,8 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
   - `READER` is raised when more is read of a file's times, so that what `~/.oceanvaltimes` has is read again.
   - Matchup reads model times with `file_times` too, and shares `~/.oceanvaltimes` (`matchall.index_times`, see
     matching-and-recipes.md, "The model's times"): a change to what `file_times` gives changes validation's dates.
+- **Delft3D** (checked on the ten runs of `delft3d/`, 2026-12-31): Delft3D 4's `KMAXOUT(_RESTR)` are numbers into `SIG_LYR`/`SIG_INTF` or, for its z layers, `ZK_LYR`/`ZK` (`viewer_levels._delft3d`); `U1`/`V1` use `DPU0`/`DPV0` (`_beside`); its z layers hold an unmarked -999, which `viewer_missing._delft3d` looks for. Delft3D-FM's sigma formula names `mesh2d_waterdepth`, which has the tide in it already (`Source.whole`), older ones the bed's height (`bedlevel`), and what is on edges is at the mean of its cells (`Source.link`).
+- **A location's depths are in m** (the user's rule, 2026-12-31): `viewer_point.profile_about` converts an axis in cm, km or "meters" as `CellData` is made; one with no units, or of pressure, is left as it is.
 - **Plots of a location** (2026-12-24, the user's design): a click on a map opens `#spot-dialog`, a pop-out with the plots of the cell under the
   pointer. **The exact cell is read, never a regridded one or the nearest** (the user's rule), and only it. If several plots are possible it asks
   which (the × of a plot goes back to asking, `leaveSpotView`/`otherSpotPlots`, and the × there closes the pop-out; Escape and a click outside close it from anywhere); one opens by itself; with none it gives the value; no data is a toast. The ring on the map goes when the pop-out closes (`clearMark`). Five modules, each small and with one job:
@@ -182,7 +184,12 @@ Moved out of `CLAUDE.md` to keep it short. The core rules stay there.
     share of `h` + `zeta` (`Stretch.shares`), so the mean depth over some times is its share of the mean water, and `viewer_roms.Column` is used as `viewer_mesh.Column` is: `h` and `mask_rho` are read once,
     when the first plot is (`load`, never on the click and never holding `CellData.changed`), and `zeta` comes `"beside"` the values. A velocity is between two cells (four for psi), told by the sizes of its
     grid: the mean of their depths, or the one that is sea. Shares that are not in order from the surface to the bed are refused. With a piece missing (`not_found`) the levels keep their numbers and a note names it;
-    the info panel has "Model: ROMS" and "Level depths". `Times` keeps the file's calendar: a 30 February is placed as far through its month as it is in the file's.
+    the info panel has "Model: ROMS" and "Level depths". `Times` keeps the file's calendar: a 30 February is placed as far through its month as it is in the file's. **Any other model's levels** are at real depths where the files say how deep they are (the user's request, 2026-12-31),
+    by `viewer_levels.py`, never for FVCOM, ROMS or NEMO (`_ruled`). A `Source` is a depth or height on the levels (which of the two, and which end is the surface, by its values: `_runs`), a cell
+    thickness (only if the surface's end is known), or a CF formula (`_FORMULAS`, with Delft3D-FM's `ocean_sigma_z_coordinate` and Delft3D 4's `KMAXOUT_RESTR`). `describe_variables` keeps the best one that
+    fits a variable's own dimensions and times as `deep`, and what a variable says itself as `gives`, for those of another file type at the same times (SCHISM's `zCoordinates`: `beside` then has `files`).
+    `viewer_levels.Column` is used as `viewer_roms.Column` is, but reads a value for every level beside each time. Levels below the bed go on past the last, so all are in order. Heights are not corrected for the
+    sea surface. GETM is told by its `long_name` "general vertical coordinates" to be bed first. With none of these: `NOT_FOUND`. `tests/test_viewer_levels.py` has each model's layout, and GETM's upside down.
 - Tests: `tests/test_viewer_*.py` (simulations in `tests/viewer_simulations.py`, fixture `viewer_simulation`), spread over the CI groups.
   `test_viewer_app.py` reaches a panel as `app.viewers[n]` (`_view(app, sim, panel=n)`, `_wait_for(app, view, panel=n)`); `test_viewer_browser.py`
   drives the page by `[data-panel="n"] [data-vw="name"]`.

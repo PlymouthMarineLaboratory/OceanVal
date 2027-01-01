@@ -18,6 +18,7 @@ from typing import NamedTuple
 import numpy as np
 
 from oceanval import viewer_point_plots as plots
+from oceanval.viewer_point import in_metres
 from oceanval.viewer_point_plots import Made
 
 # up to this many panels are one above the other; more are in two columns
@@ -36,8 +37,6 @@ ALIKE, LEAST = 0.01, 0.01
 REPEATED = ("series", "depths", "monthyear", "section")
 # what two simulations with one resolution share at one time: its month, its day or its year (as TIME_PARTS of the page)
 TIME_PARTS = ((r"monthly$", r"-?\d+-\d+"), (r"^daily$", r"-?\d+-\d+-\d+"), (r"^annual$|yearly$", r"-?\d+"))
-# an axis' units that are lengths, in m
-LENGTHS = (("cm|centim.*", 0.01), ("km|kilom.*", 1000.0), ("|m|met(er|re)s?", 1.0))
 
 
 class Model(NamedTuple):
@@ -141,23 +140,6 @@ def _repeated(model, others):
 
 
 # ---- depths they can share ----
-
-def in_metres(about):
-    """What is known of a variable with its levels at their depths in metres, or None: they have none."""
-    values, units = about.get("level_values"), str(about.get("level_units") or "").strip().lower()
-    metres = next((each for pattern, each in LENGTHS if re.fullmatch(pattern, units)), None)
-    if about.get("level_positive") is None or about.get("level_labels") or metres is None:
-        return None
-    values = np.asarray(values, dtype="float64") * metres
-    if about["level_positive"] == "up":
-        values = -values
-    if not np.isfinite(values).all() or (values < -1).any():
-        # (heights above the sea bed)
-        return None
-    if about["level_positive"] == "down" and units == "m":
-        return about
-    return dict(about, level_values=[float(value) for value in values], level_units="m", level_positive="down", level_texts=None)
-
 
 def shared_depths(abouts):
     """What is known of the variables (abouts) with their levels on one axis, None for one whose levels cannot be: as they

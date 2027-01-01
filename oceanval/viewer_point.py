@@ -25,6 +25,7 @@ import contextlib
 import itertools
 import json
 import os
+import re
 import threading
 import time
 import traceback
@@ -34,7 +35,7 @@ from typing import NamedTuple
 import numpy as np
 import xarray as xr
 
-from oceanval import viewer_catalogue, viewer_nemo, viewer_places, viewer_point_read, viewer_roms, viewer_times
+from oceanval import viewer_catalogue, viewer_levels, viewer_nemo, viewer_places, viewer_point_read, viewer_roms, viewer_times
 from oceanval.netcdf_lock import LOCK
 from oceanval.transects import format_lat, format_lon
 from oceanval.unit_display import _SUPERSCRIPT
@@ -192,6 +193,9 @@ class Want(NamedTuple):
     def plot(self):
         return PLOTS[self.kind]
 
+# an axis' units that are lengths, in m
+LENGTHS = (("cm|centim.*", 0.01), ("km|kilom.*", 1000.0), ("|m|met(er|re)s?", 1.0))
+
 
 class Look(NamedTuple):
     """What a click finds: whether the cell has data at the depth shown, at two depths or more, and at the time shown;
@@ -226,6 +230,35 @@ def at_depths(about, depths):
         about, level_values=[float(depth) for depth in depths], level_units="m", level_positive="down", level_labels=None,
         level_texts=[f"{depth:.{max(fine, 2 if depth < 10 else 1)}f} m" for depth in depths],
     )
+
+
+def in_metres(about):
+    """What is known of a variable with its levels at their depths in metres, or None: they have none (or
+    none that is known of)."""
+    values, units = about.get("level_values"), str(about.get("level_units") or "").strip().lower()
+    metres = next((each for pattern, each in LENGTHS if re.fullmatch(pattern, units)), None)
+    if about.get("level_positive") is None or about.get("level_labels") or metres is None:
+        return None
+    values = np.asarray(values, dtype="float64") * metres
+    if not np.isfinite(values).all():
+        return None
+    if about["level_positive"] == "up":
+        # (to a tenth of a mm: none is a rounding error from 0)
+        values = np.round(-values, 4) + 0.0
+        if (values < -1).any() and -values.min() > values.max():
+            # (heights above the sea bed; those above the sea can go a little way above it)
+            return None
+    elif (values < -1).any():
+        return None
+    if about["level_positive"] == "down" and units == "m":
+        return about
+    return dict(about, level_values=[float(value) for value in values], level_units="m", level_positive="down", level_texts=None)
+
+
+def profile_about(about):
+    """What is known of a variable with the depths of its levels in m, whatever unit of length the file has them in, for the
+    plots of a location. As it is if they are not depths, or have no units (which can be numbers)."""
+    return (in_metres(about) if str(about.get("level_units") or "").strip() else None) or about
 
 
 def from_surface(about, levels):
@@ -297,7 +330,7 @@ class CellData:
         self.names = list(names)
         self.cell = dict(cell)
         self.missing = list(missing)
-        self.about = about = catalogue.combined(stream, names)
+        self.about = about = profile_about(catalogue.combined(stream, names))
         record = catalogue.streams[self.stream]
         self.paths = record["files"]
         self.spec = {
@@ -311,13 +344,16 @@ class CellData:
             "time_attributes": viewer_times.DECODED_BY,
         }
         # FVCOM's layers and ROMS's levels are at depths of their own at each place, which go up and down with the sea surface
-        # (viewer_mesh.Column, viewer_roms.Column; None: they have no depths): it is read with the values, at the same times
+        # (viewer_mesh.Column, viewer_roms.Column; None: they have no depths): it is read with the values, at the same times. So
+        # are other models' where the files say how deep they are (viewer_levels.Column)
         self.column = None
         if about.get("mesh") and about["vertical"]:
             place = self.cell[about["mesh"]]
             self.column = catalogue.mesh(self.stream).column(about["vertical"], about["mesh"], place)
         elif about["vertical"]:
             self.column = viewer_roms.column(catalogue, self.stream, about, self.cell)
+            if self.column is None:
+                self.column = viewer_levels.column(catalogue, self.stream, about, self.cell)
         if self.column is not None:
             self.spec["beside"] = self.column.beside
         # NEMO's levels are too, where the thickness of its cells is known (viewer_nemo.Cells). It is not read on the click
@@ -382,6 +418,8 @@ class CellData:
 
     def notes(self):
         """What the user is told of the depths of its plots, in words."""
+        if isinstance(self.column, viewer_levels.Column):
+            return list(filter(None, [self.column.note(self._no_surface)]))
         if self.still:
             return [NO_SURFACE if self._no_surface else viewer_roms.STILL_THERE]
         if self.column is not None:
@@ -390,7 +428,9 @@ class CellData:
             return list(filter(None, [self.cells.note()]))
         if viewer_nemo.words(self.catalogue, self.stream, self.names[0]) == "":
             return [viewer_nemo.NOT_FOUND]
-        return list(filter(None, [viewer_roms.not_found(self.catalogue, self.stream, self.about)]))
+        return list(filter(None, [
+            viewer_roms.not_found(self.catalogue, self.stream, self.about) or viewer_levels.not_found(self.catalogue, self.stream, self.about),
+        ]))
 
     # ---- the values ----
 

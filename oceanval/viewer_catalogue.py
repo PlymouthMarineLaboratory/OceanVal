@@ -29,7 +29,7 @@ from xarray.backends.locks import HDF5_LOCK, NETCDFC_LOCK, combine_locks
 
 from oceanval import nemo, unfinished
 from oceanval import viewer_mesh as fvcom
-from oceanval import viewer_nemo, viewer_places, viewer_roms
+from oceanval import viewer_levels, viewer_nemo, viewer_places, viewer_roms
 from oceanval import viewer_times as file_times
 from oceanval.create_recipes import _file_pattern, simulation_paths
 from oceanval.netcdf_lock import LOCK
@@ -66,7 +66,7 @@ def _is_vertical(ds, dim):
         if str(attrs.get("standard_name", "")) in ("depth", "height", "altitude"):
             return True
     # (the edges of ROMS's cells, which CROCO's files can have no variable of; not a prefix, as "s_w" begins other words)
-    if name == viewer_roms.EDGES:
+    if name == viewer_roms.EDGES or viewer_levels.DIMENSIONS.fullmatch(name):
         return True
     return any(name.startswith(word) for word in _VERTICAL) or any(word in name for word in _LAYERED)
 
@@ -176,6 +176,8 @@ def describe_variables(ds, times):
     ways = {}
     # vertical dim -> which end is the surface, where its values are s or sigma (viewer_roms.surface_end), else None
     shares = {}
+    # vertical dim -> what says how deep its levels are, where they have no depths of their own (viewer_levels.Source)
+    deep = {}
     # dimensions -> the variables on them, which every variable on them shares (see _lonlat)
     spanning = {}
     places = {
@@ -223,14 +225,25 @@ def describe_variables(ds, times):
         # (values that are no depths: ROMS's s, a share of the water)
         if vertical and vertical not in shares:
             shares[vertical] = viewer_roms.surface_end(ds, vertical)
-        own = bool(vertical) and shares[vertical] is None and _has_depths(ds, vertical)
-        if vertical and levels > 1 and not own:
+        # the variable with their depths: the dimension's own, or another along it
+        along = _depths_along(ds, vertical) if vertical and shares[vertical] is None else None
+        values = _level_values(ds, along or vertical) if vertical and not shares[vertical] else list(range(levels))
+        if along not in (None, vertical):
+            # (Delft3D 4 has them for all its layers, and can write some)
+            values = viewer_levels.values_along(ds, vertical, along) or values
+        if vertical and levels > 1 and along is None:
+            if vertical not in deep:
+                deep[vertical] = _sources(ds, vertical, time_dims)
             if vertical not in ends:
-                ends[vertical] = shares[vertical] or _ends(ds, name, vertical, next(iter(time_dims), None))
+                ends[vertical] = shares[vertical] or viewer_levels.surface_end(ds, vertical, deep[vertical], time_dims) or _ends(
+                    ds, name, vertical, next(iter(time_dims), None),
+                )
             if ends[vertical]:
-                labels, surface = _labels(levels, ends[vertical])
+                labels, surface = _labels(levels, ends[vertical], values)
+        elif along is not None:
+            surface = viewer_levels.surface_of(values, _attr(ds.variables[along], "units"))
         if vertical and vertical not in ways:
-            ways[vertical] = _positive(ds, vertical) if own else None
+            ways[vertical] = _positive(ds, along) if along else None
         found[name] = {
             "long_name": _attr(variable, "long_name") or _attr(variable, "standard_name"),
             "units": _attr(variable, "units"),
@@ -239,14 +252,17 @@ def describe_variables(ds, times):
             "time_dims": time_dims,
             "vertical": vertical,
             "levels": levels,
-            "level_values": None if not vertical else list(range(levels)) if shares[vertical] else _level_values(ds, vertical),
-            "level_units": _attr(ds[vertical], "units") if vertical in ds.variables and not shares[vertical] else "",
+            "level_values": values if vertical else None,
+            # (a depth that says no units is in those of its standard name)
+            "level_units": "" if along is None else _attr(ds.variables[along], "units") or ("m" if along != vertical else ""),
             # which way the levels' own depths run, None if they have none (their values are then only numbers)
             "level_positive": ways[vertical] if vertical else None,
             # named only when the levels have no depths and which end is the surface could be told
             "level_labels": labels,
             "surface_level": surface,
             "horizontal": horizontal,
+            # what it says itself of how deep the levels are, for others on them (viewer_levels.Source)
+            "gives": next((source for source in deep.get(vertical, ()) if source.name == name), None),
             "lon": lon,
             "lat": lat,
             "cells": cells,
@@ -257,7 +273,23 @@ def describe_variables(ds, times):
             "nominal": lon is not None and any(viewer_places.nominal(ds.variables[key]) for key in (lon, lat)),
             "placed": lon is not None and (viewer_places.ADDED in ds.variables[lon].attrs or lon not in coords),
         }
+        # what says how deep its levels are at each place, if they have no depths (None: nothing in the file does)
+        found[name]["deep"] = next((source for source in deep.get(vertical, ()) if viewer_levels.fits(source, found[name])), None)
     return found
+
+
+def _depths_along(ds, dim):
+    try:
+        return viewer_levels.depths_along(ds, dim)
+    except Exception:  # noqa: BLE001 - the depths of a level must never stop a stream being described
+        return dim if _has_depths(ds, dim) else None
+
+
+def _sources(ds, dim, time_dims):
+    try:
+        return viewer_levels.sources(ds, dim, time_dims)
+    except Exception:  # noqa: BLE001 - as above
+        return []
 
 
 def _in_tiles(ds, lon, lat, dims):
@@ -425,14 +457,16 @@ def _ends(ds, name, vertical, time_dim):
     return None
 
 
-def _labels(levels, ends):
-    """The level list's names for indices 0..levels-1 with the surface and
-    bottom named, and the index of the surface."""
+def _labels(levels, ends, values=None):
+    """The level list's names, the numbers the file gives them (values) or else
+    0..levels-1, with the surface and bottom named, and the index of the surface."""
+    whole = values is not None and all(float(value).is_integer() for value in values)
+    numbers = [int(value) for value in values] if whole else range(levels)
     surface = 0 if ends == "surface_first" else levels - 1
     bottom = levels - 1 - surface
     labels = [
-        str(index) + (" (surface)" if index == surface else " (bottom)" if index == bottom else "")
-        for index in range(levels)
+        str(number) + (" (surface)" if index == surface else " (bottom)" if index == bottom else "")
+        for index, number in enumerate(numbers)
     ]
     return labels, surface
 
@@ -1030,8 +1064,8 @@ class Catalogue:
                     "surface_level": about.get("surface_level", 0),
                     # where the thickness of NEMO's cells is, "" if it was not found, None if it is not asked
                     "thickness": viewer_nemo.words(self, stream["id"], name),
-                    # and where the depths of ROMS's levels are from, None if it is on none
-                    "depths_from": viewer_roms.words(self, stream["id"], about),
+                    # and where the depths of ROMS's levels are from, or of any others that have none of their own, else None
+                    "depths_from": viewer_roms.words(self, stream["id"], about) or viewer_levels.words(self, stream["id"], about),
                 })
         return {
             "simdir": self.simdir,

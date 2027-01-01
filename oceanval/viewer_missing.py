@@ -6,7 +6,13 @@ checked; nothing here is applied until Continue is pressed with the rows as
 they are.
 """
 
+import numpy as np
+
 from oceanval import missing_probe, viewer_catalogue
+from oceanval.netcdf_lock import LOCK
+
+# what Delft3D 4 writes in the layers of its z grid that are below the bed or above the water, which its files do not say
+DELFT3D = -999.0
 
 
 def guess(simdir, ndown, exclude="", require="", stopped=lambda: False, keep=None, paths=None):
@@ -60,8 +66,8 @@ def guess_from(found, stopped=lambda: False):
         from oceanval.recipes_gui import is_likely_nemo_ersem
 
         names = sorted({name for stream in found.streams for name in stream["variables"]})
-        value = None
-        for stream in found.streams:
+        value = _delft3d(found, stopped)
+        for stream in found.streams if value is None else ():
             name = next((name for name, about in stream["variables"].items() if viewer_catalogue.mappable(about)), None)
             if name:
                 if stopped():
@@ -71,3 +77,22 @@ def guess_from(found, stopped=lambda: False):
         return {"value": value, "ersem": bool(is_likely_nemo_ersem(names))}
     except Exception:  # noqa: BLE001 - a guess must not stop the page
         return nothing
+
+
+def _delft3d(found, stopped):
+    """"-999" if the output is Delft3D 4's and has it, unmarked, in the first or the last layer of a variable at its first time,
+    else None. Only those two layers are read."""
+    for stream in found.streams:
+        for name, about in stream["variables"].items():
+            if not str(about["vertical"]).lower().startswith("kmaxout") or about["levels"] < 2 or not about["horizontal"]:
+                continue
+            if stopped():
+                return None
+            with LOCK, viewer_catalogue.open_dataset(stream["files"][0]) as ds:
+                variable = ds[name]
+                if {"_FillValue", "missing_value"} & {*variable.attrs, *variable.encoding}:
+                    return None
+                rest = {dim: 0 for dim in variable.dims if dim not in (*about["horizontal"], about["vertical"])}
+                ends = variable.isel({**rest, about["vertical"]: [0, -1]}).values
+            return f"{DELFT3D:g}" if (np.asarray(ends) == DELFT3D).any() else None
+    return None
